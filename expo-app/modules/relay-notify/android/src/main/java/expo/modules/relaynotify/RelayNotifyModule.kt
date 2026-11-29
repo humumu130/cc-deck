@@ -13,6 +13,16 @@ import android.os.IBinder
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
+// DEV-78（S2-A3）自愈状态面：Service/Worker 与 JS 三方共见的进程内单例。
+// @Volatile：worker 走后台线程、onStartCommand 走主线程、JS Function 桥随时读
+object SelfHealState {
+  @Volatile var serviceAlive: Boolean = false // FGS 本体生死（onCreate/onDestroy 维护）
+  @Volatile var lastStartAt: Long = 0 // 最近一次 onStartCommand（含 JS 主动 start）
+  @Volatile var restarts: Int = 0 // 重启路径计数（START_STICKY 系统拉起，null intent）
+  @Volatile var lastRestartAt: Long = 0
+  @Volatile var lastWorkerWakeAt: Long = 0 // 心跳 worker 最近一次放行探测
+}
+
 const val FG_CHANNEL_ID = "relay_fg"
 // #349：渠道重要性在创建时锁定（同 id 重建改不动）——早期版本若以低级别建过
 // relay_alert，heads-up 永远不弹。换新 id 并删旧渠道；IMPORTANCE_HIGH 才有横幅直弹
@@ -28,7 +38,26 @@ class RelayForegroundService : Service() {
 
   override fun onBind(intent: Intent?): IBinder? = null
 
+  override fun onCreate() {
+    super.onCreate()
+    SelfHealState.serviceAlive = true
+  }
+
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    SelfHealState.lastStartAt = System.currentTimeMillis()
+    // DEV-78（S2-A3·①）重启即连：START_STICKY 的系统拉起路径 intent 为 null
+    //（进程被杀后系统重建服务；非重启的每次 start 都带非空 intent）。此时向 JS
+    // 广播 onFgsRestart——JS 存活（服务被单独杀、进程未死）即 store 分诊全源
+    // 重连；JS 不在（进程同灭）事件自然丢弃，JS 随 Activity 冷启时本就自动连
+    SelfHealState.serviceAlive = true
+    if (intent == null) {
+      SelfHealState.restarts += 1
+      SelfHealState.lastRestartAt = System.currentTimeMillis()
+      RelayNotifyModule.instance?.sendEvent(
+        "onFgsRestart",
+        mapOf("restarts" to SelfHealState.restarts, "at" to SelfHealState.lastRestartAt),
+      )
+    }
     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     ensureChannel(nm, FG_CHANNEL_ID, "后台连接", NotificationManager.IMPORTANCE_MIN)
     val pi = launchIntent(this, 0)
@@ -59,6 +88,7 @@ class RelayForegroundService : Service() {
   }
 
   override fun onDestroy() {
+    SelfHealState.serviceAlive = false
     wakeLock?.let { if (it.isHeld) it.release() }
     wakeLock = null
     super.onDestroy()
@@ -100,11 +130,42 @@ private fun buildNotification(ctx: Context, channelId: String, title: String, bo
 }
 
 class RelayNotifyModule : Module() {
+  companion object {
+    // DEV-78：Service/Worker → JS 的事件出口（sendEvent 只在模块实例上）。expo 模块
+    // 实例由模块注册表持有，这里只留指针不接管生命周期；@Volatile 跨线程可见
+    @Volatile internal var instance: RelayNotifyModule? = null
+    const val HEARTBEAT_WORK_NAME = "relay_heartbeat"
+    // worker 探测门的「JS 静默」窗：报位超此毫秒未刷新＝JS 被杀/被冻，兜底放行探测。
+    // 16min＝一个 15min 周期＋1min 松量（JS 侧 5min 定期刷新，健康时永不触此窗）
+    const val REPORT_STALE_MS = 16L * 60_000
+  }
+
   override fun definition() = ModuleDefinition {
     Name("RelayNotify")
+    Events("onFgsRestart", "onHeartbeatWake")
+
+    OnCreate {
+      // 注意 this 标签：lambda 处在 ModuleDefinition builder 作用域，裸 this 是
+      // builder 不是模块——必须显式取外层模块实例
+      instance = this@RelayNotifyModule
+    }
+
+    OnDestroy {
+      if (instance === this) instance = null
+    }
 
     Function("start") {
       val ctx = appContext.reactContext ?: return@Function false
+      // DEV-78：首启播种报位——JS 起连接周期即随 60s 拍报真值，但「从未报过」
+      //（reported_at=0）会被 worker 的静默窗误读成「JS 全死」；播种 all_dead=false
+      //＋新鲜时间戳给出 16min 空窗。fgs_ever_started：从未启用保活的安装（零配置
+      // 新机）worker 不做 FGS 复活，防幽灵常驻通知
+      ctx.getSharedPreferences("relay_selfheal", Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean("fgs_ever_started", true)
+        .putLong("reported_at", System.currentTimeMillis())
+        .putBoolean("all_dead", false)
+        .apply()
       val intent = Intent(ctx, RelayForegroundService::class.java)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         ctx.startForegroundService(intent)
@@ -118,6 +179,56 @@ class RelayNotifyModule : Module() {
       val ctx = appContext.reactContext ?: return@Function false
       ctx.stopService(Intent(ctx, RelayForegroundService::class.java))
       true
+    }
+
+    // DEV-78 自愈三函数——fgsInfo：FGS 生死＋重启账（JS 侧保活去抖的权威校验源：
+    // notify.ts 的 fgRunning 单布尔在「ROM 只杀服务不杀进程」时陈旧为 true，靠
+    // 这里的 serviceAlive 纠偏；restarts/lastRestartAt 供诊断与测试断言）
+    Function("fgsInfo") {
+      mapOf(
+        "running" to SelfHealState.serviceAlive,
+        "lastStartAt" to SelfHealState.lastStartAt,
+        "restarts" to SelfHealState.restarts,
+        "lastRestartAt" to SelfHealState.lastRestartAt,
+        "lastWorkerWakeAt" to SelfHealState.lastWorkerWakeAt,
+      )
+    }
+
+    // DEV-78 reportLinkState：JS 周期落盘「全源死活」——WorkManager worker 无法读
+    // JS 内存，探测门（RelayHeartbeatWorker）只认这份持久化报位
+    Function("reportLinkState") { allDead: Boolean ->
+      val ctx = appContext.reactContext ?: return@Function
+      ctx.getSharedPreferences("relay_selfheal", Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean("all_dead", allDead)
+        .putLong("reported_at", System.currentTimeMillis())
+        .apply()
+    }
+
+    // DEV-78 scheduleHeartbeat：15min 周期自愈探测（WorkManager，KEEP 防重复链）。
+    // 挂在 FGS start 后（notify.ts startForegroundService 内联调用）——保活诉求在，
+    // 自愈随行；stop（源删光/手动断开）时 cancelHeartbeat 对称收掉
+    Function("scheduleHeartbeat") {
+      val ctx = appContext.reactContext?.applicationContext ?: return@Function
+      val req = androidx.work.PeriodicWorkRequestBuilder<RelayHeartbeatWorker>(
+        15, java.util.concurrent.TimeUnit.MINUTES,
+      )
+        .setConstraints(
+          androidx.work.Constraints.Builder()
+            .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+            .build(),
+        )
+        .build()
+      androidx.work.WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
+        HEARTBEAT_WORK_NAME,
+        androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+        req,
+      )
+    }
+
+    Function("cancelHeartbeat") {
+      val ctx = appContext.reactContext?.applicationContext ?: return@Function
+      androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork(HEARTBEAT_WORK_NAME)
     }
 
     // 高优先级提醒（WAITING 等确认/任务完成）；无通知权限时静默跳过

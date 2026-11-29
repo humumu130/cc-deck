@@ -1,5 +1,6 @@
 import { Linking, PermissionsAndroid, Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo";
+import { heartbeatShouldProbe, linkStateReportPlan, type HealConnView, type WakeReason } from "./selfheal";
 
 // 本地原生模块 relay-notify（仅 Android release/自有构建里有；Expo Go 中为 null）
 const mod = Platform.OS === "android" ? requireOptionalNativeModule("RelayNotify") : null;
@@ -17,6 +18,9 @@ export function startForegroundService(): void {
   if (fgRunning) return;
   try {
     fgRunning = !!mod?.start();
+    // DEV-78（S2-A3·②）：保活在＝自愈随行——起 FGS 同时挂 15min 心跳（KEEP 幂等，
+    // 已在链不重复排）；fgRunning 去抖挡住的重复调用不会漏挂（首启已挂，链一直在）
+    if (fgRunning) scheduleHeartbeat();
   } catch {}
 }
 
@@ -24,6 +28,8 @@ export function stopForegroundService(): void {
   fgRunning = false;
   try {
     mod?.stop();
+    // DEV-78：源删光/手动断开＝无自愈对象——心跳链对称收掉（不空耗）
+    cancelHeartbeat();
   } catch {}
 }
 
@@ -149,4 +155,86 @@ export function openNotifSettings(): void {
   try {
     void Linking.openSettings();
   } catch {}
+}
+
+// ---------- DEV-78（S2-A3）被杀保活自愈 IO 面 ----------
+// 决策纯函数在 selfheal.ts（node 直测面）；本节只做原生桥与事件挂接。模块缺席
+//（Expo Go/iOS/web）全部 no-op——自愈是 Android FGS 专属能力
+
+// FGS 生死权威查询：notify 侧 fgRunning 单布尔在「ROM 只杀服务不杀进程」时陈旧
+// 为 true（stop() 没人调），靠原生 serviceAlive 纠偏；查询失败按 false（宁重起）
+export function fgsRunning(): boolean {
+  try {
+    return mod?.fgsInfo?.()?.running ?? false;
+  } catch {
+    return false;
+  }
+}
+
+// JS 报位：全源死活落盘（WorkManager worker 的探测门数据——worker 读不到 JS 内存）
+export function reportLinkState(allDead: boolean): void {
+  try {
+    mod?.reportLinkState?.(allDead);
+  } catch {}
+}
+
+export function scheduleHeartbeat(): void {
+  try {
+    mod?.scheduleHeartbeat?.();
+  } catch {}
+}
+
+export function cancelHeartbeat(): void {
+  try {
+    mod?.cancelHeartbeat?.();
+  } catch {}
+}
+
+// 保活确保（自愈唤醒路径专用）：去抖位与原生实况不一致时强制重起 FGS——
+// FGS 被单独杀掉的窗口期（fgRunning 陈旧 true）靠原生 serviceAlive 识破
+export function ensureForeground(): void {
+  if (fgRunning && fgsRunning()) return;
+  fgRunning = false;
+  startForegroundService();
+}
+
+// store 挂接协议：states=在域源视图（聚合全源/单源活动源，口径同 onForeground）；
+// wake=分诊执行器（onExternalWake）
+export interface SelfHealHost {
+  states(): HealConnView[];
+  wake(reason: WakeReason): void;
+}
+
+let selfHealAttached = false;
+
+/**
+ * 自愈挂接（store ctor 调一次）：①订阅原生 onFgsRestart/onHeartbeatWake 事件；
+ * ②60s 报位拍——「全源死活」按 linkStateReportPlan 的写位节律落盘（变化必写＋
+ * 5min 定期刷新，防静默窗误判）。60s 对 15min 的消费端足够新鲜，不值得更快。
+ * reportMs 注入拍长仅测试用（scripts/test-selfheal.ts 的假时钟面）。
+ */
+export function attachSelfHeal(host: SelfHealHost, opts?: { reportMs?: number }): void {
+  if (selfHealAttached) return;
+  selfHealAttached = true;
+  try {
+    mod?.addListener?.("onFgsRestart", () => {
+      ensureForeground();
+      host.wake("fgs-restart");
+    });
+    mod?.addListener?.("onHeartbeatWake", () => {
+      ensureForeground();
+      host.wake("heartbeat");
+    });
+  } catch {}
+  let lastDead: boolean | null = null;
+  let lastWriteAt = 0;
+  setInterval(() => {
+    const dead = heartbeatShouldProbe(host.states());
+    const plan = linkStateReportPlan(lastDead, dead, lastWriteAt ? Date.now() - lastWriteAt : Number.POSITIVE_INFINITY);
+    if (plan.write) {
+      lastDead = plan.allDead;
+      lastWriteAt = Date.now();
+      reportLinkState(plan.allDead);
+    }
+  }, opts?.reportMs ?? 60_000);
 }

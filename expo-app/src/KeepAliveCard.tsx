@@ -31,11 +31,13 @@ function onExemptPress(): void {
   Alert.alert("未能打开系统设置", "可连电脑执行一次授权（此后永久生效）：\nadb shell dumpsys deviceidle whitelist +com.humumu.ccwatch");
 }
 
-// #130 紧凑态 ⓘ 弹窗：原 detail 态副行教育文案收进这里（不占常驻空间）
+// #130 紧凑态 ⓘ 弹窗：原 detail 态副行教育文案收进这里（不占常驻空间）。
+// DEV-78（S2-A3）：补自愈能力边界——15min 心跳能拉回「被杀未冻」的连接，冻结
+// 层代码绕不过（根治=厂商推送通道，本波不做），豁免是唯一解——如实告知
 function kaHelp(): void {
   Alert.alert(
     "关于后台保活",
-    "手机系统会冻结后台应用（连接断开、通知延迟）。手机管家里的「允许后台活动/自启动」是厂商层白名单，管不住系统层的进程冻结，需再授予系统级「忽略电池优化」才彻底。\n\n若系统弹窗不生效，可连电脑执行一次（此后永久生效）：\nadb shell dumpsys deviceidle whitelist +com.humumu.ccwatch",
+    "CC Deck 每 15 分钟自动探测一次，被系统掐断的连接会在 15 分钟内自动恢复；前台服务被杀也会即刻重连。\n\n但部分手机系统（OPPO/小米等）会冻结整个应用，冻结期间连探测也收不到——这一层代码绕不过，需授予系统级「忽略电池优化」才彻底。手机管家里的「允许后台活动/自启动」是厂商层白名单，管不住这一层。\n\n若系统弹窗不生效，可连电脑执行一次（此后永久生效）：\nadb shell dumpsys deviceidle whitelist +com.humumu.ccwatch",
   );
 }
 
@@ -103,8 +105,8 @@ export default function KeepAliveCard({ detail = false, card = false, style }: {
         <View style={[s.kaDot, { backgroundColor: c.working }]} />
         <Text style={s.kaTitle}>后台保活</Text>
       </View>
-      <Text style={s.kaSub} numberOfLines={4}>
-        手机系统会冻结后台应用（连接断开、通知延迟）。手机管家里的「允许后台活动/自启动」管不住这一层，需再授予系统级「忽略电池优化」才彻底。OPPO/一加系统弹窗可能不生效，可连电脑执行：adb shell dumpsys deviceidle whitelist +com.humumu.ccwatch
+      <Text style={s.kaSub} numberOfLines={5}>
+        CC Deck 每 15 分钟自动探测并恢复被系统掐断的连接；但部分系统会冻结整个应用，冻结层代码绕不过，需授予系统级「忽略电池优化」才彻底。手机管家的「允许后台活动」管不住这一层。OPPO/一加弹窗可能不生效，可连电脑执行：adb shell dumpsys deviceidle whitelist +com.humumu.ccwatch
       </Text>
       <Pressable
         style={s.kaBtn}
