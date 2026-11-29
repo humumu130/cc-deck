@@ -216,7 +216,8 @@
     "test:awaituser": "env -u CCR_ORG_DIR node --import tsx/esm tests/test-awaituser.ts",
     "test:animfast": "env -u CCR_ORG_DIR node --import tsx/esm tests/test-animfast.ts",
     "test:visualfix": "tsx tests/test-visualfix.ts",
-    "test:session-slim": "tsx tests/test-session-slim.ts"
+    "test:session-slim": "tsx tests/test-session-slim.ts",
+    "test:w2batcha": "tsx tests/test-w2-batcha.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "latest",

@@ -10,6 +10,7 @@ import {
   defaultSettings,
   isFreshInstall,
   readSettingsFile,
+  readThemePreference,
   resolveEmployeeHome,
   writeSettingsFile,
 } from "../src/settings.js";
@@ -161,6 +162,55 @@ try {
       assert(readSettingsFile(DATA4) === null, "数组根 → 按未配置处理");
     } finally {
       rmSync(DATA4, { recursive: true, force: true });
+    }
+  }
+
+  // ---------- W2-7 主题偏好（borrow-wave2 §2 D4）：读写/白名单/热切换广播/命令路由 ----------
+  console.log("W2-7 主题偏好:");
+  {
+    const DATA5 = mkdtempSync(join(tmpdir(), "ccr-settings-theme-"));
+    process.env.CCR_DATA_DIR = DATA5;
+    try {
+      assert(readThemePreference(DATA5) === null, "无文件 → null 未表态（各端本地默认，不强推）");
+      writeSettingsFile(DATA5, { employeeHome: true });
+      assert(writeSettingsFile(DATA5, { theme: "light" }), "theme 单键写入成功");
+      const raw5 = JSON.parse(readFileSync(join(DATA5, "settings.json"), "utf-8")) as { employeeHome: boolean; theme?: string };
+      assert(raw5.employeeHome === true && raw5.theme === "light", "Partial 合并写：theme 不抹 employeeHome 兄弟键");
+      assert(readThemePreference(DATA5) === "light", "读取往返");
+      writeFileSync(join(DATA5, "settings.json"), JSON.stringify({ employeeHome: false, theme: "blue" }), "utf-8");
+      assert(readThemePreference(DATA5) === null, "脏值（非 dark/light）白名单收窄 → 未表态");
+      writeSettingsFile(DATA5, { theme: "dark" }); // 恢复合法值供下段
+      const cfg5 = loadConfig();
+      const mgr5 = new SessionManager(new EventBus(), cfg5);
+      const bus5 = (mgr5 as unknown as { bus: EventBus }).bus;
+      const seen5: Array<{ employee_home: boolean; theme?: string | null }> = [];
+      bus5.subscribe((e) => { if (e.type === "SETTINGS_UPDATED") seen5.push(e.payload as { employee_home: boolean; theme?: string | null }); });
+      const rt1 = mgr5.applyThemePreference("light");
+      assert(rt1.ok === true && rt1.data?.theme === "light" && rt1.data?.employee_home === false,
+        `热切换 → ok + ack 带全量状态（theme+employee_home 同帧）got=${JSON.stringify(rt1)}`);
+      assert(readThemePreference(DATA5) === "light", "落盘 settings.json");
+      assert(seen5.length === 1 && seen5[0].theme === "light" && seen5[0].employee_home === false, "SETTINGS_UPDATED 广播携带 theme");
+      assert(mgr5.employeeHomeState().theme === "light", "SNAPSHOT 数据源（employeeHomeState）现算含 theme");
+      const rt2 = mgr5.applyThemePreference("blue");
+      assert(rt2.ok === false && (rt2.error ?? "").includes("dark/light"), `非法值拒收 got=${JSON.stringify(rt2)}`);
+      assert(seen5.length === 1 && readThemePreference(DATA5) === "light", "拒收时文件/广播零变动");
+      // 命令路由：theme-only 载荷不翻 employeeHome；均缺席拒收；非白名单 theme 拒收
+      const mkCmd5 = (payload: unknown) =>
+        ({ command_id: `t-w27-${Math.random().toString(36).slice(2, 8)}`, type: "COMMAND_SETTINGS_UPDATE", payload, ts: Date.now() }) as unknown as Parameters<typeof mgr5.handleCommand>[0];
+      const c1 = mgr5.handleCommand(mkCmd5({ theme: "dark" }), "test");
+      assert(c1.ok === true && (c1.data as { theme?: string } | undefined)?.theme === "dark", "theme-only 命令路由到 applyThemePreference");
+      assert(readThemePreference(DATA5) === "dark" && readSettingsFile(DATA5)?.employeeHome === false, "theme-only 更新不动 employeeHome");
+      const c2 = mgr5.handleCommand(mkCmd5({ employee_home: true }), "test");
+      assert(c2.ok === true, "employee_home-only 命令照旧（向后兼容）");
+      assert(readThemePreference(DATA5) === "dark", "employee_home 更新不动 theme");
+      assert(readSettingsFile(DATA5)?.employeeHome === true, "employee_home 生效");
+      const c3 = mgr5.handleCommand(mkCmd5({}), "test");
+      assert(c3.ok === false, "两键均缺席 → 拒收（防空调用扇无意义帧）");
+      const c4 = mgr5.handleCommand(mkCmd5({ theme: "solarized" }), "test");
+      assert(c4.ok === false, "非白名单 theme 拒收");
+    } finally {
+      process.env.CCR_DATA_DIR = DATA;
+      rmSync(DATA5, { recursive: true, force: true });
     }
   }
 } finally {

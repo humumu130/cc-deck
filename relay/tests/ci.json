@@ -97,6 +97,7 @@
     "test:animfast",
     "test:visualfix",
     "test:session-slim",
+    "test:w2batcha",
     "test:allow-rules",
     "test:history-stream",
     "test:singleton-lock",

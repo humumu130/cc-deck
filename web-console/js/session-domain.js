@@ -2013,13 +2013,27 @@
                   const slimHiddenIds = [...liveNonRetired].filter((x) => filterDef.test(x) && !slimVisible(x)).map((x) => x.session_id);
                   S._slimHiddenIds = slimHiddenIds.length ? new Set(slimHiddenIds) : null;
                   if (!sessions.length) {
+                    // W2-3 搜索即创建（borrow-wave2 §2 W2-3，orca 空态「Create <query>」行同构）：
+                    // 过滤空且带搜索词时，空态横幅下追加「用 query 新建托管会话」行——query 即意图，
+                    // 点击开 create-pop 并预填 prompt（:4930 既有预填通道）。筛选档开着不拦创建行
+                    //（纯筛选空、无搜索词时无 query 可填，维持原空态文案零变化）。
+                    const wrap = document.createElement("div");
+                    wrap.dataset.sessionEmpty = "true";
                     const ph = document.createElement("div");
                     ph.className = "readonly-banner";
-                    ph.dataset.sessionEmpty = "true";
                     ph.textContent = sessionSearchQuery
                       ? "搜索「" + sessionSearchQuery + "」下暂无会话 · 可换个词或清空搜索"
                       : "「" + filterDef.label + "」筛选下暂无会话 · 切回「全部」查看";
-                    mountUpper(ph);
+                    wrap.append(ph);
+                    if (sessionSearchQuery) {
+                      const cr = document.createElement("button");
+                      cr.type = "button";
+                      cr.className = "search-create-row";
+                      cr.dataset.searchCreate = sessionSearchQuery; // rk 空态路径走 outerHTML 序列化——点击走容器级委托（下方 data-search-create 监听），不挂节点级监听
+                      cr.innerHTML = '<svg class="icon-inline" aria-hidden="true"><use href="#icon-plus-doc"></use></svg><span>用「' + esc(sessionSearchQuery) + '」新建托管会话</span>';
+                      wrap.append(cr);
+                    }
+                    mountUpper(wrap);
                     return;
                   }
                   // B18 活跃优先：顶部「进行中」组收全部活跃会话（WORKING/WAITING/ERROR，按置顶
@@ -2340,6 +2354,16 @@
                     e.stopImmediatePropagation();
                     S._retiredGroupOpen = S._retiredGroupOpen !== true;
                     renderMyList();
+                  });
+                  UI.sessionList.addEventListener("click", (e) => { // W2-3 搜索即创建：空态创建行委托（rk 空态路径 outerHTML 重建，节点级监听活不过一次重渲——容器级委托与 srow 钮同款）
+                    const cr = e.target.closest("[data-search-create]");
+                    if (!cr) return;
+                    e.stopImmediatePropagation();
+                    const q = String(cr.dataset.searchCreate || "");
+                    openCreatePop(); // :5031 既有弹层复用（引擎/目录/模型链全继承）
+                    const pop = document.getElementById("b2-create-pop");
+                    const pf = pop && pop.querySelector("[data-create-field='prompt']"); // #158-批3 既有预填通道
+                    if (pf && q) pf.value = q;
                   });
                   // 件五补：标题双击进行内编辑（startRowRename 既有链：Enter 确认/Esc 取消/
                   // COMMAND_RENAME→title-overrides.json 落盘）。relay RENAME 对 historical/ext
@@ -3395,10 +3419,39 @@
                       }
                       procBuf = null;
                     };
+                    // W2-4 回合耗时头（borrow-wave2 §2 W2-4，t3「Worked for 2m 14s」可折叠头同构）：
+                    // 时间线按「用户消息 → 下一用户消息」切回合，收口处（下一用户消息之前 / 终态
+                    // 列表尾）插可折叠单行头「回合 N · 耗时 · 收口态」。耗时=回合内末条 ts − 用户
+                    // 消息 ts（纯端上时间线可算）；终态会话末回合优先引擎权威 duration_ms
+                    //（MERGE_KEYS 已带）；WORKING 末回合不收口（dock 走秒已表活回合）。
+                    // 编号=本屏可见回合序（trunc>0 截断窗下绝对回合数不可知，按可见序计）。
+                    // ts 缺席的诚实降级：条目无 ts（重放历史在个别持久链下丢 ts，端上 pushLog
+                    // 以 Date.now() 兜底——彼时各条同刻，差值无意义）→ 头照出（回合结构/
+                    // 工具计数与 ts 无关）但不算时长不显时刻，不编数。
+                    let turnOpen = null, turnCount = 0;
+                    const hhmm = (ts) => { const d = new Date(ts || 0); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+                    const pushTurnHeader = (closeKey, isFinal) => {
+                      if (!turnOpen) return;
+                      const t = turnOpen;
+                      turnOpen = null;
+                      const hasTs = t.startTs > 0 && t.lastTs > 0;
+                      const dur = isFinal && typeof s.duration_ms === "number" && s.duration_ms > 0 ? s.duration_ms : (hasTs ? t.lastTs - t.startTs : 0);
+                      const durTxt = hasTs || (isFinal && typeof s.duration_ms === "number" && s.duration_ms > 0) ? " · " + fmtDur(dur) : "";
+                      let closeTag = ""; // 收口态：仅终态末回合可知（中段回合以何态收口时间线无据，不编）
+                      if (isFinal) {
+                        if (s.status === "ERROR") closeTag = " · 出错";
+                        else if (s.status === "WAITING") closeTag = " · 待输入";
+                        else if (s._terminal === "interrupted") closeTag = " · 已中断";
+                        else if (s.status === "DONE") closeTag = " · 已完成";
+                      }
+                      const open = expanded.has("turn:" + closeKey);
+                      desired.push(["tg:" + closeKey, '<div class="turngrp' + (open ? " open" : "") + '" data-turn="' + esc(closeKey) + '"><button type="button" class="turn-head" data-turn-toggle="' + esc(closeKey) + '" aria-expanded="' + (open ? "true" : "false") + '"><span class="turn-caret">' + (open ? "▾" : "▸") + "</span>回合 " + t.n + durTxt + closeTag + '</button><div class="turn-body">工具 ' + t.tools + " · 正文 " + t.texts + (hasTs ? " · " + hhmm(t.startTs) + "–" + hhmm(t.lastTs) : "") + "</div></div>"]);
+                    };
                     for (const e of list) {
+                      const eRole = msgRoleOf(e.kind);
+                      if (eRole === "user") { flushProc(); pushTurnHeader(eKey(e), false); turnOpen = { n: ++turnCount, startTs: e.ts || 0, lastTs: e.ts || 0, tools: 0, texts: 0 }; } // W2-4：用户消息=回合边界（先收上一回合再开新回合；自动注入消息同计——对引擎是真回合；ts=0=缺席，头降级不算时长）
                       const dk = e.ts ? dayKey(e.ts) : "";
                       if (dk && dk !== prevDay) { flushProc(); desired.push(["d:" + dk, '<div class="timeline-note day-sep">── ' + esc(dayLabel(e.ts)) + " ──</div>"]); prevDay = dk; lastAiChain = false; lastTsMin = -1; } // 日期分隔断组（件九：新分节重显署名行）；件2：跨日必重显时间戳
-                      const eRole = msgRoleOf(e.kind);
                       let hideTs = false; // P2BATCH6 件2：同分钟聚合位——仅 user/ai-text 参与判定（automsg 走 user 早退分支不受影响：isAutoInjected 在 entryHtml 内先返，不进 mt 输出）
                       if ((eRole === "user" || eRole === "ai-text") && e.ts) {
                         const m = Math.floor(e.ts / 60000);
@@ -3407,6 +3460,11 @@
                       }
                       const eh = entryHtml(e, s, hideTs); // 字符串直出（不 parse——未变帧零解析是本改造核心收益）
                       if (!eh) continue; // 开关关闭的条目（思考）不断组也不占位
+                      if (turnOpen) { // W2-4：回合统计（可见条目口径——隐藏思考条目不计）
+                        if (e.ts) turnOpen.lastTs = e.ts;
+                        if (eRole === "ai-tool") turnOpen.tools++;
+                        else if (eRole === "ai-text") turnOpen.texts++;
+                      }
                       // 审查 P1-1（review-282d-a）：过程组判据补 data-role="proc"——#47 任务生命周期行
                       //（trow task-life data-role="task"）同以 <div class="trow 开头，仅前缀判据会把它
                       // 吞进过程组（默认收起不可见/proc-off 下隐藏）=回归 #47 常显特性。旧全量路径用
@@ -3428,6 +3486,7 @@
                       }
                     }
                     flushProc();
+                    if (turnOpen && s.status !== "WORKING") pushTurnHeader("end", true); // W2-4：终态末回合收口（WORKING 活回合不收——dock 走秒已表）
                     // W-PORT-A R-4：发送乐观回显气泡（时间线权威流之后、wait-card 之前；惰性超时清理同拍）
                     echoSweep(s.session_id);
                     const eqs = S.echo.get(s.session_id) || [];
@@ -5596,6 +5655,20 @@
                       if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
                       const g = procTgl.closest(".procgrp");
                       if (g) { g.classList.toggle("open", expanded.has(key)); procHeadUpdate(g); }
+                      return;
+                    }
+                    // W2-4 回合耗时头开合（proc 组同款：expanded Set + "turn:" 前缀；原生 button 免键盘补线）
+                    const turnTgl = ev.target.closest("[data-turn-toggle]");
+                    if (turnTgl) {
+                      ev.stopPropagation();
+                      const key = "turn:" + turnTgl.dataset.turnToggle;
+                      const on = !expanded.has(key);
+                      if (on) expanded.add(key); else expanded.delete(key);
+                      const g = turnTgl.closest(".turngrp");
+                      if (g) g.classList.toggle("open", on);
+                      turnTgl.setAttribute("aria-expanded", on ? "true" : "false");
+                      const caret = turnTgl.querySelector(".turn-caret");
+                      if (caret) caret.textContent = on ? "▾" : "▸";
                       return;
                     }
                     const mc = ev.target.closest(".msg-copy"); // #B3-12 AI 消息复制（先于 .copy-btn 通用分支）

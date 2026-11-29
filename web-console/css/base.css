@@ -591,7 +591,7 @@
     .session-list { display: flex; flex-direction: column; overflow: hidden; height: calc(100% - 54px); padding-right: 0; }
     .session-list .list-upper { flex: 1 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
     .session-list .list-upper.is-empty { flex: 0 0 auto; overflow: visible; } /* #103-B3 会话区空时上段收缩，团队区自然上移 */
-    .queue-group {margin: 12px 3px 6px; color: var(--faint); font: var(--fs-D) var(--mono); letter-spacing: .06em; word-spacing: 3px; line-height: 1.5; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;} /* visualfix（1104 V-P2-2）：折叠头 chevron/计数与文字粘连+基线上浮——flex 化垂直居中+gap 6+词距（模板「▸文👥N」连排的历史形制，CSS 层最小刀；模板重排归范式统一单） */
+    .queue-group {margin: 12px 3px 6px; color: var(--faint); font: var(--fs-D) var(--mono); letter-spacing: .06em; word-spacing: 3px; line-height: 1.5; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums;} /* visualfix（1104 V-P2-2）：折叠头 chevron/计数与文字粘连+基线上浮——flex 化垂直居中+gap 6+词距（模板「▸文👥N」连排的历史形制，CSS 层最小刀；模板重排归范式统一单）；S-3（borrow-wave2 §3.5）：组头计数 tabular（刷新抖动收口） */
     /* #169 追加令1：任务 tab 四组分组标题——无横线分隔，改左侧 3px 状态色条（进行中黄/已完成绿/待验证蓝/待办中性灰）。
        只作用于任务明细列表（detail-panel-list）内的组标题，会话列表/通知中心等其它 queue-group 不动 */
     .detail-panel-list > .queue-group { position: relative; margin: 14px 3px 6px; padding-left: 10px; }
@@ -606,7 +606,7 @@
        + justify-center：单行卡（设置导航）塌到内容高、两行卡（row+p）纵排不变整体居中、
        #d-session 有横排 flex 特化不受影响 */
     .queue-card { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 0; padding: 7px 10px; margin-bottom: 6px; border: 1px solid var(--card-border); border-radius: var(--radius); background: var(--card-veil); box-shadow: var(--card-shadow); cursor: pointer; transition: border-color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease; }
-    .queue-card:hover { border-color: var(--border-strong); background: var(--hover); transform: translateY(-1px); box-shadow: var(--shadow-hover); }
+    .queue-card:hover { border-color: var(--border-strong); background: var(--hover); } /* S-2（borrow-wave2 §3.5）：对齐 #193 平色口径——去 translateY 抬升与 hover 影加档，hover=quiet 染（会话列表已定版同语言，team 卡跟上消灭双浮起语言） */
     /* #201 三轮：选中换灰（亮 rgba(0,0,0,.08)/暗 rgba(255,255,255,.1)，--selected-bg）——
        反白字族整组退役（灰底上白字不可辨），文字保持主题深色即「有区分度但柔和」 */
     .queue-card.selected { border-color: transparent; background: var(--selected-bg); box-shadow: none; }
@@ -1509,6 +1509,14 @@
     .proc-body { display: none; }
     .procgrp.open .proc-body { display: block; }
     .conversation-pane.proc-off .procgrp, .proc-off .procgrp { display: none; }
+    /* W2-4 回合耗时头（borrow-wave2 §2）：回合收口处可折叠单行头——默认收起不抢视觉，
+       语言对齐 .proc-head 胶囊族（原生 button 重置默认样式；tabular-nums 防走秒/计数抖动） */
+    .turngrp { margin: 2px 0 10px; }
+    .turn-head { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--faint); font: var(--fs-B) var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
+    .turn-head:hover { color: var(--dim); border-color: var(--tag-border); background: var(--tag-bg); }
+    .turn-caret { flex: none; }
+    .turn-body { display: none; padding: 3px 9px 0; color: var(--faint); font: var(--fs-E) var(--mono); font-variant-numeric: tabular-nums; }
+    .turngrp.open .turn-body { display: block; }
     /* 对话 pane 顶部 mini 开关（过程/思考；桌面 sticky 吸顶，手机静态置顶） */
     .conv-ctrl { position: sticky; top: -20px; z-index: 4; display: flex; gap: 8px; padding: 2px 0 10px; background: var(--bg1); }
     #m-detail .conv-ctrl { position: static; background: transparent; padding: 0 0 8px; }
@@ -2385,6 +2393,13 @@
     .mini-list-link:hover { text-decoration: underline; }
     .readonly-banner {padding: 8px 10px; margin-bottom: 14px; border: transparent; border-radius: 8px; background: var(--readonly-bg); color: var(--info); font-size: var(--fs-B);} /* FB7：虚线清为低对比实线 */
     @supports (color: color-mix(in srgb, red, blue)) { .readonly-banner { border: 1px solid color-mix(in srgb, var(--readonly-line) 55%, transparent); } }
+    /* W2-3 搜索即创建（borrow-wave2 §2）：空态横幅下的创建行——#193 平色口径（quiet 染、
+       零位移零影），全宽行形态对齐会话行 hover 语言，不做浮起钮 */
+    .search-create-row { display: flex; align-items: center; gap: 7px; width: 100%; padding: 8px 10px; margin: 0 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-size: var(--fs-B); transition: background .06s linear; }
+    .search-create-row .icon-inline { flex: none; width: 13px; height: 13px; color: var(--brand); }
+    .search-create-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .search-create-row:hover { background: var(--q-row-hov); }
+    .search-create-row:focus-visible { outline: 1px solid var(--border-strong); outline-offset: -1px; }
     /* W-UIPOLISH ⑤：行加左右 10px padding——内容不顶格（hover/选中色块仍满宽，
        与 sticky 组头满宽背景相容；容器级 padding 会让组头钉顶两侧透行故不用） */
     .notice { display: flex; gap: 9px; padding: 10px; border: 0; border-bottom: 1px solid var(--line-soft); border-radius: 0; background: transparent; cursor: pointer; }
@@ -2692,7 +2707,7 @@
     .mobile-summary b { color: var(--text-strong); font: 700 var(--fs-C) var(--mono); font-variant-numeric: tabular-nums; }
     .mobile-summary span {color: var(--dim); font-size: var(--fs-B);}
     .mobile-card { padding: 11px; margin-bottom: 8px; border: 1px solid var(--card-border); border-radius: 14px; background: var(--surface2); box-shadow: var(--card-shadow); cursor: pointer; transition: border-color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease; }
-    .mobile-card:hover { border-color: var(--border-strong); transform: translateY(-1px); box-shadow: var(--shadow-hover); }
+    .mobile-card:hover { border-color: var(--border-strong); background: var(--q-row-hov); } /* S-2（borrow-wave2 §3.5）：mobile 卡平色收尾——去 translateY/影加档，hover=quiet 染（mobile-notify-card 同款 --q-row-hov） */
     .mobile-card.primary { border-color: var(--card-border); background: var(--selected-bg); box-shadow: inset 2px 0 0 var(--selected-line); }
     /* #80b 手机通知行化：44px 行口径（#82）+14px 行内容起点+零分隔线瞬淡底 */
     .mobile-notify-card { padding: 8px 14px; margin-bottom: 0; min-height: 44px; border: 0; border-radius: 0; background: transparent; box-shadow: none; transition: background .06s linear; }
@@ -2715,7 +2730,7 @@
     #m-detail .mobile-head { align-items: flex-start; }
     .mobile-board { display: grid; gap: 9px; }
     .mobile-lane { padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface1); }
-    .mobile-lane-head {display: flex; justify-content: space-between; margin-bottom: 7px; color: var(--dim); font-size: var(--fs-D); font-weight: 700;}
+    .mobile-lane-head {display: flex; justify-content: space-between; margin-bottom: 7px; color: var(--dim); font-size: var(--fs-D); font-weight: 700; font-variant-numeric: tabular-nums;} /* S-3（borrow-wave2 §3.5）：泳道头计数 tabular */
     .mobile-task {padding: 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface2); color: var(--text); font-size: var(--fs-A-item);}
     .mobile-task + .mobile-task { margin-top: 6px; }
     /* project-cards-v2：手机项目卡改 pc2 同源两行制（r1 名称+非活跃徽章/r2 路径+计数）——
