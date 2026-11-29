@@ -441,7 +441,7 @@ async function awaitSnapshotSettings(c: TestClient, ms = 3000): Promise<EmpSt | 
       await c3.opened;
       const st1 = await awaitSnapshotSettings(c3);
       assert(st1?.theme === "light", `D: 重启后 SNAPSHOT 复读 theme=light got=${JSON.stringify(st1)}`);
-      const idBad = send(c3, { type: "COMMAND_SETTINGS_UPDATE", payload: { theme: "solarized" } });
+      const idBad = send(c3, { type: "COMMAND_SETTINGS_UPDATE", payload: { theme: "solarized" } as never });
       const ackBad = await waitAck(c3, idBad);
       assert(ackBad?.ok === false, `D: 非白名单 theme 拒收 got=${JSON.stringify(ackBad)}`);
       c3.ws.close();
