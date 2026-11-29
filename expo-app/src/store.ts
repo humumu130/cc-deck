@@ -15,6 +15,7 @@ import { fgSupported, notifyAlert, startForegroundService, stopForegroundService
 import { parseBridgeAlert } from "./bridge-alert";
 import { httpBaseOf } from "./slash";
 import { artPoolItemsOf, artPoolListUrl, artPoolUrl, poolNameOk, type ArtPoolItem } from "./artpool";
+import { subscribeNetEvents, type NetStateEvent } from "./net-watch";
 
 // #42 设备实名上报（配对时）：expo-constants 的 deviceName（Android = Build.MODEL，
 // 如 "Find X8"）优先，回落 RN Platform.constants.Model；都无 → "手机"。
@@ -557,6 +558,10 @@ class RelayStore {
   // 得手，攻击设备立刻出现在持有者手机上。kick 动作不回调（无需打扰）
   onPairedDevice: ((p: { dev: string; name: string }) => void) | null = null;
 
+  // S2-A1：最近一次网络事件快照（null=尚未收到过任何事件）——「翻真/换型」判定基准
+  private netWasConnected: boolean | null = null;
+  private netLastType: string | null = null;
+
   constructor() {
     this.startLinkqTick(); // [W-LINKQUALITY-R1] P2③：补报周期拍（30s——onOpen 单次触发之外，长断连积压不清滞留）
     // #114 后台恢复秒连：store 级 AppState→onForeground。App.tsx 既有监听（#90）有
@@ -567,6 +572,11 @@ class RelayStore {
     AppState.addEventListener("change", (st) => {
       if (st === "active") this.onForeground();
     });
+    // S2-A1（DEV-75 W1·R1 根修）：网络事件驱动重连——此前 expo-app 零 NetInfo 类监听，
+    // WiFi↔蜂窝切换只能靠 55s 无下行看门狗发现（前台跨网 ≈57s 黑屏期，「重连特别慢」
+    // 主源）。连通翻真/网络换型即按态分诊（onNetEvent）；无事件源环境（node 桩/降级）
+    // 订阅得 null，维持旧看门狗口径。事件源薄封装见 net-watch.ts
+    subscribeNetEvents((s) => this.onNetEvent(s));
     // 前台重连看门狗（2026-09-17）：部分国产 ROM 回前台不派发 AppState change
     // （或迟滞数秒），reconnecting 的长退避 timer 在用户已回到 app 时仍按原时刻
     // 空等（上限 900s）。每 5s 巡检：前台态下把 >6s 后才到点的重试拉到立即执行
@@ -662,6 +672,37 @@ class RelayStore {
       if ((conn.state === "offline" || conn.state === "idle") && conn.cfg && !conn.awaitWake) this.connConnect(conn);
     }
     this.probeIdleLanIdentity();
+  }
+
+  // S2-A1（DEV-75 W1·R1）：网络事件分诊（ctor 注册；事件源 net-watch.ts / expo-network）。
+  // 触发口径=连通翻真（false→true；首事件基线未立也算——多扫一轮被 connConnect 的
+  // epoch 幂等吸收，漏扫才是跨网黑屏）或网络换型（WiFi↔蜂窝互切主形态；NONE/UNKNOWN
+  // 不算有效换型）；断网翻真→假不动作（既有退避接管，这里抢跑只攒空转轮次）。
+  // 按态分诊（onForeground 同构裁剪）：online→resumeProbe 假在线复核（800ms 判死+
+  // 零延迟重连既有链）；reconnecting/offline/idle/connecting→connConnect（开头清
+  // 退避 timer，换网后旧 socket 由 connCycle 的 killWs 收尸）。awaitWake 不抢——
+  // 桥 ws 活着等 relay-online 广播是秒级快路，事件抢连=白扔；unpaired 不抢——
+  // 配对流自有 10min 重验节律（connConnect 的 unpaired 门也天然拦）
+  private onNetEvent(s: NetStateEvent) {
+    const was = this.netWasConnected;
+    const prevType = this.netLastType;
+    // isConnected 可能 undefined（部分平台不报）——按未知处理：不更新基准、不参与翻真判定
+    this.netWasConnected = s.isConnected === undefined ? was : s.isConnected === true;
+    this.netLastType = s.type ?? prevType;
+    const became = s.isConnected === true && was !== true;
+    const switched = !!s.type && s.type !== "NONE" && s.type !== "UNKNOWN" && s.type !== prevType;
+    if (!became && !switched) return;
+    for (const conn of this.conns.values()) {
+      if (!this.aggregate && conn.id !== this.activeId) continue; // 单源模式同 onForeground 口径
+      if (conn.state === "online") {
+        this.connResumeProbe(conn);
+        continue;
+      }
+      if (conn.awaitWake) continue;
+      if (conn.state === "reconnecting" || conn.state === "offline" || conn.state === "idle" || conn.state === "connecting") {
+        this.connConnect(conn);
+      }
+    }
   }
 
   subscribe = (fn: () => void) => {
