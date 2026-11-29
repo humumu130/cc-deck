@@ -115,7 +115,9 @@ jobs:
           部署清单核对表（console-guardrails ③）
           ⚠️ 本包不含部署步——运行端不会随 APK 自动更新。
           - [ ] APK 已挂 Release / 分发链接可下
-          - [ ] 手机端装机后「关于」显示完整通道版本（latest-test.json 已更新）
+          - [ ] 手机端装机后「关于」显示完整通道版本（latest-test.json 由 release-test.sh 末步
+                publish-test-apk.sh 机械发布；单独出 tag 后手动跑 scripts/publish-test-apk.sh <ver>，
+                断供由 scripts/check-release-supply.sh ②手机闸红面兜底——不靠人记）
           - [ ] 桌面侧部署面同步（若同批有桌面出包）
           CHK
       - name: Artifact name suffix（分支名含 / 会炸 upload-artifact）
