@@ -6,7 +6,7 @@
 # 停 test.56，公司网用户（仅 KV 通道可达）断供 11 版被掩盖（家庭通道正常）。同类：
 # cc-deck-snap-latest-setup.exe 快照指针停 0.6.0-snap.2 长期漂移。
 #
-# 三项检查（全程只读——curl 公开下载 URL，不碰 KV 写、不动 ECS）：
+# 四项检查（全程只读——curl 公开下载 URL，不碰 KV 写、不动 ECS）：
 #   ① test-kv 断供闸（桌面）：git 最新 v*-test* tag vs KV tauri-latest-test.json
 #      的 version，落后即断供告警（行动出口=跑 build-test-desktop.sh <ver>）
 #   ② apk-kv 断供闸（手机，DEV-67 2026-11-29）：git 最新 v*-test* tag vs KV
@@ -18,12 +18,19 @@
 #      （snap-latest-setup.exe 的 content-disposition 版本化文件名 +
 #       snap-latest.apk 302 location 指向的版本化文件名），漂移即告警
 #      （行动出口=跑 update-snap-dist.sh v<ver>）
+#   ④ ecs-file 存活闸（DEV-73 2026-11-29）：ECS :8888 文件面 Range 探针 latest-test.json
+#      （206/200 才绿）+ 与 KV 面 version 对账——11-06 serve.py 失踪后 cc-apk.service
+#      空转重试三周、旧客户端（≤test.15 唯一下载面）断供无人知（Restart=always 只保
+#      进程不保可见性，本闸补「掉线告警」位）。直连不走代理（阿里云中国 IP，代理绕行
+#      反而失真）；双源 version 漂移=单侧清单滞留旧版，一并拦（行动出口=登 ECS 查
+#      systemctl status cc-apk.service / 重跑 publish-test-apk.sh 双源覆写）
 # 输出面：stdout（✅/❌ + 汇总，rc 0/1 可当发版检查闸）+ patrol-report.md 追加行
 # （对齐 ~/.cc-deck/bin/patrol.sh 手工巡检格式）+ 告警时 /api/notify 推手机。
 # 告警必须带行动出口（exp-3721561e）：每条 ❌ 都给修复命令。
 #
 # 用法：scripts/check-release-supply.sh
 #   CCR_SUPPLY_KV_BASE     KV/CF 基址（默认 https://cc.humumu.online；测试指向本地假 server）
+#   CCR_SUPPLY_ECS_BASE    ECS 文件面基址（默认 http://8.133.211.170:8888；测试同上）
 #   CCR_SUPPLY_REPO_DIR    git 仓库位（默认脚本仓库根；测试指向假 git repo）
 #   CCR_SUPPLY_REPORT      patrol-report 路径（默认 ~/.cc-deck/patrol-report.md；/dev/null 禁写）
 #   CCR_SUPPLY_NOTIFY=0    禁手机推送（测试用；默认告警即推）
@@ -35,6 +42,7 @@
 set -uo pipefail
 REPO_DIR="${CCR_SUPPLY_REPO_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 KV_BASE="${CCR_SUPPLY_KV_BASE:-https://cc.humumu.online}"
+ECS_BASE="${CCR_SUPPLY_ECS_BASE:-http://8.133.211.170:8888}"
 REPORT="${CCR_SUPPLY_REPORT:-$HOME/.cc-deck/patrol-report.md}"
 TOKEN_FILE="${CCR_SUPPLY_TOKEN_FILE:-$HOME/.cc-deck/data/token}"
 PATROL_URL="${CCR_SUPPLY_PATROL_URL:-http://127.0.0.1:8787/api/notify}"
@@ -243,11 +251,38 @@ else
   SNAP_SUMMARY="${SNAP_EXE:-缺}/${SNAP_APK:-缺}→${GIT_SNAP}"
 fi
 
+# ---------- ④ ECS :8888 文件面存活闸（DEV-73）----------
+ECS_SUMMARY="?"
+# Range 0-4095 一箭双雕：206=Range 机器在位（app .part 续传依赖）+ 清单全文带回
+#（清单 ≤~1.6KB：定长字段 ~350B + notes publish 侧自束 400B）；截断会导致 JSON 解析
+# 红面——宁可误红不可漏绿（fail-closed）
+ECS_RESP="$(curl -sS --noproxy '*' --max-time 15 -w '\n%{http_code}' -r 0-4095 "$ECS_BASE/latest-test.json" 2>/dev/null || true)"
+ECS_CODE="${ECS_RESP##*$'\n'}"
+ECS_BODY="${ECS_RESP%$'\n'*}"
+if [ "$ECS_CODE" != "200" ] && [ "$ECS_CODE" != "206" ]; then
+  bad "ECS :8888 文件面不可达（HTTP=${ECS_CODE:-空}，cc-apk.service 停摆？）——行动：ssh root@8.133.211.170 查 systemctl status cc-apk.service；serve.py 正本在 repo deploy/ecs-cc-apk/，scp 回 /opt/cc-apk/ 后 systemctl reset-failed cc-apk && systemctl restart cc-apk"
+  ECS_SUMMARY="不可达"
+else
+  ECS_VER="$(printf '%s' "$ECS_BODY" | /usr/bin/python3 -c 'import json,sys
+try: print(json.load(sys.stdin)["version"])
+except Exception: print("")' 2>/dev/null || echo "")"
+  if [ -z "$ECS_VER" ]; then
+    bad "ECS latest-test.json 可达（HTTP=${ECS_CODE}）但解析不出 version（清单被写坏/被截断？）——行动：重跑 scripts/publish-test-apk.sh 覆写双源清单"
+    ECS_SUMMARY="无version"
+  elif [ -n "$KV_APK" ] && [ "$ECS_VER" != "$KV_APK" ]; then
+    bad "ECS 清单面停 ${ECS_VER}，KV 面 ${KV_APK}（双源漂移——旧客户端兜底下载面拿旧包谎报已是最新）——行动：重跑 scripts/publish-test-apk.sh ${KV_APK}（双源覆写）"
+    ECS_SUMMARY="${ECS_VER}↔${KV_APK}"
+  else
+    say "✅ ECS :8888 文件面存活（latest-test.json=${ECS_VER}，与 KV 面一致）"
+    ECS_SUMMARY="$ECS_VER"
+  fi
+fi
+
 # ---------- 汇总 / patrol-report / notify ----------
-report_line "supply: test-kv=${TEST_SUMMARY} apk-kv=${APK_SUMMARY} snap=${SNAP_SUMMARY}${ALERTS:+ ALERT $ALERTS}"
+report_line "supply: test-kv=${TEST_SUMMARY} apk-kv=${APK_SUMMARY} ecs=${ECS_SUMMARY} snap=${SNAP_SUMMARY}${ALERTS:+ ALERT $ALERTS}"
 if [ "$FAIL" = "1" ]; then
   say "——发版链供给异常（见上 ❌ 行动出口），处置后重跑本脚本"
   notify_alerts
   exit 1
 fi
-say "✅ 发版链供给正常（test 桌面清单 + 手机清单 + 快照双指针均同步）"
+say "✅ 发版链供给正常（test 桌面清单 + 手机清单 + ECS 文件面 + 快照双指针均同步）"

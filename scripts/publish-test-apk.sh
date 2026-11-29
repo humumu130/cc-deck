@@ -8,7 +8,8 @@
 #   环境变量 RUN_ID=<id> 旁路 run 轮询/结论门（矩阵腿无关抖动时手动指定，对齐
 #         build-test-desktop.sh 先例；自行确认 artifact 完好）
 #   环境变量 APK_FILE=<path> 旁路 artifact 下载（慢链路下载超窗口被杀时，先分段
-#         拉好 zip 解出 arm64 APK 再传路径进来；zip 完整性闸照走，路径无效即拒）
+#         拉好 zip 解出 arm64 APK 再传路径进来；zip 完整性闸照走，路径无效即拒；
+#         basename 须以 <ver>-nova.apk 结尾，错版本/错架构（v7a）红退——P2-1 闸）
 # 动作：[1/5] 等 android.yml 的 tag run 完成 → [2/5] 拉 artifact（arm64 APK，zip 完整性
 #       校验）→ [3/5] APK 双源上传（ECS 版本化文件名 md5 闸 + CF KV kv-put-verified）
 #       → [4/5] 写 latest-test.json 双源（version=base，url/url_cf 指 -nova 产物——
@@ -123,6 +124,16 @@ echo "[2/5] 拉 APK 产物（arm64）…"
 if [ -n "${APK_FILE:-}" ]; then
   echo "    APK_FILE=${APK_FILE}（旁路下载，zip 闸照走）"
   [ -f "$APK_FILE" ] || { echo "ERR: APK_FILE 不存在：${APK_FILE}"; exit 1; }
+  # P2-1 一行闸（DEV-73，PR#182 审查遗留）：旁路是唯一绕过 run↔artifact 配对的口，
+  # 此前只查存在性+zip 完整性——误传错版本 APK 会以 $VER 名义静默错发（md5 闸只保
+  # 传输完整性、哨兵只比清单版本号，均拦不住）。basename 以 ${VER}-nova.apk 结尾才
+  # 过：正常旁路用法（artifact zip 解出）文件名天然是 CC-Deck-v<VER>-nova.apk，不
+  # 误伤；锚 .apk 尾是防同 artifact 里的 v7a 姊妹件（…-nova-v7a.apk）含子串顶替
+  # arm64 上链——32 位件以 arm64 键名发出去=64 位装机拒装断更（审查 P2 二段补）。
+  case "$(basename "$APK_FILE")" in
+    *"${VER}-nova.apk") ;;
+    *) echo "ERR: APK_FILE basename「$(basename "$APK_FILE")」不以 ${VER}-nova.apk 结尾——旁路禁止错版本/错架构 APK 静默上链；确认路径指向 v${VER}-nova 的 arm64 产物（artifact 解出名 CC-Deck-v${VER}-nova.apk）" >&2; exit 1 ;;
+  esac
   APK=$(cd "$(dirname "$APK_FILE")" && pwd)/$(basename "$APK_FILE")
 else
 DL_OK=0

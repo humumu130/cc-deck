@@ -3,8 +3,9 @@
 # 表测：ver_cmp 函数组 + 指针版本提取函数，awk 抽取自 check-release-supply.sh 正本
 #（锚定函数区——源改测试随动，对齐 test-deploygate.sh 先例）。
 # 集成测：假 git repo（tag 择最大）+ 假 KV server（python3 动态读状态目录）跑正本
-# 五态：全绿 / test-kv 断供 / apk-kv 断供（DEV-67 手机闸）/ 快照指针漂移 / apk 指针
-# 回落稳定名 + KV 不可达 fail-closed。
+# 八态：全绿 / test-kv 断供 / apk-kv 断供（DEV-67 手机闸）/ 快照指针漂移 / apk 指针
+# 回落稳定名 / KV 不可达 fail-closed / ECS 文件面停摆（DEV-73 ④闸）/ ECS 清单双源
+# 漂移（DEV-73 ④闸）。
 # bash 3.2（macOS）语义下绿（#253 军规：禁 `$name<多字节>` 邻接）。
 set -uo pipefail
 RS="$(cd "$(dirname "$0")/.." && pwd)"
@@ -69,6 +70,9 @@ ok "集成·假仓择最大 test tag（数值序越过 test.9）" "$GIT_TEST_MAX
 # 0.7.0-test.70-nova，全绿即证明闸内 nova 归一正确（不归一则 ver_cmp 判 -1 误报断供）
 printf '{"version":"0.7.0-test.70-nova","pub_date":"t","platforms":{}}' > "$STATE/manifest.json"
 printf '{"version":"0.7.0-test.70","channel":"test","url":"http://8.133.211.170:8888/cc-deck-0.7.0-test.70-nova.apk","url_cf":"https://cc.humumu.online/dl/cc-deck-0.7.0-test.70-nova.apk"}' > "$STATE/mobile-manifest.json"
+# ④闸 ECS 面（DEV-73）：假 server 同端口挂根路径 /latest-test.json（真 ECS :8888 的
+# 清单路径就是根层，无 /dl 前缀）——态1 起即与 KV 手机面同版（全绿基准）
+printf '{"version":"0.7.0-test.70","channel":"test","url":"http://8.133.211.170:8888/cc-deck-0.7.0-test.70-nova.apk","url_cf":"https://cc.humumu.online/dl/cc-deck-0.7.0-test.70-nova.apk"}' > "$STATE/ecs-manifest.json"
 echo "0.6.0-snap.9" > "$STATE/snap-exe-ver.txt"
 echo "0.6.0-snap.9" > "$STATE/snap-apk-ver.txt"
 cat > "$SRV" <<PYEOF
@@ -87,6 +91,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return 200, [("content-type", "application/json")], body
         if p == "/dl/latest-test.json":
             body = open(os.path.join(STATE, "mobile-manifest.json"), "rb").read()
+            return 200, [("content-type", "application/json")], body
+        if p == "/latest-test.json":
+            body = open(os.path.join(STATE, "ecs-manifest.json"), "rb").read()
             return 200, [("content-type", "application/json")], body
         if p == "/dl/cc-deck-snap-latest-setup.exe":
             return 200, [("content-disposition", self._snap_exe())], b""
@@ -116,6 +123,7 @@ done
 
 run_check(){ # 跑正本 → 输出捕获全局 OUT/RC
   OUT="$(CCR_SUPPLY_NOTIFY=0 CCR_SUPPLY_KV_BASE="http://127.0.0.1:$PORT" \
+    CCR_SUPPLY_ECS_BASE="http://127.0.0.1:$PORT" \
     CCR_SUPPLY_REPO_DIR="$FAKE_GIT" CCR_SUPPLY_REPORT="$REPORT" bash "$SRC" 2>&1)"; RC=$?
 }
 
@@ -126,7 +134,9 @@ echo "$OUT" | grep -q "test 桌面清单 = 最新 tag（0.7.0-test.70-nova）" \
   && ok "集成·态1 test-kv 绿行" 0 0 || ok "集成·态1 test-kv 绿行" 1 0
 echo "$OUT" | grep -q "手机 test 清单 = 最新 tag（0.7.0-test.70）" \
   && ok "集成·态1 apk-kv 绿行（base 清单 vs nova tag 归一）" 0 0 || ok "集成·态1 apk-kv 绿行（base 清单 vs nova tag 归一）" 1 0
-grep -q "supply: test-kv=0.7.0-test.70-nova apk-kv=0.7.0-test.70 snap=0.6.0-snap.9/0.6.0-snap.9" "$REPORT" \
+echo "$OUT" | grep -q "ECS :8888 文件面存活（latest-test.json=0.7.0-test.70，与 KV 面一致）" \
+  && ok "集成·态1 ecs-file 绿行（DEV-73 ④闸）" 0 0 || ok "集成·态1 ecs-file 绿行（DEV-73 ④闸）" 1 0
+grep -q "supply: test-kv=0.7.0-test.70-nova apk-kv=0.7.0-test.70 ecs=0.7.0-test.70 snap=0.6.0-snap.9/0.6.0-snap.9" "$REPORT" \
   && ok "集成·态1 patrol-report 行格式" 0 0 || { ok "集成·态1 patrol-report 行格式" 1 0; tail -2 "$REPORT"; }
 
 # 态2 test-kv 断供（KV 停旧版；手机清单保持一致证明两闸互不串扰）
@@ -168,12 +178,41 @@ ok "集成·态5 指针回落 rc=1" "$RC" 1
 echo "$OUT" | grep -q "仍指旧稳定名（snap-latest-version 指针缺失，302 回落）" \
   && ok "集成·态5 回落识别文案" 0 0 || ok "集成·态5 回落识别文案" 1 0
 
-# 态6 KV 不可达（fail-closed 不静默吞——手机清单面同款红）
+# 态6 KV 不可达（fail-closed 不静默吞——手机清单面同款红；ECS 面指向假 server 保持
+# 绿，证明 ④闸不因 KV 面故障误伤——两闸互不串扰）
 run_unreachable(){ OUT="$(CCR_SUPPLY_NOTIFY=0 CCR_SUPPLY_KV_BASE="http://127.0.0.1:1" \
+  CCR_SUPPLY_ECS_BASE="http://127.0.0.1:$PORT" \
   CCR_SUPPLY_REPO_DIR="$FAKE_GIT" CCR_SUPPLY_REPORT="$REPORT" bash "$SRC" 2>&1)"; RC=$?; }
 run_unreachable
 ok "集成·态6 KV 不可达 rc=1（fail-closed）" "$RC" 1
 echo "$OUT" | grep -q "读不到/无 version 字段" \
   && ok "集成·态6 不可达告警非静默" 0 0 || ok "集成·态6 不可达告警非静默" 1 0
+echo "$OUT" | grep -q "ECS :8888 文件面存活" \
+  && ok "集成·态6 ④闸不受 KV 故障串扰" 0 0 || ok "集成·态6 ④闸不受 KV 故障串扰" 1 0
+
+# 态7 ECS :8888 停摆（DEV-73 ④闸本体负例：serve.py 缺失/cc-apk.service 空转的实发
+# 事故面——探针连不上即红，行动出口给到 systemd 排查+serve.py 复活命令）
+printf '{"version":"0.7.0-test.70","channel":"test","url":"x","url_cf":"y"}' > "$STATE/ecs-manifest.json"
+run_ecs_down(){ OUT="$(CCR_SUPPLY_NOTIFY=0 CCR_SUPPLY_KV_BASE="http://127.0.0.1:$PORT" \
+  CCR_SUPPLY_ECS_BASE="http://127.0.0.1:1" \
+  CCR_SUPPLY_REPO_DIR="$FAKE_GIT" CCR_SUPPLY_REPORT="$REPORT" bash "$SRC" 2>&1)"; RC=$?; }
+run_ecs_down
+ok "集成·态7 ECS 停摆 rc=1" "$RC" 1
+echo "$OUT" | grep -q "ECS :8888 文件面不可达（HTTP=000，cc-apk.service 停摆？）" \
+  && ok "集成·态7 停摆文案（含服务名）" 0 0 || ok "集成·态7 停摆文案（含服务名）" 1 0
+echo "$OUT" | grep -q "systemctl status cc-apk.service" \
+  && ok "集成·态7 行动出口=systemd 排查命令" 0 0 || ok "集成·态7 行动出口=systemd 排查命令" 1 0
+echo "$OUT" | grep -q "deploy/ecs-cc-apk/" \
+  && ok "集成·态7 行动出口=serve.py 正本位" 0 0 || ok "集成·态7 行动出口=serve.py 正本位" 1 0
+
+# 态8 ECS 清单双源漂移（KV 面 0.7.0-test.70 新、ECS 面滞留 0.7.0-test.67——单侧
+# 覆写失败/漏写的事故面，旧客户端兜底面拿旧包谎报已最新）
+printf '{"version":"0.7.0-test.67","channel":"test","url":"x","url_cf":"y"}' > "$STATE/ecs-manifest.json"
+run_check
+ok "集成·态8 ECS 双源漂移 rc=1" "$RC" 1
+echo "$OUT" | grep -q "ECS 清单面停 0.7.0-test.67，KV 面 0.7.0-test.70（双源漂移" \
+  && ok "集成·态8 漂移文案含两版本" 0 0 || ok "集成·态8 漂移文案含两版本" 1 0
+echo "$OUT" | grep -q "行动：重跑 scripts/publish-test-apk.sh 0.7.0-test.70（双源覆写）" \
+  && ok "集成·态8 行动出口=publish 双源覆写" 0 0 || ok "集成·态8 行动出口=publish 双源覆写" 1 0
 
 echo; echo "RELEASE-SUPPLY 测试: $pass passed, $fail failed"; [ "$fail" = 0 ]
