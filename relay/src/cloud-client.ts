@@ -679,6 +679,9 @@ export class CloudClient {
         pm_duty: this.mgr.pmDutyStatus(), // DEV-41 #117 补齐：pm 值守面（org pm claim 接管后云手机即时感知——X0 件6）
         // #71 输出物开关（与 ws-server 直连快照同源）：云通道手机 tab 同样跟随
         deliverables: readPluginConfig().deliverables,
+        // W2-1 用量额度（DEV-71）：与 ws-server 直连快照同源同步（#117 教训——云桥
+        // 手机同享额度面；index.ts 挂 __ccQuotaPayload 读口）
+        usage_quota: ((globalThis as any).__ccQuotaPayload?.() ?? null),
         // #137 三步方案②：验收单待填态汇总（与 ws-server 直连快照同源同步）
         acceptances: listAcceptances(),
         // #212 允许并记住：规则全量（与 ws-server 直连快照同源同步，#117 教训）

@@ -38,8 +38,13 @@ import { join } from "node:path";
 // newAgent 按 state.employee 守卫），非 Claude 引擎零波及；用户自己建的会话不受此键
 // 影响（其插件面走各自 config 家的常规加载）。relay 侧专属键，hooks 侧 guard-lib
 // CONFIG_DEFAULTS 不含。
-export const PLUGIN_CFG_KEYS = ["taskGuard", "qNotify", "restorePoint", "deliverables", "duty", "preCompactSummary", "experience", "rules", "workerPlugins", "patrol", "dispatchIdempotency"] as const;
-export type PluginConfig = { taskGuard: boolean; qNotify: boolean; restorePoint: boolean; deliverables: boolean; duty: boolean; preCompactSummary: boolean; experience: boolean; rules: boolean; workerPlugins: boolean; patrol: boolean; dispatchIdempotency: boolean };
+export const PLUGIN_CFG_KEYS = ["taskGuard", "qNotify", "restorePoint", "deliverables", "duty", "preCompactSummary", "experience", "rules", "workerPlugins", "patrol", "dispatchIdempotency", "usageQuota"] as const;
+export type PluginConfig = { taskGuard: boolean; qNotify: boolean; restorePoint: boolean; deliverables: boolean; duty: boolean; preCompactSummary: boolean; experience: boolean; rules: boolean; workerPlugins: boolean; patrol: boolean; dispatchIdempotency: boolean; usageQuota: boolean };
+// W2-1 第十二键 usageQuota（DEV-71，borrow-wave2 §W2-1/F7）：用量额度哨兵总闸
+//（relay/src/quota-watch.ts）——关=停采集（面板额度微条无数据隐藏）＋停阈值告警
+//（通知账/云推全停）。缺省 true（#107 先例：默认关用户几个月发现不了；采集只读
+// 厂商 monitor 接口、5min 一拍不打爆）。阈值是数值不走布尔键族，独立读法见
+// readQuotaThresholds（同一 config.json 文件，双键 usageQuotaWarnPct/StopPct）。
 // domstep1 第十一键 dispatchIdempotency（域图 I2 入口幂等，1104 用户令）：on=同
 // trigger_key 在途拒新单（幂等命中回执）；off=完全旧行为（回退口）。缺省 true
 // （纯防重保护，关=自担双开风险；见 trigger-key.ts 挂键纪律）。
@@ -51,12 +56,37 @@ export function pluginConfigPath(): string {
 // 导出供 cloud-client 云通道 SNAPSHOT 同源携带（手机走云桥也要拿到开关）+
 // session-manager feedPM 产品门（P71）读取
 export function readPluginConfig(): PluginConfig {
-  const out: PluginConfig = { taskGuard: false, qNotify: true, restorePoint: false, deliverables: true, duty: true, preCompactSummary: true, experience: true, rules: true, workerPlugins: false, patrol: true, dispatchIdempotency: true };
+  const out: PluginConfig = { taskGuard: false, qNotify: true, restorePoint: false, deliverables: true, duty: true, preCompactSummary: true, experience: true, rules: true, workerPlugins: false, patrol: true, dispatchIdempotency: true, usageQuota: true };
   try {
     const raw = JSON.parse(readFileSync(pluginConfigPath(), "utf-8")) as Record<string, unknown>;
     for (const k of PLUGIN_CFG_KEYS) if (typeof raw[k] === "boolean") out[k] = raw[k] as boolean;
   } catch {}
   return out;
+}
+
+// ---------- W2-1 用量额度阈值（DEV-71）----------
+// 数值键与布尔键族同住 ~/.cc-deck/config.json（一文件一事实源），但不进
+// PLUGIN_CFG_KEYS 布尔白名单（/api/plugin-config POST 的数值面见 ws-server 数值键段）。
+// warn=警告档（80%=waiting 橙），stop=断服档（100%=error 红）；钳位 1..100，
+// warn ≥ stop 时 warn 让位 stop-1（阈值倒挂不自洽形态直接矫正，不拒写——运维面
+// 拒写比矫正更堵人，矫正后设置页回显自然纠正）。
+export const QUOTA_WARN_DEFAULT = 80;
+export const QUOTA_STOP_DEFAULT = 100;
+
+export interface QuotaThresholds { warn: number; stop: number }
+
+export function readQuotaThresholds(): QuotaThresholds {
+  let warn = QUOTA_WARN_DEFAULT;
+  let stop = QUOTA_STOP_DEFAULT;
+  try {
+    const raw = JSON.parse(readFileSync(pluginConfigPath(), "utf-8")) as Record<string, unknown>;
+    const w = Number(raw.usageQuotaWarnPct);
+    const s = Number(raw.usageQuotaStopPct);
+    if (Number.isFinite(w) && w >= 1 && w <= 100) warn = Math.round(w);
+    if (Number.isFinite(s) && s >= 1 && s <= 100) stop = Math.round(s);
+  } catch {}
+  if (warn >= stop) warn = Math.max(1, stop - 1);
+  return { warn, stop };
 }
 
 // ---------- W-KWP2 件一：worker 插件清单（B 路 B1）----------

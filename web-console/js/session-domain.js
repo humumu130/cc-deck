@@ -100,6 +100,7 @@
                   hasSnapshot: false, relayName: location.host, homedir: "", platform: "",
                   sessions: new Map(), timelines: new Map(), logsTruncated: new Map(),
                   engineCatalog: null, models: [], projects: [], createSource: "local", // W-ENGINESOURCE：新建弹「创建到」所选源（local|cloud），引擎目录随之切换
+                  usageQuota: null, // W2-1（DEV-71）：SNAPSHOT.usage_quota（null=总闸关/旧 relay/kind=none——额度微条隐藏）
                   collabMode: undefined, // W-MODE：SNAPSHOT.collab_mode（undefined=旧 relay 不渲染开关；"leader"|"no-leader"）
                   leaderSessionId: "", // #240 W-LEADERHIDE：SNAPSHOT.leader_session_id（组织锚 Leader 会话 id，空串=无锚/旧 relay）——列表滤 Leader 卡用
                   leaderSessionIds: new Set(), // UI 反馈批 1029 件B：全源 Leader 锚 id 并集（源→id 记账见 S._leaderIdBySource）——单值 leaderSessionId 在聚合视角被双源快照互相覆写（后到者赢），远程源 Leader 卡漏滤=「公司电脑源 leader 会话卡删不掉」的根因；过滤改并集判
@@ -750,6 +751,12 @@
                     case "SESSION_LOG": onLog(sid, m.payload); break;
                     case "SESSION_LOG_PATCH": onLogRemove(sid, m.payload); break; // W-STREAMDELTA：终态撤流块
                     case "COLLAB_MODE_UPDATED": onCollabMode(m.payload, evSource); break; // W-MODE：协作模式切换（锚卡即时增删）；UI 反馈批 1029 件B：带源记账（切态帧同快照口径维护 S._leaderIdBySource）
+                    case "QUOTA_UPDATED": { // W2-1（DEV-71）：额度每拍增量帧——head 微条即时刷（会话域选中态才可见，无选中静默记账）
+                      S.usageQuota = (m.payload && typeof m.payload === "object") ? m.payload : null;
+                      updateQuotaMeter();
+                      if (window.__ccDeck005QuotaRefresh) { try { window.__ccDeck005QuotaRefresh(S.usageQuota); } catch (_) {} } // 设置卡热刷新钩子（settings-domain 注入）
+                      break;
+                    }
                     case "PROJECTS_UPDATED": onProjectsUpdated(m.payload || {}); break; // [t-7e0c6189] 编制增量（S.projects 原只吃 SNAPSHOT 全量，编制一变列表过滤就陈旧）
                     case "BOARD_UPDATED": { // W-TEAMSNC ④：板帧跟随（第四列抽屉在办概览 ≤1s 新鲜度）——会话域唯一新增消费点；守门三连（B 稿 R1）：gid 有效 + 抽屉开且同 gid 才重渲，稳态早退在 renderSlimDrawer
                       const bgid = m.payload && typeof m.payload.gid === "string" ? m.payload.gid : "";
@@ -828,6 +835,7 @@
                   S.retiredIds = Array.isArray(p.retired_session_ids) ? new Set(p.retired_session_ids.filter((x) => typeof x === "string")) : null; // [W-RETIRED]：退休名单（缺席=旧 relay 零过滤；快照覆盖=leaderSessionId 同款换源口径）
                   S.retiredEntries = Array.isArray(p.retired_entries) ? new Map(p.retired_entries.filter((e) => e && typeof e.session_id === "string").map((e) => [e.session_id, e])) : null; // [W-SEAT-SEMANTICS]：成因富化面（缺席=旧 relay；换源覆盖同 retiredIds 口径）
                   S.homedir = p.homedir || ""; S.platform = p.platform || "";
+                  S.usageQuota = (p.usage_quota && typeof p.usage_quota === "object") ? p.usage_quota : null; // W2-1（DEV-71）：额度快照锚定（null=总闸关/旧 relay——微条隐藏；QUOTA_UPDATED 增量）
                   S.models = Array.isArray(p.models) ? p.models : [];
                   S.projects = Array.isArray(p.projects) ? p.projects : []; // 项目组索引：会话列表「其他会话」按项目子分组（⑥a-2）
                   S.boards = new Map((Array.isArray(p.boards) ? p.boards : []).filter((b) => b && typeof b.gid === "string" && Array.isArray(b.entries)).map((b) => [b.gid, b.entries])); // W-TEAMSNC ④：板随快照（缺席=空 Map → 抽屉概览走降级文案，不伪造空板）
@@ -2428,6 +2436,43 @@
                   el.querySelectorAll(".ctx-mini-band i").forEach((seg, i) => seg.classList.toggle("on", i < onCount));
                   el.title = "上下文已用 " + tokStr(used) + " / " + tokStr(lim) + " · " + { safe: "安全", attention: "注意", critical: "拥挤" }[grade] + " · 点击查看水位计";
                 }
+                // ---------- W2-1 额度微条（DEV-71，2026-11-29）：head-sub 行右端账户级微条 ----------
+                // 数据源 S.usageQuota（SNAPSHOT.usage_quota 锚定 + QUOTA_UPDATED 每拍增量）——
+                // 与会话无关（不随 renderHeader 的 s 变），无数据/总闸关/kind=none 恒 hidden
+                //（ctx 水位「无数据不渲染」同口径）。分档：<warn=safe 绿、≥warn（80% 可配）=
+                // warn waiting 橙、≥stop（100% 断服）=stop error 红（词表纪律：红只给错误）。
+                // 余额类（deepseek）无窗口百分比——降纯文本余额行（band 隐藏）。
+                function updateQuotaMeter() {
+                  const el = UI && UI.quotaMeter;
+                  if (!el) return;
+                  const q = S.usageQuota;
+                  if (!q || !q.enabled || q.kind === "none" || (q.pct5h === null && q.balance === null)) { el.hidden = true; return; }
+                  const warn = Number(q.warnPct) > 0 ? Number(q.warnPct) : 80;
+                  const stop = Number(q.stopPct) > 0 ? Number(q.stopPct) : 100;
+                  el.hidden = false;
+                  if (q.pct5h === null) { // 余额形态：纯文本（5h 标签/band 退役）
+                    el.classList.remove("safe", "warn", "stop");
+                    el.querySelector(".quota-mini-label").hidden = true;
+                    el.querySelector(".ctx-mini-band").hidden = true;
+                    const pctEl = el.querySelector("[data-quota-mini-pct]");
+                    if (pctEl) pctEl.textContent = (q.currency || "") + (Number(q.balance).toFixed(2));
+                    el.title = `${q.provider || "余额"} 剩余 ${Number(q.balance).toFixed(2)}${q.error ? " · 取数异常：" + q.error : ""}`;
+                    return;
+                  }
+                  const pct = Math.max(0, Math.min(100, Math.round(Number(q.pct5h))));
+                  const grade = pct >= stop ? "stop" : pct >= warn ? "warn" : "safe";
+                  el.className = "head-capsule head-quota-meter " + grade;
+                  el.querySelector(".quota-mini-label").hidden = false;
+                  el.querySelector(".ctx-mini-band").hidden = false;
+                  const pctEl = el.querySelector("[data-quota-mini-pct]");
+                  if (pctEl) pctEl.textContent = pct + "%";
+                  const onCount = Math.round((pct / 100) * 12);
+                  el.querySelectorAll(".ctx-mini-band i").forEach((seg, i) => seg.classList.toggle("on", i < onCount));
+                  const resetTxt = q.reset5hMs ? " · " + new Date(Number(q.reset5hMs)).toLocaleTimeString("zh-CN", { hour12: false }) + " 重置" : "";
+                  const weekTxt = q.pctWeek !== null && q.pctWeek !== undefined ? " · 周 " + Math.round(Number(q.pctWeek)) + "%" : "";
+                  const errTxt = q.error ? " · 取数异常（显示上次值）：" + q.error : "";
+                  el.title = `${q.provider || "订阅"} 5h 窗口已用 ${pct}%${weekTxt}${resetTxt} · ${grade === "stop" ? "断服" : grade === "warn" ? "接近上限" : "正常"}（阈值 ${warn}/${stop}）${errTxt}`;
+                }
                 // ---------- 渲染：头部 / dock / 检查器 ----------
                 function curSession() { return S.selected ? (S.sessions.get(S.selected) || null) : null; }
                 // #247 W-READONLY-KILL（用户铁口径 2026-10-24）：「历史会话只读」整体退役——
@@ -2452,6 +2497,7 @@
                     updateModelCapsule(null);
                     updatePermCapsule(null); // UIPOLISH3 件三：无会话权限胶囊隐藏
                     updateCtxMeter(null); // UIPOLISH2 件四：无会话水位胶囊隐藏
+                    updateQuotaMeter(); // W2-1：额度微条账户级——无会话也保持（head-sub 整行 hidden 时随行不可见，行显即恢复）
                     return;
                   }
                   UI.title.textContent = s.title || s.initial_prompt || s.session_id;
@@ -2489,6 +2535,7 @@
                   updateModelCapsule(s);
                   updatePermCapsule(s); // UIPOLISH3 件三：随 head 同步权限胶囊（态回显主路径）
                   updateCtxMeter(s); // UIPOLISH2 件四：随 head 同步水位（renderAll 全量链 + SESSION_HEARTBEAT 也会进这里）
+                  updateQuotaMeter(); // W2-1（DEV-71）：额度微条随 head 刷新（数据不随 s 变，但行显隐随会话选择）
                 }
                 // ---------- B22 模型切换胶囊（engine-badge 旁）→ source-menu 同壳列表 → COMMAND_MODEL ----------
                 // relay #388：托管 Claude/外部会话注入 /model 下一回合生效；codex 等他引擎拒绝（配置文件制）
@@ -5990,6 +6037,7 @@
                     },
                     headActions: $id("session-head-actions"), // W-UIFB（合并裁决）：开关随 i=3 定位 head 右侧
                     ctxMeter: $id("session-ctx-meter"), // UIPOLISH2 件四：head mini 水位胶囊（静态引用，同 modelCapsule 口径）
+                    quotaMeter: $id("session-quota-meter"), // W2-1（DEV-71）：head-sub 右端额度微条（账户级——SNAPSHOT.usage_quota/QUOTA_UPDATED 数据源）
                     dock: $id("session-state-dock"),
                     composer: section.querySelector('[data-composer="session"]'),
                     sendBtn: section.querySelector("[data-composer-send]"),

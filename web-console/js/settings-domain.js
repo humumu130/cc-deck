@@ -1292,11 +1292,59 @@ function connectLan(ctx) {
           ? '<div data-blankset2-seg style="background:#3B0A0A;color:#FF9B9B;font:11px/1.5 Consolas,Menlo,monospace;padding:6px 10px;white-space:pre-wrap;border-bottom:2px solid #FF6B6B">⚠ 设置初始化分段错误：\n' + segErrors.map((s) => "· " + s).join("\n") + "</div>"
           : "";
 
+        /* W2-1 用量额度（DEV-71，2026-11-29）：设置→通用「用量额度」卡——总开关＋双阈值。
+         * 状态源 relay /api/plugin-config（GET config.usageQuota + quotaThresholds），
+         * 快照 usage_quota 只回显采集面；初始渲染用缺省值占位，refreshQuotaCfg 拉真值后
+         * 原位补值（静态段一次渲染不重建）。写面同端点 POST（布尔/数值键白名单）。 */
+        const QUOTA_CFG = { on: true, warn: 80, stop: 100, fetched: false };
+        function quotaCfg() { return QUOTA_CFG; }
+        function quotaApiUrl() {
+          const t = String((ctx.cfg && ctx.cfg.token) || relayToken || window.__ccDeck005Token || "");
+          if (!t) return null;
+          const base = shellProbe && localRelayInfo ? "http://127.0.0.1:" + (localRelayInfo.port || 8787) : location.origin;
+          return base + "/api/plugin-config?token=" + encodeURIComponent(t);
+        }
+        function patchQuotaCard() {
+          const tog = body.querySelector("[data-quota-toggle]");
+          if (tog) { tog.classList.toggle("active", QUOTA_CFG.on); tog.setAttribute("aria-pressed", String(QUOTA_CFG.on)); }
+          const w = body.querySelector("[data-quota-warn]"); if (w) w.value = String(QUOTA_CFG.warn);
+          const s = body.querySelector("[data-quota-stop]"); if (s) s.value = String(QUOTA_CFG.stop);
+        }
+        async function refreshQuotaCfg() {
+          const base = quotaApiUrl();
+          if (!base) return;
+          try {
+            const r = await fetch(base, { signal: AbortSignal.timeout ? AbortSignal.timeout(2500) : undefined });
+            if (r.status === 404) return; // 旧 relay 无此 API：保缺省占位（卡可看不生效）
+            const j = await r.json().catch(() => null);
+            if (!r.ok || !j || !j.ok) return;
+            QUOTA_CFG.on = !!(j.config && j.config.usageQuota);
+            if (j.quotaThresholds && Number.isFinite(Number(j.quotaThresholds.warn))) QUOTA_CFG.warn = Number(j.quotaThresholds.warn);
+            if (j.quotaThresholds && Number.isFinite(Number(j.quotaThresholds.stop))) QUOTA_CFG.stop = Number(j.quotaThresholds.stop);
+            QUOTA_CFG.fetched = true;
+            patchQuotaCard();
+          } catch (_) { /* 拉取失败零打扰：保占位渲染（动作后再试） */ }
+        }
+        async function writeQuotaCfg(params) {
+          const base = quotaApiUrl();
+          if (!base) { showToast("relay token 未就绪，设置未保存", "error"); return; }
+          try {
+            const qs = new URLSearchParams(params).toString();
+            const r = await fetch(base + "&" + qs, { method: "POST", signal: AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined });
+            const j = await r.json().catch(() => null);
+            if (!r.ok || !j || !j.ok) throw new Error("http " + r.status);
+            QUOTA_CFG.on = !!(j.config && j.config.usageQuota);
+            if (j.quotaThresholds && Number.isFinite(Number(j.quotaThresholds.warn))) QUOTA_CFG.warn = Number(j.quotaThresholds.warn);
+            if (j.quotaThresholds && Number.isFinite(Number(j.quotaThresholds.stop))) QUOTA_CFG.stop = Number(j.quotaThresholds.stop);
+            patchQuotaCard();
+          } catch (_) { showToast("额度设置保存失败（relay 不可达）", "error"); }
+        }
+
         /* W-SETTINGS3 批2：组尾注释降回灰字内联（视觉清单：全宽橙描边提示框非 V3 语言）；#270 文案精简——与卡内同义注释去重，仅保留卡内一行 */
         safe("六面板静态段", () => {
         body.innerHTML = `
 <div class="settings-panel workspace-pane" data-settings-panel="general"><div class="v8-sethead"><div class="t">通用</div><div class="s">外观 · 快捷键 · 通知 · 工作方式 · 更多</div></div><div class="v8-setcard"><h5>外观</h5><div class="v8-swrow"><div class="v8-swtxt">界面字号</div><div class="density-control" role="group" aria-label="界面字号"><button type="button" data-ui-scale-option="90">小</button><button type="button" data-ui-scale-option="100">标准</button><button type="button" data-ui-scale-option="110">大</button><button type="button" data-ui-scale-option="125">特大</button></div></div><div class="v8-swrow"><div class="v8-swtxt">卡片密度</div><div class="density-control" role="group" aria-label="卡片密度"><button type="button" data-card-density-option="compact">紧凑</button><button type="button" data-card-density-option="standard">标准</button><button type="button" data-card-density-option="relaxed">宽松</button></div></div><div class="v8-swrow"><div class="v8-swtxt">空闲置灰</div><select class="idle-dim-select" data-idle-dim-input aria-label="空闲置灰"><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="60">1 小时</option><option value="-1">永不</option></select></div></div><div class="v8-setcard"><h5>快捷键</h5><div class="v8-swrow"><div class="v8-swtxt">全局搜索<span class="kbd-inline-chip">${escapeHtml(keyDisplay("search"))}</span></div><button class="kbd-chip" type="button" data-keymap-chip="search" title="点击修改快捷键">修改</button></div><div class="v8-swrow"><div class="v8-swtxt">新建会话<span class="kbd-inline-chip">${escapeHtml(keyDisplay("new"))}</span></div><button class="kbd-chip" type="button" data-keymap-chip="new" title="点击修改快捷键">修改</button></div><div class="v8-swrow"><div class="v8-swtxt">呼出 / 收起面板<span class="kbd-inline-chip">${escapeHtml(toggleHotkeyDisplay())}</span></div><button class="kbd-chip" type="button" data-keymap-chip="toggle" title="${window.ccDeck || window.__TAURI__ ? "点击修改全局快捷键" : "浏览器形态不支持全局快捷键"}">修改</button></div><div class="v8-swrow"><div class="v8-swtxt">切换会话<span class="kbd-inline-chip">${escapeHtml(kbmodDisplay("↑↓"))}</span></div><button class="kbd-chip" type="button" data-kbmod-chip="session" title="点击切换 Alt/Ctrl 修饰键">修改</button></div><div class="v8-swrow"><div class="v8-swtxt">切换数据源<span class="kbd-inline-chip">${escapeHtml(kbmodDisplay("←→"))}</span></div><button class="kbd-chip" type="button" data-kbmod-chip="source" title="点击切换 Alt/Ctrl 修饰键">修改</button></div><div class="v8-swrow"><div class="v8-swtxt">恢复默认键位<div class="v8-swd">清除全部自定义键位</div></div><button class="secondary-btn" type="button" data-keymap-reset>重置</button></div></div><div class="v8-setcard"><h5>通知</h5><div class="v8-swrow"><div class="v8-swtxt">通知声音</div><button class="toggle-switch${settingsToggleState("sound") ? " active" : ""}" data-settings-toggle="sound" type="button" aria-pressed="${settingsToggleState("sound")}" title="切换通知声音"></button></div><div class="v8-swrow"><div class="v8-swtxt">桌面通知</div><button class="toggle-switch${settingsToggleState("notify") ? " active" : ""}" data-settings-toggle="notify" type="button" aria-pressed="${settingsToggleState("notify")}" title="切换桌面通知"></button></div><div class="v8-swrow"><div class="v8-swtxt">交付到达弹窗<div class="v8-swd">worker 交付类到达的右下角系统弹窗与提示音（默认关——面板条目与未读标不受影响）</div></div><button class="toggle-switch${deliverPopOn() ? " active" : ""}" data-settings-toggle="deliverpop" type="button" aria-pressed="${deliverPopOn()}" title="切换交付到达弹窗"></button></div></div>
-<div class="v8-setcard"><h5>会话列表</h5><div class="v8-swrow"><div class="v8-swtxt">会话卡状态行<div class="v8-swd">关闭后卡片只显标题行且高度收小；异常/错误信息仍显示</div></div><button class="toggle-switch${settingsToggleState("statusline") ? " active" : ""}" data-settings-toggle="statusline" type="button" aria-pressed="${settingsToggleState("statusline")}" title="切换会话卡状态行"></button></div><div class="v8-swrow"><div class="v8-swtxt">已隐藏的远程会话卡<div class="v8-swd">删除远程卡时选「仅本机隐藏」的记录（本机不显，源端仍在）</div></div></div><div class="settings-list" data-settings-live="hidden-remote"></div></div>
+<div class="v8-setcard"><h5>用量额度</h5><div class="v8-swrow"><div class="v8-swtxt">额度采集与告警<div class="v8-swd">订阅额度微条（会话头部右端）＋阈值告警：达警告阈值发橙色提醒，断服推手机红告警——关=停采集与告警</div></div><button class="toggle-switch${quotaCfg().on ? " active" : ""}" data-quota-toggle type="button" aria-pressed="${quotaCfg().on}" title="切换额度采集与告警"></button></div><div class="v8-swrow"><div class="v8-swtxt">警告阈值<div class="v8-swd">5h 窗口已用达此值发橙色「需要你看」提醒</div></div><div class="quota-pct-field"><input class="quota-pct-input" data-quota-warn type="number" min="1" max="99" step="1" value="${quotaCfg().warn}" aria-label="额度警告阈值百分比"><span>%</span></div></div><div class="v8-swrow"><div class="v8-swtxt">断服阈值<div class="v8-swd">达此值判定断服：红告警＋云桥推手机</div></div><div class="quota-pct-field"><input class="quota-pct-input" data-quota-stop type="number" min="2" max="100" step="1" value="${quotaCfg().stop}" aria-label="额度断服阈值百分比"><span>%</span></div></div></div><div class="v8-setcard"><h5>会话列表</h5><div class="v8-swrow"><div class="v8-swtxt">会话卡状态行<div class="v8-swd">关闭后卡片只显标题行且高度收小；异常/错误信息仍显示</div></div><button class="toggle-switch${settingsToggleState("statusline") ? " active" : ""}" data-settings-toggle="statusline" type="button" aria-pressed="${settingsToggleState("statusline")}" title="切换会话卡状态行"></button></div><div class="v8-swrow"><div class="v8-swtxt">已隐藏的远程会话卡<div class="v8-swd">删除远程卡时选「仅本机隐藏」的记录（本机不显，源端仍在）</div></div></div><div class="settings-list" data-settings-live="hidden-remote"></div></div>
 <div class="v8-setcard"><h5>维护</h5><div class="v8-swrow"><div class="v8-swtxt">清理退休会话<div class="v8-swd">一键删除已退休成员的会话卡（会话列表归档组一并清空）；路由档案保留，复拉走成员管理</div></div><button class="secondary-btn" type="button" data-retired-purge>清理</button></div></div><div class="v8-setcard" data-review-seat-card><h5>评审席 · 全局评审池</h5><div class="settings-list" data-review-seat-live></div><div class="conn-card-foot"><span class="v8-escape">路由：worker 互审 → 团队专属席 → 全局池（异构优先）→ PM 兜底；席位随团队编制自动增减</span></div></div></div></div>
 <div class="settings-panel workspace-pane" data-settings-panel="provider"><div class="v8-sethead"><div class="t">Agent 引擎</div><div class="s">各引擎接入与登录状态 · 引擎 = 可用于派单干活的 AI 编程工具（Claude/Codex/Trae…）</div></div><div class="v8-setcard"><h5>已接入引擎</h5><div class="settings-list" data-settings-live="provider"></div></div><!-- 件E 徽章配色：1117 用户令整功能移除（放引擎页不合适+不要此功能） --></div>
 <div class="settings-panel workspace-pane active" data-settings-panel="connections"><div class="v8-sethead"><div class="t">连接与设备</div><div class="s">连到别的电脑 · 让别的设备连到本机</div></div><div class="v8-setcard" data-conn-section="account"><h5>账号</h5><div class="settings-list" data-settings-live="account"></div></div><!-- CONNV3 test.24 账号卡启用（升顶——发现层插顶叙事） --><div class="v8-setcard" data-conn-remote-card data-conn-section="sources"><div class="setcard-head"><h5>源列表</h5><button class="row-share" data-settings-add type="button" title="输入对方电脑的 8 位配对码，把它加进来">＋ 添加</button></div><div class="settings-list" data-settings-live="remote-sources"></div><div class="v8-escape conn-foot-link"><a href="#" data-settings-help>查看连接帮助 ↗</a></div></div><div class="v8-setcard" data-conn-section="this-machine"><h5>这台电脑</h5><div class="settings-list" data-settings-live="connections"></div><div class="v8-swrow"><div class="v8-swtxt">连进来的设备<div class="v8-swd">手机配对后出现在这里 · 踢出后需重新配对</div></div><button class="row-share" data-settings-pair type="button" title="弹出配对码与二维码，让手机或另一台电脑连到这台电脑">出示配对码</button></div><div class="settings-list" data-settings-live="devices"></div><div class="conn-diagbar" data-conn-section="diag" data-cloud-diag hidden></div><!-- CONNV4 批A：诊断行迁「这台电脑」卡底（PRD R3 定案——源列表卡零诊断元素；.conn-diagbar 选择器/1Hz 刷新词表零改续喂） --></div><div class="v8-setcard" data-conn-section="nearby" hidden></div><!-- CONNV4 批D 裁决（connv4d）：LAN 待连段归宿=源列表卡内段4（1117 用户排序口径：离线同账号之后、配对码源之前——独立卡位无法嵌入段序故退役，此保留位继续 hidden；渲染见 lanPeersRows()） -->
@@ -1393,8 +1441,44 @@ function connectLan(ctx) {
         });
         const connectionPanes = [...body.querySelectorAll('[data-settings-panel="connections"] > .settings-connection-tabs')];
         wireSegmentTabs([...section.querySelectorAll(".workspace-head .segment-bar button")], connectionPanes);
+        // W2-1（DEV-71）：额度双阈值输入——change（失焦/回车）即写 relay，域外值由 relay
+        // 钳位回正（patchQuotaCard 回显矫正值）。倒挂（warn≥stop）由 readQuotaThresholds
+        // 矫正后回显，不在端上硬拦（与 relay 单一矫正口径一致）。
+        body.addEventListener("change", (event) => {
+          const inp = event.target.closest("input[data-quota-warn], input[data-quota-stop]");
+          if (!inp) return;
+          const key = inp.hasAttribute("data-quota-warn") ? "usageQuotaWarnPct" : "usageQuotaStopPct";
+          const v = Math.round(Number(inp.value));
+          if (!Number.isFinite(v) || v < 1 || v > 100) { inp.value = String(inp.hasAttribute("data-quota-warn") ? QUOTA_CFG.warn : QUOTA_CFG.stop); showToast("阈值需 1-100 的整数", "error"); return; }
+          void writeQuotaCfg({ [key]: String(v) });
+          showToast("额度阈值已保存（" + v + "%）");
+        });
+        // W2-1：初始拉真值补位（静态段渲染用缺省占位）——setTimeout 0 待闭包 let 变量
+        //（relayToken 等）求值完成后跑（本段渲染先于其声明行执行，直调会 TDZ）。
+        setTimeout(() => { void refreshQuotaCfg(); }, 0);
+        // W2-1：QUOTA_UPDATED 增量帧到达也补位（会话域钩子——阈值随帧回显最新）
+        window.__ccDeck005QuotaRefresh = (q) => {
+          if (q && typeof q === "object" && Number.isFinite(Number(q.warnPct)) && Number.isFinite(Number(q.stopPct))) {
+            const changed = Number(q.warnPct) !== QUOTA_CFG.warn || Number(q.stopPct) !== QUOTA_CFG.stop || QUOTA_CFG.on !== !!q.enabled;
+            QUOTA_CFG.warn = Number(q.warnPct); QUOTA_CFG.stop = Number(q.stopPct); QUOTA_CFG.on = !!q.enabled;
+            if (changed) patchQuotaCard();
+          }
+        };
         body.addEventListener("click", (event) => {
           const toggle = event.target.closest("[data-settings-toggle]");
+          // W2-1（DEV-71）：额度总开关——relay 侧 plugin-config usageQuota 键（非 localStorage
+          // 客户端偏好：关=relay 停采集停告警，三端同态）。关后微条/告警随下一拍停（采集
+          // 定时器仍在跑但整拍 no-op），重开即恢复——无需重启 relay。
+          const quotaToggle = event.target.closest("[data-quota-toggle]");
+          if (quotaToggle) {
+            const next = !quotaToggle.classList.contains("active");
+            quotaToggle.classList.toggle("active", next);
+            quotaToggle.setAttribute("aria-pressed", String(next));
+            QUOTA_CFG.on = next;
+            void writeQuotaCfg({ usageQuota: next ? "1" : "0" });
+            showToast("额度采集与告警已" + (next ? "开启" : "关闭"));
+            return;
+          }
           if (toggle) {
             const key = toggle.dataset.settingsToggle;
             const next = !toggle.classList.contains("active");

@@ -31,7 +31,8 @@ import { WatchFeedModule, preloadPatrolOverrides } from "./watch-feed.js";
 import { warmEngineAuthCacheAsync } from "./engine-auth.js";
 import { readDispatchLog } from "./org.js"; // M4：SIGTERM 退出诊断（活派单留档，graceful-restart 屏障的 relay 侧对称面）
 import { gracefulExitLines } from "./graceful-exit.js"; // W-RELDEATH：SIGTERM/SIGINT 告别行（治静默死排障盲区）
-import { readPluginConfig } from "./plugin-config.js";
+import { readPluginConfig, readQuotaThresholds } from "./plugin-config.js";
+import { QuotaWatchModule } from "./quota-watch.js"; // W2-1 用量额度哨兵（DEV-71）
 import { bootReplayFile, compactEvents, compactEventsFile, loadEvents, reduceHistory, rewriteFile, rewriteFileArchiving } from "./history.js";
 import { loadOrCreateIdentity } from "./cloud-identity.js";
 import { CloudClient } from "./cloud-client.js";
@@ -894,6 +895,38 @@ if (process.env.CCR_WATCH_FEED !== "0" && process.env.CCR_PATROL !== "0" && read
     reportPath: join(cfg.dataDir, "patrol-report.md"),
     enabled: () => process.env.CCR_WATCH_FEED !== "0" && process.env.CCR_PATROL !== "0" && readPluginConfig().patrol,
   }).start();
+}
+// W2-1 用量额度哨兵（DEV-71，borrow-wave2 §W2-1/F7）：订阅额度采集（5min 档）＋
+// 阈值告警——80%=waiting 橙通知账、100% 断服=error 红＋云桥直推（DEV-43 通道）。
+// 开关=plugin-config 第十二键 usageQuota（缺省开）+ CCR_QUOTA=0 应急停；周期
+// CCR_QUOTA_MS（缺省 5min）。云推腿与 patrol 升级腿同通道（pushCloudAlertAll），
+// 但不受 patrol 闸连坐（独立能力域——巡查关≠额度哨兵哑）。SNAPSHOT.usage_quota
+// 经 __ccQuotaPayload 挂口（ws-server/cloud-client 同源读，#117 教训）。
+{
+  const quotaWatch = new QuotaWatchModule(mgr, {
+    dataDir: cfg.dataDir,
+    reportPath: join(cfg.dataDir, "quota-report.md"),
+    bus,
+    enabled: () => process.env.CCR_QUOTA !== "0" && readPluginConfig().usageQuota,
+    warnPct: () => readQuotaThresholds().warn,
+    stopPct: () => readQuotaThresholds().stop,
+    ...(cfg.cloudUrl
+      ? {
+          cloudPush: (title: string, body: string) => {
+            void pushCloudAlertAll({ cloudUrl: cfg.cloudUrl, cloudToken: cfg.cloudToken, dataDir: cfg.dataDir }, title, body, "critical")
+              .then((r) => {
+                if (r.results.some((x) => !x.ok)) {
+                  console.log(`[quota] 云推未全达（${r.targets.length} 目标）：${r.results.map((x) => `${x.status}${x.delivered ? "/dlv" : ""}${x.error ? ":" + x.error : ""}`).join(" ")}`);
+                }
+              })
+              .catch(() => { /* 外发尽力而为（报告行已落盘） */ });
+          },
+        }
+      : {}),
+  });
+  (globalThis as unknown as { __ccQuotaPayload?: () => unknown }).__ccQuotaPayload = () => quotaWatch.payload();
+  if (process.env.CCR_QUOTA !== "0" && readPluginConfig().usageQuota) quotaWatch.start();
+  else console.log("[quota] usageQuota 关或 CCR_QUOTA=0——用量额度哨兵禁用");
 }
 // DEV-23 暖读配套：spawn 系引擎登录态探针异步预热一次（此后暖读见过期自续探）——
 // 冷缓存同步 spawnSync 是 SNAPSHOT 首连 5s 冻结根因（settings-ws 本地红实锤）
