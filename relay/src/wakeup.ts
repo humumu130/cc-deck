@@ -19,6 +19,14 @@
 // 外发：pushAll 注入（index.ts 装配 pushCloudAlertAll；测试注入桩）。一次触发
 // one-shot——fired 后不再评；expired 同理。评估纯函数化（evaluateWakeup）供
 // 测试锚：事实成立触发/不成立不触发/expires 兜底三负向见 tests/test-wakeup.ts。
+//
+// ---------- 必达重试（DEV-52，对齐 patrol-standalone 必达位） ----------
+// fired≠投达：外发带回执（WakeupPushOutcome），未达（手机离线桥 404）不终态——
+// 每拍重发至任一目标 delivered 或必达窗耗尽（CCR_WAKEUP_RETRY_MS，缺省 24h——
+// E4 防风暴 runaway 上限口径：one-shot 规则无 episode 恢复事件可闭合重试，须自
+// 带硬上限；patrol 靠 relay 恢复关 episode，wakeup 靠窗）。投达即闭合不再重发
+//（防刷屏）；窗尽/通道缺席转 PUSH-GAVEUP 报告行（触达降级不静默）。桥侧限流
+//（突发 5/10s 回 1）天然节流超限重发——429 按未达计，下拍续试。
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -44,10 +52,20 @@ export interface WakeupRule {
   level?: string;
   state: WakeupRuleState;
   firedAt?: number;
-  /** 触发原因：predicate=事实成立；expired=兜底过期 */
+  /** 触发原因：predicate=事实成立；expired=兜底过期。undefined=cancel 撤销
+   * （无外发产生——必达扫描跳过，永不重发） */
   firedReason?: "predicate" | "expired";
   /** 评估次数（诊断面：谓词器活着但一直不满足的可见位） */
   checks: number;
+  // ---- 投达维度（DEV-52 必达重试；与 state（评估生命周期）正交：fired≠投达） ----
+  /** 投达位：任一目标 delivered 的 epoch-ms。undefined=未投达（重试中/已放弃） */
+  deliveredAt?: number;
+  /** 外发尝试次数（fire 拍 +1、每次重发拍 +1——观测面） */
+  deliveryAttempts?: number;
+  /** 末次外发失败摘要（≤120 字；投达后清除） */
+  lastPushError?: string;
+  /** 必达终局放弃时刻（窗耗尽或通道缺席——不再扫描，规则留档不静默） */
+  deliveryGaveUpAt?: number;
 }
 
 export interface WakeupFacts {
@@ -140,7 +158,16 @@ export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): 
 
 // ---------- 服务（周期评估 + 外发） ----------
 
-export type WakeupPushFn = (title: string, body: string, level?: string) => Promise<unknown>;
+/** 外发投达回执（DEV-52 必达语义）。delivered=任一目标确认投达（patrol 必达位
+ * 同口径——「到达任一在线手机」）；permanent=true 标不可重试失败（通道缺席类，
+ * 如云桥未配置）——置位即放弃必达（仍落报告行，不静默）。 */
+export interface WakeupPushOutcome {
+  delivered: boolean;
+  error?: string;
+  permanent?: boolean;
+}
+
+export type WakeupPushFn = (title: string, body: string, level?: string) => Promise<WakeupPushOutcome>;
 
 export interface WakeupServiceOptions {
   dataDir: string;
@@ -148,6 +175,9 @@ export interface WakeupServiceOptions {
   /** 事实采集（缺域=空集，不炸） */
   facts: () => WakeupFacts;
   checkMs?: number;
+  /** 必达窗（ms）：fire 后未投达的重发上限，超窗转放弃（runaway 上限）。
+   * 缺省 env CCR_WAKEUP_RETRY_MS，再缺省 24h。 */
+  retryMs?: number;
   now?: () => number;
   report?: (line: string) => void;
 }
@@ -201,18 +231,26 @@ export class WakeupService {
    * 终态+checks 一次落盘后才进外发段——push 的 await 窗口内 arm()/cancel()（HTTP
    * 同步路径 load→改→save）读到与写回的都是已含本拍终态的新表，不存在被 tick
    * 陈旧快照整表覆盖的窗口（逐分支「落盘→push」也不行：多规则连发时后一分支
-   * 的 save 仍会抹掉前一 push 窗内 arm 的新规则——所以外发整体后置）。 */
-  async tick(): Promise<{ fired: number; expired: number }> {
-    if (this.running) return { fired: 0, expired: 0 };
+   * 的 save 仍会抹掉前一 push 窗内 arm 的新规则——所以外发整体后置）。
+   *
+   * DEV-52 必达段：外发消费投达回执（fired≠投达）——未达规则次拍起重发至投达
+   * /必达窗尽；投达落账的 save 采用「重读表→按 id 合并→写回」（reload-merge），
+   * 不复用评估段的内存数组，外发窗内并发 arm()/cancel() 的写不被抹（P2-1 同型
+   * 竞争面的续防）。cancel 的规则（firedReason=undefined）无外发语义，永不重发。 */
+  async tick(): Promise<{ fired: number; expired: number; delivered: number; gaveUp: number }> {
+    if (this.running) return { fired: 0, expired: 0, delivered: 0, gaveUp: 0 };
     this.running = true;
     let fired = 0;
     let expired = 0;
+    let delivered = 0;
+    let gaveUp = 0;
     try {
       const now = (this.opts.now ?? Date.now)();
+      const retryMs = this.opts.retryMs ?? (Number(process.env.CCR_WAKEUP_RETRY_MS) || 86_400_000);
       const rules = loadWakeupRules(this.opts.dataDir);
       let dirty = false;
       let facts: WakeupFacts | null = null;
-      const outbound: Array<{ title: string; body: string; level?: string }> = [];
+      const outbound: Array<{ id: string; title: string; body: string; level?: string }> = [];
       for (const rule of rules) {
         if (rule.state !== "armed") continue;
         if (facts === null) facts = this.opts.facts();
@@ -225,7 +263,7 @@ export class WakeupService {
           rule.firedReason = "predicate";
           fired++;
           this.opts.report?.(`FIRED [${rule.id}] ${rule.title}`);
-          outbound.push({ title: rule.title, body: rule.body, level: rule.level });
+          outbound.push({ id: rule.id, ...outboundOf(rule) });
         } else if (out.action === "expire") {
           rule.state = "expired";
           rule.firedAt = now;
@@ -233,20 +271,91 @@ export class WakeupService {
           expired++;
           // 兜底触达：过期≠静默死——到期仍发一条（低级别），等的人知道等完了
           this.opts.report?.(`EXPIRED [${rule.id}] ${rule.title}（事实未成立，兜底触达）`);
-          outbound.push({
-            title: `⏰ 唤醒规则过期：${rule.title}`.slice(0, 120),
-            body: `等待窗已结束，事实未成立——${rule.body}`.slice(0, 500),
-            level: "info",
-          });
+          outbound.push({ id: rule.id, ...outboundOf(rule) });
+        }
+      }
+      // 必达扫描：终态未投达且未放弃的规则——窗内重发，窗外补记放弃（跨重启/
+      // 长停机窗的规则也能落到终局报告行，不静默）。本拍新 fire 的已在 outbound。
+      const fresh = new Set(outbound.map((o) => o.id));
+      const gaveUpIds = new Set<string>();
+      for (const rule of rules) {
+        if (rule.state === "armed" || rule.firedReason === undefined) continue;
+        if (rule.deliveredAt !== undefined || rule.deliveryGaveUpAt !== undefined) continue;
+        if (fresh.has(rule.id)) continue;
+        if (rule.firedAt !== undefined && now < rule.firedAt + retryMs) {
+          outbound.push({ id: rule.id, ...outboundOf(rule) });
+        } else {
+          gaveUpIds.add(rule.id);
         }
       }
       if (dirty) saveWakeupRules(this.opts.dataDir, rules);
+      // ---- 外发段：逐条投递并消费投达回执 ----
+      const results: Array<{ id: string; outcome: WakeupPushOutcome }> = [];
       for (const m of outbound) {
-        try { await this.opts.push(m.title, m.body, m.level); } catch { /* 外发尽力而为 */ }
+        let outcome: WakeupPushOutcome;
+        try {
+          outcome = await this.opts.push(m.title, m.body, m.level);
+        } catch (e) {
+          outcome = { delivered: false, error: e instanceof Error ? e.message : String(e) };
+        }
+        results.push({ id: m.id, outcome });
+      }
+      if (results.length > 0 || gaveUpIds.size > 0) {
+        // reload-merge：以盘上最新表为底合并投达态（P2-1 续防——不复用评估段数组）
+        const cur = loadWakeupRules(this.opts.dataDir);
+        let ddirty = false;
+        const apply = (id: string, fn: (rule: WakeupRule) => void) => {
+          const rule = cur.find((r) => r.id === id);
+          if (!rule) return; // 外发窗内被外部移除（当前无删除口，防御性跳过）
+          fn(rule);
+          ddirty = true;
+        };
+        for (const { id, outcome } of results) {
+          apply(id, (rule) => {
+            rule.deliveryAttempts = (rule.deliveryAttempts ?? 0) + 1;
+            if (outcome.delivered) {
+              rule.deliveredAt = now;
+              rule.lastPushError = undefined;
+              delivered++;
+              this.opts.report?.(`PUSH-DELIVERED [${id}] 投达（第 ${rule.deliveryAttempts} 次尝试）——必达位闭合`);
+            } else {
+              rule.lastPushError = (outcome.error ?? "unknown").slice(0, 120);
+              const exhausted = outcome.permanent || (rule.firedAt !== undefined && now >= rule.firedAt + retryMs);
+              if (exhausted) {
+                rule.deliveryGaveUpAt = now;
+                gaveUp++;
+                this.opts.report?.(`PUSH-GAVEUP [${id}] ${outcome.permanent ? "外发通道缺席" : "必达窗耗尽"}（${rule.deliveryAttempts} 次尝试，err：${rule.lastPushError}）——触达降级不静默，规则留档`);
+              } else if (rule.deliveryAttempts === 1) {
+                this.opts.report?.(`PUSH-PENDING [${id}] 外发未达（err：${rule.lastPushError}）——必达重试中`);
+              }
+            }
+          });
+        }
+        for (const id of gaveUpIds) {
+          apply(id, (rule) => {
+            rule.deliveryGaveUpAt = now;
+            gaveUp++;
+            this.opts.report?.(`PUSH-GAVEUP [${id}] 必达窗耗尽（${rule.deliveryAttempts ?? 0} 次尝试，err：${rule.lastPushError ?? "无"}）——触达降级不静默，规则留档`);
+          });
+        }
+        if (ddirty) saveWakeupRules(this.opts.dataDir, cur);
       }
     } finally {
       this.running = false;
     }
-    return { fired, expired };
+    return { fired, expired, delivered, gaveUp };
   }
+}
+
+/** 规则的外发内容（fire=规则原文；expire=⏰ 兜底包装——重发拍复用同款文案，
+ * 手机侧看到的是同一条告警的重试投达，不是新事件）。 */
+function outboundOf(rule: WakeupRule): { title: string; body: string; level?: string } {
+  if (rule.firedReason === "expired") {
+    return {
+      title: `⏰ 唤醒规则过期：${rule.title}`.slice(0, 120),
+      body: `等待窗已结束，事实未成立——${rule.body}`.slice(0, 500),
+      level: "info",
+    };
+  }
+  return { title: rule.title, body: rule.body, level: rule.level };
 }
