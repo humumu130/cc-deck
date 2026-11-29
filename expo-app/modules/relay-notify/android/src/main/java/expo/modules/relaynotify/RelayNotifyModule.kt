@@ -151,7 +151,7 @@ class RelayNotifyModule : Module() {
     }
 
     OnDestroy {
-      if (instance === this) instance = null
+      if (instance === this@RelayNotifyModule) instance = null
     }
 
     Function("start") {
@@ -195,21 +195,24 @@ class RelayNotifyModule : Module() {
     }
 
     // DEV-78 reportLinkState：JS 周期落盘「全源死活」——WorkManager worker 无法读
-    // JS 内存，探测门（RelayHeartbeatWorker）只认这份持久化报位
+    // JS 内存，探测门（RelayHeartbeatWorker）只认这份持久化报位。返 Boolean 回执
+    //（裸 return@Function 是 Unit，与 .apply() 的 Editor 返回推断冲突——同款
+    // 约束见 scheduleHeartbeat/cancelHeartbeat）
     Function("reportLinkState") { allDead: Boolean ->
-      val ctx = appContext.reactContext ?: return@Function
+      val ctx = appContext.reactContext ?: return@Function false
       ctx.getSharedPreferences("relay_selfheal", Context.MODE_PRIVATE)
         .edit()
         .putBoolean("all_dead", allDead)
         .putLong("reported_at", System.currentTimeMillis())
         .apply()
+      true
     }
 
     // DEV-78 scheduleHeartbeat：15min 周期自愈探测（WorkManager，KEEP 防重复链）。
     // 挂在 FGS start 后（notify.ts startForegroundService 内联调用）——保活诉求在，
     // 自愈随行；stop（源删光/手动断开）时 cancelHeartbeat 对称收掉
     Function("scheduleHeartbeat") {
-      val ctx = appContext.reactContext?.applicationContext ?: return@Function
+      val ctx = appContext.reactContext?.applicationContext ?: return@Function false
       val req = androidx.work.PeriodicWorkRequestBuilder<RelayHeartbeatWorker>(
         15, java.util.concurrent.TimeUnit.MINUTES,
       )
@@ -224,11 +227,13 @@ class RelayNotifyModule : Module() {
         androidx.work.ExistingPeriodicWorkPolicy.KEEP,
         req,
       )
+      true
     }
 
     Function("cancelHeartbeat") {
-      val ctx = appContext.reactContext?.applicationContext ?: return@Function
+      val ctx = appContext.reactContext?.applicationContext ?: return@Function false
       androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork(HEARTBEAT_WORK_NAME)
+      true
     }
 
     // 高优先级提醒（WAITING 等确认/任务完成）；无通知权限时静默跳过
