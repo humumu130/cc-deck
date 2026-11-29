@@ -311,6 +311,12 @@
                     if (bridge.snapshot && typeof bridge.snapshot === "object") bridge.snapshot.review_seat = frame.payload || null;
                     changed = true;
                   }
+                  else if (frame.type === "QUOTA_UPDATED") {
+                    // W2-1（DEV-71）：额度帧合并进快照缓存（SNAPSHOT.usage_quota 同构）——
+                    // 会话域 head 微条/设置卡读快照面即时刷新；断线端由 SNAPSHOT 兜底。
+                    if (bridge.snapshot && typeof bridge.snapshot === "object") bridge.snapshot.usage_quota = (frame.payload && typeof frame.payload === "object") ? frame.payload : null;
+                    changed = true;
+                  }
                   else if (frame.type === "COLLAB_MODE_UPDATED") {
                     // W-MODE：切换帧合并进快照缓存（设置域开关回显数据源；bridge.sessions
                     // 同步增删防锚卡残留——通知域跳转/selectSessionCard 消费桥缓存）

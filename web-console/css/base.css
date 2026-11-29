@@ -1026,6 +1026,24 @@
     .head-ctx-meter.safe { color: var(--ctx-safe); }
     .head-ctx-meter.attention { color: var(--ctx-attention); }
     .head-ctx-meter.critical { color: var(--ctx-critical); }
+    /* W2-1 额度微条（DEV-71，2026-11-29）：head-sub 行右端账户级微条——复用 ctx 水位条
+       视觉语言＋宽度档（12 段 3px 细条＋tabular 百分比），但「5h」窗标签区分于会话级
+       ctx 水位；margin-left:auto 钉行尾（账户级信息与会话级 dir/time 分置两端）。
+       色态严守词表纪律：normal=--ctx-safe 绿、warn（≥80% 可配）=waiting 橙 --st-blocked
+       （词表④：waiting 文案/象不得走红系——与 ctx-attention 工作黄是有意分相）、
+       stop（≥100% 断服）=--st-error 红（红只给错误，断服是真错误态合规） */
+    .head-capsule.head-quota-meter { gap: 5px; margin-left: auto; }
+    .head-quota-meter .quota-mini-label { font-size: var(--fs-D); color: var(--faint); letter-spacing: .02em; }
+    .head-quota-meter .ctx-mini-band { display: inline-flex; gap: 2px; }
+    .head-quota-meter .ctx-mini-band i { width: 3px; height: 5px; border-radius: 1px; background: transparent; }
+    @supports (color: color-mix(in srgb, red, blue)) { .head-quota-meter .ctx-mini-band i { background: color-mix(in srgb, currentColor 25%, transparent); } }
+    .head-quota-meter .ctx-mini-band i.on { background: currentColor; }
+    .head-quota-meter .ctx-mini-pct { font-variant-numeric: tabular-nums; }
+    .head-quota-meter.safe { color: var(--ctx-safe); }
+    .head-quota-meter.warn { color: var(--st-blocked); }
+    .head-quota-meter.stop { color: var(--st-error); }
+    #d-session .head-sub .head-quota-meter { height: auto; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: var(--fs-D); } /* 裸元素形态（ctx-meter head 位同款去容器皮） */
+    #d-session .head-sub .head-quota-meter .ctx-mini-band i { height: 4px; }
     /* B22 模型菜单：视觉与 .source-menu 同壳，但不共用类——closeTransientOverlays 会摘
        一切 .source-menu.open 的 open，共类即被全局收起误伤 */
     .model-menu { position: fixed; z-index: 82; display: none; width: 264px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface2); box-shadow: var(--small-shadow); }
@@ -2504,6 +2522,12 @@
     .v8-relaystat .row-share { margin-left: auto; flex: none; }
     .v8-swrow { display: flex; align-items: center; gap: 10px; padding: var(--setrow-py, 8px) 2px; border-bottom: 1px dashed var(--line-soft); min-height: 40px; } /* DEV-30 P2-8：行密度下限 40px——通知卡纯开关行与快捷键/通用卡带说明行（v8-swd 两行）高度不一=卡间密度不均；下限对齐带说明行自然高，不影响更高行 */
     .v8-setcard .v8-swrow:last-of-type { border-bottom: 0; }
+    /* W2-1 用量额度阈值输入（DEV-71）：右对齐数字域——idle-dim-field 同款视觉（62px 数字框
+       + faint % 后缀），relay 钳位回显由 patchQuotaCard 原位补值 */
+    .quota-pct-field { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
+    .quota-pct-field input { width: 62px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface1); color: var(--text-strong); font-size: var(--fs-E); text-align: right; font-variant-numeric: tabular-nums; }
+    .quota-pct-field input:focus { outline: none; border-color: var(--border-strong); }
+    .quota-pct-field span { color: var(--dim); font-size: var(--fs-C); white-space: nowrap; }
 
     /* ===== conn-page-v2 连接页重设计（三模块 IA+十点反馈） ===== */
     /* ① 窄条退役：设置二级页不再走 workspace-head 标题条（与 v8-sethead 双层标题割裂），

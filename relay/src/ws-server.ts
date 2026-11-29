@@ -134,7 +134,7 @@ const TRUSTED_WEB_ORIGINS: readonly string[] = ["https://cc.humumu.online", "htt
 // readPluginConfig 保 cloud-client 既有 import 不破，PLUGIN_CFG_KEYS/pluginConfigPath
 // 本文件 /api/plugin-config 写面自用。
 // #71 第五键 duty：值守总闸（019 §6.5 拍板），缺省 true 显式 false 才关（kill-switch）。
-import { PLUGIN_CFG_KEYS, pluginConfigPath, readPluginConfig } from "./plugin-config.js";
+import { PLUGIN_CFG_KEYS, pluginConfigPath, readPluginConfig, readQuotaThresholds } from "./plugin-config.js";
 export { readPluginConfig } from "./plugin-config.js";
 // DEV-39：/health storage 段（清单4/arch R-3 降级可见性）+ abi 段（清单3/arch R-7
 // 档位自比对）——两段定义见各自模块头注。
@@ -1840,6 +1840,10 @@ export function startServer(
           models: listModels(mgr.cfg.model),
           // #71 输出物开关：恒布尔随快照下发（旧客户端忽略未知键），三端 tab 据此显隐
           deliverables: readPluginConfig().deliverables,
+          // W2-1 用量额度（DEV-71）：订阅额度快照（quota-watch 采集，index.ts 挂
+          // __ccQuotaPayload 读口——云通道 cloud-client 同源读，#117 教训）。null=
+          // 总闸关（端上微条隐藏）；缺席=旧 relay（能力位语义，deliverables 同口径）
+          usage_quota: ((globalThis as any).__ccQuotaPayload?.() ?? null),
           // #137 三步方案②：验收单待填态汇总（云通道 cloud-client 同步携带）
           acceptances: listAcceptances(),
           // #212 允许并记住：已记规则全量（设置页「记住的规则」列表数据源；
@@ -2107,6 +2111,19 @@ async function handlePluginConfig(req: IncomingMessage, res: ServerResponse): Pr
       changed = true;
     }
   }
+  // W2-1 数值键面（DEV-71）：用量额度阈值双键——query/body 都认 1..100 整数
+  //（钳位语义与 readQuotaThresholds 同源：warn ≥ stop 由读侧矫正，写侧只验域）
+  const numKeys = ["usageQuotaWarnPct", "usageQuotaStopPct"] as const;
+  const numNext: Partial<Record<(typeof numKeys)[number], number>> = {};
+  for (const k of numKeys) {
+    const qn = Number(url.searchParams.get(k));
+    const bn = Number(parsed[k]);
+    const v = Number.isFinite(qn) && qn > 0 ? Math.round(qn) : Number.isFinite(bn) && bn > 0 ? Math.round(bn) : undefined;
+    if (v !== undefined && v >= 1 && v <= 100) {
+      numNext[k] = v;
+      changed = true;
+    }
+  }
   if (changed) {
     try {
       // 保留文件里的未知键（前向兼容），写完回读返回生效值。
@@ -2116,6 +2133,7 @@ async function handlePluginConfig(req: IncomingMessage, res: ServerResponse): Pr
         full = JSON.parse(readFileSync(pluginConfigPath(), "utf-8")) as Record<string, unknown>;
       } catch {}
       for (const k of PLUGIN_CFG_KEYS) full[k] = next[k];
+      for (const k of numKeys) if (numNext[k] !== undefined) full[k] = numNext[k];
       mkdirSync(dirname(pluginConfigPath()), { recursive: true });
       writeFileSync(pluginConfigPath(), JSON.stringify(full, null, 2) + "\n", "utf-8");
     } catch {
@@ -2123,7 +2141,7 @@ async function handlePluginConfig(req: IncomingMessage, res: ServerResponse): Pr
       return;
     }
   }
-  res.writeHead(200, headers).end(JSON.stringify({ ok: true, config: readPluginConfig() }));
+  res.writeHead(200, headers).end(JSON.stringify({ ok: true, config: readPluginConfig(), quotaThresholds: readQuotaThresholds() }));
 }
 
 // #393 /api/notify：手动注入 TASK_DONE（悬浮框通知），LAN token 鉴权

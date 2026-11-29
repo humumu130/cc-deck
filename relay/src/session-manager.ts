@@ -1933,6 +1933,32 @@ export class SessionManager {
     });
   }
 
+  // W2-1 用量额度健康口（DEV-71）：quota-watch 阈值边沿的账面写口——warn（≥80% 可配）
+  // =waiting 橙「需要你看」；stop（≥100%，断服）=error 红（严守词表纪律「红只给错误」
+  // ——断服是真错误态合规）。entityId 每窗口期一换（quota-<level>:<reset5hMs>）绕开
+  // upsert「已 resolved 同 key 不复活」防重语义（cloud-reflux epoch 同款）；恢复走
+  // transitionNotifications resolved（来源事件驱动收口，恢复行不推送——patrol 同口径）。
+  quotaHealth(info: { level: "warn" | "stop"; epoch: string; provider: string; pct: number; window: string; resetMs: number | null; recovered?: boolean }): void {
+    const entityId = `quota-${info.level}:${info.epoch}`;
+    if (info.recovered) {
+      this.transitionNotifications(
+        (n) => n.kind === "system" && n.sourceContext.entityId === entityId,
+        "resolved",
+      );
+      return;
+    }
+    const resetTxt = info.resetMs ? `（${new Date(info.resetMs).toLocaleTimeString("zh-CN", { hour12: false })} 重置）` : "";
+    this.upsertNotification("system", entityId, undefined, {
+      title: info.level === "stop" ? `额度断服 ${info.pct}%` : `额度将尽 ${info.pct}%`,
+      body: `${info.provider} ${info.window} 窗口已用 ${info.pct}%${resetTxt}${info.level === "stop" ? "——新回合将拒发，等窗口重置或切换供应商" : "——接近上限，长任务尽早收口"}`,
+      severity: info.level === "stop" ? "error" : "waiting",
+      group: "attention",
+      actionable: true,
+      domain: "session",
+      returnPath: "sessions",
+    });
+  }
+
   // R1c 源②同步点：WAITING 在等 → 产生（stableKey=waiting:session:request，同请求
   // 重放天然去重）；不在等（决议翻回/终态）→ 该会话未决 waiting 账全 resolved。
   // onWaiting/onStatusChange/onWaitingResolved/onTurnEnd/onSessionEnd 五路共用，

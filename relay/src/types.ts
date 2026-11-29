@@ -163,6 +163,25 @@ export type NotificationKind = "org-confirm" | "waiting" | "dispatch" | "accepta
 export type NotificationGroup = "action" | "attention" | "activity";
 export type NotificationSeverity = "info" | "working" | "waiting" | "error" | "done";
 
+/** W2-1 用量额度帧（DEV-71，quota-watch.ts 采集）：SNAPSHOT.usage_quota 与
+ * QUOTA_UPDATED 瞬态帧同构。全数值面——厂商 key 只在 relay 内存拼请求头，绝不入
+ * 帧/日志/报告。kind=none（无额度 API 的供应商，含 Claude 官方订阅）时 pct 全
+ * null，端上「无数据不渲染」（ctx 水位同口径）。 */
+export interface UsageQuotaPayload {
+  kind: "glm" | "deepseek" | "none";
+  provider: string;          // 当前供应商名（providers/.route.json）
+  enabled: boolean;          // 总开关回显（设置页 toggle 数据源；payload 非 null 即 true）
+  pct5h: number | null;      // 5h 窗口已用百分比（0-100）
+  pctWeek: number | null;    // 周窗口已用百分比
+  reset5hMs: number | null;  // 5h 窗重置时刻（epoch ms）
+  balance: number | null;    // 余额类供应商（deepseek）
+  currency?: string;
+  error: string | null;      // 最近一次取数错误（百分比仍为上次成功值）
+  fetchedAt: number;         // 最近成功取数时刻（epoch ms）
+  warnPct: number;           // 警告阈值（端上分档渲染用回显）
+  stopPct: number;           // 断服阈值
+}
+
 export interface NotificationItem {
   key: string;
   kind: NotificationKind;
@@ -577,6 +596,10 @@ export interface SnapshotPayload {
   // W-DESIGNHUB 系统设计图纸清单（docs/system-design/ 扫描产物）：空数组/缺键 =
   // 入口隐藏（旧 relay 与缺 docs 部署自动降级）。移动端暂缓，云通道快照不带
   design_docs?: DesignDocItem[];
+  /** W2-1 用量额度（DEV-71）：订阅额度快照（quota-watch 采集）。null/缺席=总闸关或
+   * 旧 relay——端上额度微条/设置卡降级隐藏（能力位语义，deliverables 同口径）；
+   * kind=none 时也下发（pct 全 null，端上按无数据渲染）。 */
+  usage_quota?: UsageQuotaPayload | null;
 }
 
 // COLLAB_MODE_UPDATED / SNAPSHOT.collab_mode 载荷
@@ -722,6 +745,7 @@ export type EventType =
   | "NOTIFICATIONS_UPDATED"
   | "PENDING_USER_ACTIONS_UPDATED" /* [W-AWAITUSER] 待拍板聚合清单变更（瞬态：seq:0 不落 ndjson）：三源任一变化即全量重发；离线端由 SNAPSHOT.pending_user_actions 兜底 */
   | "COLLAB_MODE_UPDATED"
+  | "QUOTA_UPDATED" /* W2-1 用量额度帧（瞬态，DEV-71）：quota-watch 每拍采集后广播——端上额度微条/设置卡热刷新；断线端由 SNAPSHOT.usage_quota 兜底 */
   | "RETIRED_SESSIONS_UPDATED" /* [W-RETIRED] 退休成员会话名单（瞬态）：编制面写点后 delta 广播——端上会话列表默认隐藏/归档分组 */
   | "AUTH_REQUIRED"
   | "WATCHDOG"
@@ -794,6 +818,8 @@ export type EventPayloadMap = {
   // W-MODE 协作模式切换（瞬态）：orgAction collab-mode set 成功边广播；离线端由
   // SNAPSHOT.collab_mode 兜底（SETTINGS_UPDATED 同款收敛模型）
   COLLAB_MODE_UPDATED: CollabModePayload;
+  // W2-1 用量额度（DEV-71）：每拍采集后全端广播（SNAPSHOT.usage_quota 兜底）
+  QUOTA_UPDATED: UsageQuotaPayload;
   // #102 批 B 引擎登录引导（瞬态：seq:0 不落 ndjson 不补发）：登录 pane 起流/提取
   // 到授权 URL/登录态转 ready/超时取消时广播；端上引导卡渲染二维码（把饭喂到嘴里
   // ——用户 1014 定调）。离线端重连后 COMMAND_ENGINE_LOGIN status 查当前态兜底
