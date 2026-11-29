@@ -330,6 +330,7 @@ export interface EmployeeHomeSettings {
   employee_home: boolean;
   value: string | null;
   source: "env" | "file" | "default";
+  theme?: "dark" | "light" | null; // W2-7（borrow-wave2 D4）：relay settings.theme——null/缺键 = 未表态（本地默认，不强推）
 }
 
 export interface TodoItem {

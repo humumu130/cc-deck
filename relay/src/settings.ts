@@ -12,6 +12,9 @@ import type { SessionEngine } from "./types.js";
 
 export interface RelaySettings {
   employeeHome: boolean;
+  /** W2-7 主题偏好（borrow-wave2 §2，D4）：用户在任一端**显式选择**的主题（dark/light）。
+   *  缺省 undefined = 未表态（各端走本地默认，不强推）；只同步显式选择，不跟随系统。 */
+  theme?: "dark" | "light";
 }
 
 export interface EngineProfile {
@@ -219,7 +222,9 @@ export function readSettingsFile(dataDir: string): RelaySettings | null {
   try {
     const raw = JSON.parse(readFileSync(p, "utf-8")) as Partial<RelaySettings>;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not an object");
-    return { employeeHome: raw.employeeHome === true };
+    // W2-7：theme 白名单收窄（dark/light 之外一律按未表态丢弃——脏值不扇出）
+    const theme = raw.theme === "dark" || raw.theme === "light" ? raw.theme : undefined;
+    return { employeeHome: raw.employeeHome === true, ...(theme ? { theme } : {}) };
   } catch (e) {
     // 审查修正（边界 P2-1）：半写/损坏不再静默按「无文件」处理——一行 warn 保住
     // 可诊断性（失败方向安全：default 层存量=关）
@@ -228,7 +233,7 @@ export function readSettingsFile(dataDir: string): RelaySettings | null {
   }
 }
 
-export function writeSettingsFile(dataDir: string, s: RelaySettings): boolean {
+export function writeSettingsFile(dataDir: string, s: Partial<RelaySettings>): boolean {
   // 审查修正（边界 P2-1）：tmp+rename 原子换名——直写 truncate-then-write 崩在半路
   // 会留半文件，下次启动静默翻 default 层；原子写失败时原文件不动。
   // 合并读原始 JSON（非 readSettingsFile——后者只回 employeeHome）：未来 settings
@@ -292,6 +297,12 @@ export function resolveEmployeeHome(dataDir: string, freshInstall?: boolean): Em
     value: def.employeeHome ? parseEmployeeConfigDir("auto", dataDir) : null,
     source: "default",
   };
+}
+
+/** W2-7 主题偏好读（borrow-wave2 §2，D4 主题配置全端生效）：settings.json 文件层；
+ *  无文件/键缺席/脏值 = null（未表态——各端走本地默认，relay 不强推；只存用户显式选择）。 */
+export function readThemePreference(dataDir: string): "dark" | "light" | null {
+  return readSettingsFile(dataDir)?.theme ?? null;
 }
 
 // ---------- W-RULES1 雇员家轻种子（2026-10-11，拍板表 #7 / C 路 §6.3） ----------

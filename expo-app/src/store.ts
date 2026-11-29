@@ -3469,6 +3469,14 @@ class RelayStore {
     return this.send("COMMAND_ENGINE_LOGIN", { engine, action }, undefined, onAck ? (r) => onAck({ ok: r.ok, err: r.err, data: r.data }) : undefined);
   }
 
+  // W2-7 主题偏好上报（borrow-wave2 §2 D4「主题配置全端生效」）：用户显式切换 →
+  // COMMAND_SETTINGS_UPDATE{theme} → relay settings.json 落盘 + SETTINGS_UPDATED
+  // 全扇出（本端/他端收敛模型与 empHomeSet 同款——不本地乐观，广播即真相；主题的
+  // 本地即时生效由 theme-context 自理，本命令只管上报）。失败静默（弱一致非阻断面）。
+  themeSet(theme: "dark" | "light"): boolean {
+    return this.send("COMMAND_SETTINGS_UPDATE", { theme });
+  }
+
   empHomeSet(enabled: boolean, onDone?: (r: { ok: boolean; err: string | null }) => void): boolean {    if (!onDone) return this.send("COMMAND_SETTINGS_UPDATE", { employee_home: enabled });
     let settled = false;
     const sent = this.send("COMMAND_SETTINGS_UPDATE", { employee_home: enabled }, undefined, (r) => {
@@ -3835,7 +3843,8 @@ function parseEmpHome(st: unknown): EmployeeHomeSettings | null {
   const s = st as Record<string, unknown>;
   if (typeof s.employee_home !== "boolean") return null;
   if (s.source !== "env" && s.source !== "file" && s.source !== "default") return null;
-  return { employee_home: s.employee_home, value: typeof s.value === "string" ? s.value : null, source: s.source };
+  // W2-7：theme 白名单收窄（dark/light 之外含缺键 = null 未表态——端上本地默认）
+  return { employee_home: s.employee_home, value: typeof s.value === "string" ? s.value : null, source: s.source, theme: s.theme === "dark" || s.theme === "light" ? s.theme : null };
 }
 
 // ---------- 云桥设备身份（0.7 批 1 件 3：互踢残留根治） ----------

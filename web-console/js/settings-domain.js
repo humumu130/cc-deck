@@ -177,8 +177,48 @@
           toggle.title = `切换${target}主题`;
           toggle.setAttribute("aria-label", toggle.title);
         });
-        if (announce) showToast(`已切换到${next === "light" ? "浅色" : "深色"}主题`);
+        if (announce) {
+          showToast(`已切换到${next === "light" ? "浅色" : "深色"}主题`);
+          // W2-7 主题偏好全端同步（borrow-wave2 §2 D4）：用户显式切换即上报 relay
+          //（settings.json theme 键=唯一事实源，relay 广播 SETTINGS_UPDATED 扇出全部
+          // 已连端）。announce=false 的恢复/远端应用路径不上报（防回声环）。上报失败
+          // 静默（本地已生效，下次他端切换以 relay 为准自然收敛——弱一致非阻断面）。
+          themeSyncReport(next);
+        }
       }
+
+      // ---------- W2-7 主题偏好全端同步（borrow-wave2 D4「一端操作三端同步」）----------
+      // 链路：本地显式切换 → COMMAND_SETTINGS_UPDATE{theme} → relay 落盘+广播
+      // SETTINGS_UPDATED（LAN+cloud 全扇出）→ 各端静默应用；接入首帧先读本地
+      // localStorage 渲染（防黑屏闪烁）→ SNAPSHOT 到达即对齐 relay 已表态值。
+      // 边界：只同步用户显式选择（announce=true 上报），不跟随系统；relay 未表态
+      //（theme=null/旧 relay 缺键）不动本地；本地刚写过 4s 内不回踩（回声/迟快照竞速）。
+      let themeLocalWriteAt = 0;
+      function themeSyncReport(next) {
+        themeLocalWriteAt = Date.now();
+        const b4 = window.__ccDeck005B4;
+        if (b4 && typeof b4.sendCommand === "function") {
+          void b4.sendCommand("COMMAND_SETTINGS_UPDATE", { theme: next }).then((ack) => {
+            if (ack && ack.ok === true) showToast("主题已同步到已连接端");
+          });
+        }
+      }
+      function themeSyncApply(theme, opts = {}) {
+        if (theme !== "dark" && theme !== "light") return;
+        if (Date.now() - themeLocalWriteAt < 4000) return; // 本地刚写过：回声/迟快照不抢用户刚选的值
+        if (document.documentElement.dataset.theme === theme && !opts.force) return; // 同值零动作（不重toast）
+        applyTheme(theme, opts.announce === true);
+      }
+      // SNAPSHOT 初载对齐＋SETTINGS_UPDATED 即时跟随（帧总线订阅——地基唯一 WS 的全帧面）
+      window.__ccDeck005Frames?.subscribe((ev) => {
+        if (!ev || ev.kind !== "frame" || !ev.frame) return;
+        const f = ev.frame;
+        if (f.type === "SNAPSHOT" && f.payload && typeof f.payload.settings === "object" && f.payload.settings) {
+          themeSyncApply(f.payload.settings.theme); // 首帧先本地后快照：null=未表态不动本地
+        } else if (f.type === "SETTINGS_UPDATED" && f.payload) {
+          themeSyncApply(f.payload.theme, { announce: true }); // 他端切换→本端跟随出提示（本端回声已被 4s 窗吃掉）
+        }
+      });
 
       function applyCardDensity(density, announce = false) {
         const next = ["compact", "standard", "relaxed"].includes(density) ? density : "standard";

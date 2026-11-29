@@ -3378,13 +3378,18 @@
                     // 消息 ts（纯端上时间线可算）；终态会话末回合优先引擎权威 duration_ms
                     //（MERGE_KEYS 已带）；WORKING 末回合不收口（dock 走秒已表活回合）。
                     // 编号=本屏可见回合序（trunc>0 截断窗下绝对回合数不可知，按可见序计）。
+                    // ts 缺席的诚实降级：条目无 ts（重放历史在个别持久链下丢 ts，端上 pushLog
+                    // 以 Date.now() 兜底——彼时各条同刻，差值无意义）→ 头照出（回合结构/
+                    // 工具计数与 ts 无关）但不算时长不显时刻，不编数。
                     let turnOpen = null, turnCount = 0;
                     const hhmm = (ts) => { const d = new Date(ts || 0); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
                     const pushTurnHeader = (closeKey, isFinal) => {
                       if (!turnOpen) return;
                       const t = turnOpen;
                       turnOpen = null;
-                      const dur = isFinal && typeof s.duration_ms === "number" && s.duration_ms > 0 ? s.duration_ms : Math.max(0, (t.lastTs || t.startTs) - t.startTs);
+                      const hasTs = t.startTs > 0 && t.lastTs > 0;
+                      const dur = isFinal && typeof s.duration_ms === "number" && s.duration_ms > 0 ? s.duration_ms : (hasTs ? t.lastTs - t.startTs : 0);
+                      const durTxt = hasTs || (isFinal && typeof s.duration_ms === "number" && s.duration_ms > 0) ? " · " + fmtDur(dur) : "";
                       let closeTag = ""; // 收口态：仅终态末回合可知（中段回合以何态收口时间线无据，不编）
                       if (isFinal) {
                         if (s.status === "ERROR") closeTag = " · 出错";
@@ -3393,11 +3398,11 @@
                         else if (s.status === "DONE") closeTag = " · 已完成";
                       }
                       const open = expanded.has("turn:" + closeKey);
-                      desired.push(["tg:" + closeKey, '<div class="turngrp' + (open ? " open" : "") + '" data-turn="' + esc(closeKey) + '"><button type="button" class="turn-head" data-turn-toggle="' + esc(closeKey) + '" aria-expanded="' + (open ? "true" : "false") + '"><span class="turn-caret">' + (open ? "▾" : "▸") + "</span>回合 " + t.n + " · " + fmtDur(dur) + closeTag + '</button><div class="turn-body">工具 ' + t.tools + " · 正文 " + t.texts + " · " + hhmm(t.startTs) + "–" + hhmm(t.lastTs || t.startTs) + "</div></div>"]);
+                      desired.push(["tg:" + closeKey, '<div class="turngrp' + (open ? " open" : "") + '" data-turn="' + esc(closeKey) + '"><button type="button" class="turn-head" data-turn-toggle="' + esc(closeKey) + '" aria-expanded="' + (open ? "true" : "false") + '"><span class="turn-caret">' + (open ? "▾" : "▸") + "</span>回合 " + t.n + durTxt + closeTag + '</button><div class="turn-body">工具 ' + t.tools + " · 正文 " + t.texts + (hasTs ? " · " + hhmm(t.startTs) + "–" + hhmm(t.lastTs) : "") + "</div></div>"]);
                     };
                     for (const e of list) {
                       const eRole = msgRoleOf(e.kind);
-                      if (eRole === "user") { flushProc(); pushTurnHeader(eKey(e), false); turnOpen = { n: ++turnCount, startTs: e.ts || Date.now(), lastTs: e.ts || 0, tools: 0, texts: 0 }; } // W2-4：用户消息=回合边界（先收上一回合再开新回合；自动注入消息同计——对引擎是真回合）
+                      if (eRole === "user") { flushProc(); pushTurnHeader(eKey(e), false); turnOpen = { n: ++turnCount, startTs: e.ts || 0, lastTs: e.ts || 0, tools: 0, texts: 0 }; } // W2-4：用户消息=回合边界（先收上一回合再开新回合；自动注入消息同计——对引擎是真回合；ts=0=缺席，头降级不算时长）
                       const dk = e.ts ? dayKey(e.ts) : "";
                       if (dk && dk !== prevDay) { flushProc(); desired.push(["d:" + dk, '<div class="timeline-note day-sep">── ' + esc(dayLabel(e.ts)) + " ──</div>"]); prevDay = dk; lastAiChain = false; lastTsMin = -1; } // 日期分隔断组（件九：新分节重显署名行）；件2：跨日必重显时间戳
                       let hideTs = false; // P2BATCH6 件2：同分钟聚合位——仅 user/ai-text 参与判定（automsg 走 user 早退分支不受影响：isAutoInjected 在 entryHtml 内先返，不进 mt 输出）

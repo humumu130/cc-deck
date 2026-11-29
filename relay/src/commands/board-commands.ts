@@ -187,10 +187,17 @@ export function createBoardCommands(mgr: any) {
           // #17 第二批：雇员独立家开关热切换（三端设置项入口）。ack 带最新状态；
           // env 锁定/写盘失败等拒改场景 ok:false 带可读指引。审查修正（P2）：字段
           // 非布尔明确拒收——缺键/字符串一律按 false 落盘会把开关静默关掉
-          if (typeof cmd.payload.employee_home !== "boolean") {
+          // W2-7（borrow-wave2 D4）：payload 增可选 theme（两键独立更新，带谁改谁；
+          // 均缺席=拒收防空调用扇出无意义帧）
+          const p = (cmd.payload || {}) as { employee_home?: unknown; theme?: unknown };
+          const hasEmp = typeof p.employee_home === "boolean";
+          const hasTheme = p.theme === "dark" || p.theme === "light";
+          if (!hasEmp && !hasTheme) {
             return { command_id: cmd.command_id, ok: false, error: "employee_home 须为布尔值" };
           }
-          const r = mgr.applyEmployeeHome(cmd.payload.employee_home);
+          let r: { ok: boolean; error?: string; data?: unknown };
+          if (hasEmp) r = mgr.applyEmployeeHome(p.employee_home as boolean);
+          else r = mgr.applyThemePreference(p.theme);
           return { command_id: cmd.command_id, ok: r.ok, ...(r.ok ? { data: r.data } : { error: r.error }) };
     },
     COMMAND_RELAY_NAME_SET(cmd: any, _by: string): any {

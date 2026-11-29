@@ -109,7 +109,7 @@ import type { ReplayedSession } from "./history.js";
 import { deriveTitle } from "./history.js";
 import { readCodexThreadName } from "./title-codex.js";
 import { generateTitle } from "./title-gen.js";
-import { resolveEmployeeHome, writeSettingsFile, readCollabMode, writeCollabMode, effectiveRelayName, sanitizeRelayName, writeRelayName, readEngineProfiles, ensureEmployeeHomeStopHook, type CollabMode } from "./settings.js";
+import { resolveEmployeeHome, writeSettingsFile, readCollabMode, writeCollabMode, effectiveRelayName, sanitizeRelayName, writeRelayName, readEngineProfiles, ensureEmployeeHomeStopHook, readThemePreference, type CollabMode } from "./settings.js";
 import type { EmployeeHomeSettingsPayload
   , RetiredEntry } from "./types.js";
 import { cronTasksKey, readCronTasks } from "./cron.js";
@@ -1195,9 +1195,33 @@ export class SessionManager {
     // W-DELIVERCB R2 P2-a：运行期开启边挂一次钩子种子——此前只在 relay boot 种，重启
     // 窗内新开的雇员家要等下次 boot 才有钩子（线二缺席窗）；幂等（已种/已含=no-op）
     try { if (next.enabled && next.value) ensureEmployeeHomeStopHook(this.cfg.dataDir); } catch { /* 尽力而为 */ }
-    const payload: EmployeeHomeSettingsPayload = { employee_home: next.enabled, value: next.value, source: next.source };
+    const payload: EmployeeHomeSettingsPayload = this.settingsState();
     this.bus.emitTransient("SETTINGS_UPDATED", payload);
     return { ok: true, data: payload };
+  }
+
+  // W2-7 主题偏好热切换（borrow-wave2 §2 D4「主题配置全端生效」）：写 settings.json
+  // theme 键（Partial 合并写——不抹 employeeHome 兄弟键）→ 广播 SETTINGS_UPDATED
+  //（LAN+cloud 全扇出，已连端即时跟随；快照侧 settingsState 同源携带）。收窄：只收
+  // dark/light 显式值（端上只在用户点切换钮时上报=「只同步显式选择，不跟随系统」）。
+  applyThemePreference(theme: unknown): { ok: boolean; error?: string; data?: EmployeeHomeSettingsPayload } {
+    if (theme !== "dark" && theme !== "light") {
+      return { ok: false, error: "theme 只认 dark/light" };
+    }
+    if (!writeSettingsFile(this.cfg.dataDir, { theme })) {
+      return { ok: false, error: "settings.json 写盘失败（盘满/权限？）" };
+    }
+    const payload: EmployeeHomeSettingsPayload = this.settingsState();
+    this.bus.emitTransient("SETTINGS_UPDATED", payload);
+    return { ok: true, data: payload };
+  }
+
+  // SNAPSHOT.settings / SETTINGS_UPDATED / ack.data 三口同源（#117 教训：两处快照组装
+  // 单口取值）——employeeHome 三层合成 + W2-7 theme 文件层（null=未表态也下发，端上以
+  // 键存在性判能力、以值判态）
+  private settingsState(): EmployeeHomeSettingsPayload {
+    const st = resolveEmployeeHome(this.cfg.dataDir);
+    return { employee_home: st.enabled, value: st.value, source: st.source, theme: readThemePreference(this.cfg.dataDir) };
   }
 
   // #272 源名称改名（hostname 默认过长如 huanglin）：relay-name 文件唯一事实源，
@@ -1217,8 +1241,7 @@ export class SessionManager {
 
   // SNAPSHOT.settings / 设置页数据源（每次现算：env/文件/默认三层合成）
   employeeHomeState(): EmployeeHomeSettingsPayload {
-    const st = resolveEmployeeHome(this.cfg.dataDir);
-    return { employee_home: st.enabled, value: st.value, source: st.source };
+    return this.settingsState();
   }
 
   // ---------- #018-R1c 决策通知账（产生/生命周期/投影三段，B3a 纯函数只消费） ----------

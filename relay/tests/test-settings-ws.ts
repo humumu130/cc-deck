@@ -45,6 +45,7 @@ interface EmpSt {
   employee_home: boolean;
   value: string | null;
   source: "env" | "file" | "default";
+  theme?: string | null; // W2-7：null/缺键 = 未表态
 }
 
 interface TestClient {
@@ -399,5 +400,58 @@ async function awaitSnapshotSettings(c: TestClient, ms = 3000): Promise<EmpSt | 
   }
 }
 
-console.log("\nSETTINGS-WS TESTS PASSED");
+// ---------- Block D：W2-7 主题偏好全端同步真链路（8804） ----------
+// 一端上报 → relay 落盘+双端扇出（他端秒收 SETTINGS_UPDATED）→ 重启持久（SNAPSHOT
+// 复读）→ theme-only 不翻 employee_home → 脏值拒收。「全端同步」的协议级证明面；
+// 端上 UI 接线（web/expo 消费锚）在 test-w2-batcha.ts §E 静态锁。
+{
+  const DATA = mkdtempSync(join(tmpdir(), "ccr-setws-d-"));
+  const r = await bootRelay("D 主题同步", 8804, DATA, {});
+  try {
+    const c1 = connect(`ws://127.0.0.1:8804/ws?token=${r.token}`);
+    const c2 = connect(`ws://127.0.0.1:8804/ws?token=${r.token}`);
+    await Promise.all([c1.opened, c2.opened]);
+    const st0 = await awaitSnapshotSettings(c1);
+    assert(st0?.theme == null, `D: 初态 theme 未表态 got=${JSON.stringify(st0)}`);
+    const emp0 = st0?.employee_home;
+    // c1 上报浅色（用户显式选择）→ 双端收敛
+    const id = send(c1, { type: "COMMAND_SETTINGS_UPDATE", payload: { theme: "light" } });
+    const ack = await waitAck(c1, id);
+    assert(ack?.ok === true && ackData(ack)?.theme === "light", `D: ACK ok + data.theme got=${JSON.stringify(ack?.data)}`);
+    const conv = async (c: TestClient): Promise<EmpSt | undefined> => {
+      const end = Date.now() + 5000;
+      for (;;) {
+        const e = [...c.events].reverse().find((x) => x.type === "SETTINGS_UPDATED");
+        if (e) return e.payload as EmpSt;
+        if (Date.now() > end) return undefined;
+        await wait(100);
+      }
+    };
+    const [e1, e2] = await Promise.all([conv(c1), conv(c2)]);
+    assert(e1?.theme === "light" && e2?.theme === "light", `D: 双端秒收 SETTINGS_UPDATED{theme:light}（发起端+旁观端同帧）got=${JSON.stringify([e1, e2])}`);
+    assert(e2?.employee_home === emp0, "D: theme 更新不翻 employee_home（两键独立）");
+    assert(readSettingsFile(DATA)?.theme === "light", "D: settings.json 落盘（唯一事实源）");
+    c1.ws.close();
+    c2.ws.close();
+    await shutdown(r.child);
+    // 重启持久：同 dataDir 二靴 → SNAPSHOT 复读 theme（跨端「重启不丢」= 同步可信的地基）
+    const r2 = await bootRelay("D 重启持久", 8804, DATA, {});
+    try {
+      const c3 = connect(`ws://127.0.0.1:8804/ws?token=${r2.token}`);
+      await c3.opened;
+      const st1 = await awaitSnapshotSettings(c3);
+      assert(st1?.theme === "light", `D: 重启后 SNAPSHOT 复读 theme=light got=${JSON.stringify(st1)}`);
+      const idBad = send(c3, { type: "COMMAND_SETTINGS_UPDATE", payload: { theme: "solarized" } });
+      const ackBad = await waitAck(c3, idBad);
+      assert(ackBad?.ok === false, `D: 非白名单 theme 拒收 got=${JSON.stringify(ackBad)}`);
+      c3.ws.close();
+    } finally {
+      await shutdown(r2.child);
+    }
+  } finally {
+    rmSync(DATA, { recursive: true, force: true });
+  }
+}
+
+console.log("\nSETTINGS-WS TESTS PASSED (A/B/C/D)");
 process.exit(0);

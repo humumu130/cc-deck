@@ -628,6 +628,7 @@ export interface EmployeeHomeSettingsPayload {
   employee_home: boolean;   // 开关生效态
   value: string | null;     // 实际家路径（关闭时 null；auto 已展开为绝对路径）
   source: "env" | "file" | "default"; // env=环境变量锁定（UI 只读）
+  theme?: "dark" | "light" | null;    // W2-7 主题偏好（borrow-wave2 D4）：null=未表态（各端本地默认）；只携带用户显式选择
 }
 
 // 时间线条目（M1 调试台用；压缩/截断后的一行文本，不推原始日志流）
@@ -1275,9 +1276,10 @@ export interface ProjectDetailCommand extends CommandBase {
 
 // #17 第二批：雇员独立家开关热切换（三端设置项）。ack.data = 最新状态
 //（EmployeeHomeSettingsPayload）；成功后广播 SETTINGS_UPDATED，env 锁定时 ok:false
+// W2-7（borrow-wave2 D4）：payload 增可选 theme——两键独立更新（带谁改谁），均缺席=拒收
 export interface SettingsUpdateCommand extends CommandBase {
   type: "COMMAND_SETTINGS_UPDATE";
-  payload: { employee_home: boolean };
+  payload: { employee_home?: boolean; theme?: "dark" | "light" };
 }
 
 // #272 源名称改名：name 空=清空回落 hostname；ack.data={relay_name} 生效名
