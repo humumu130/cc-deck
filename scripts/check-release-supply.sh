@@ -6,10 +6,15 @@
 # 停 test.56，公司网用户（仅 KV 通道可达）断供 11 版被掩盖（家庭通道正常）。同类：
 # cc-deck-snap-latest-setup.exe 快照指针停 0.6.0-snap.2 长期漂移。
 #
-# 两项检查（全程只读——curl 公开下载 URL，不碰 KV 写、不动 ECS）：
-#   ① test-kv 断供闸：git 最新 v*-test* tag vs KV tauri-latest-test.json 的
-#      version，落后即断供告警（行动出口=跑 build-test-desktop.sh <ver>）
-#   ② snap-ptr 指针闸：git 最新 v*-snap.* tag vs KV 两指针面
+# 三项检查（全程只读——curl 公开下载 URL，不碰 KV 写、不动 ECS）：
+#   ① test-kv 断供闸（桌面）：git 最新 v*-test* tag vs KV tauri-latest-test.json
+#      的 version，落后即断供告警（行动出口=跑 build-test-desktop.sh <ver>）
+#   ② apk-kv 断供闸（手机，DEV-67 2026-11-29）：git 最新 v*-test* tag vs KV
+#      latest-test.json 的 version，落后即手机「检查更新」断供告警（行动出口=跑
+#      publish-test-apk.sh <ver>）——test.36→38 三连批漏发清单的事故面，桌面闸①
+#      只看 tauri 清单，手机 APK 清单此前无哨兵。两侧各剥一层尾部 -nova 再比（清单
+#      version=VERSION 口径 base，tag/CI 烙 -nova 变体——同版本不同通道字样不互扰）
+#   ③ snap-ptr 指针闸：git 最新 v*-snap.* tag vs KV 两指针面
 #      （snap-latest-setup.exe 的 content-disposition 版本化文件名 +
 #       snap-latest.apk 302 location 指向的版本化文件名），漂移即告警
 #      （行动出口=跑 update-snap-dist.sh v<ver>）
@@ -176,7 +181,38 @@ else
   esac
 fi
 
-# ---------- ② 快照指针闸（KV 两指针面）----------
+# ---------- ② 手机 test 通道断供闸（DEV-67：latest-test.json vs 最新 test tag）----------
+APK_SUMMARY="?"
+KV_APK="$(curl -sS --max-time 15 "$KV_BASE/dl/latest-test.json" 2>/dev/null \
+  | /usr/bin/python3 -c 'import json,sys
+try: print(json.load(sys.stdin)["version"])
+except Exception: print("")' 2>/dev/null || echo "")"
+# nova 归一（同款语义见上方 shape_of 注）：tag 面=CI 烙 -nova（v0.7.1-test.38-nova），
+# 清单面=publish-test-apk.sh 写 VERSION base（0.7.1-test.38）——各剥一层尾部 -nova
+# 后比，0.7.1-test.38 ≡ 0.7.1-test.38-nova；剥后仍含 -nova（嵌套）即形状非法拦下
+if [ -z "$GIT_TEST" ]; then
+  bad "apk-kv 闸前置失败：git 无合法 v*-test* tag（上面已告警）"
+  APK_SUMMARY="无tag"
+elif [ -z "$KV_APK" ]; then
+  bad "KV latest-test.json 读不到/无 version 字段（手机检查更新清单面故障）——检查 $KV_BASE/dl/latest-test.json 可达性"
+  APK_SUMMARY="读不到"
+else
+  APK_TAG_N="${GIT_TEST%-nova}"; APK_KV_N="${KV_APK%-nova}"
+  if ! shape_of "$APK_TAG_N" || ! shape_of "$APK_KV_N"; then
+    bad "手机 test 清单 version 形状非法：${KV_APK}（清单被写坏？重跑 scripts/publish-test-apk.sh ${APK_TAG_N} 覆写）"
+    APK_SUMMARY="形状非法"
+  else
+    case "$(ver_cmp "$APK_KV_N" "$APK_TAG_N")" in
+      0) say "✅ 手机 test 清单 = 最新 tag（${APK_KV_N}）"; APK_SUMMARY="$APK_KV_N" ;;
+      -1) bad "手机 test 断供：latest-test.json 停 ${KV_APK}，最新 tag ${GIT_TEST}（手机「检查更新」拉不到新版）——行动：scripts/publish-test-apk.sh ${APK_TAG_N}（若 release-test.sh 出包链正在跑则为其发布窗口，等它收尾）"
+          APK_SUMMARY="${KV_APK}→落后${APK_TAG_N}" ;;
+      1) bad "手机 test 清单 ${KV_APK} 超前最新 tag ${GIT_TEST}（tag 被删或清单传错版本）——核对后重跑 scripts/publish-test-apk.sh ${APK_TAG_N}"
+         APK_SUMMARY="${KV_APK}>超前" ;;
+    esac
+  fi
+fi
+
+# ---------- ③ 快照指针闸（KV 两指针面）----------
 SNAP_SUMMARY="?"
 GIT_SNAP="$(max_tag_ver 'v*-snap.*')"
 DISP_RAW="$(curl -sSI --max-time 15 "$KV_BASE/dl/cc-deck-snap-latest-setup.exe" 2>/dev/null \
@@ -208,10 +244,10 @@ else
 fi
 
 # ---------- 汇总 / patrol-report / notify ----------
-report_line "supply: test-kv=${TEST_SUMMARY} snap=${SNAP_SUMMARY}${ALERTS:+ ALERT $ALERTS}"
+report_line "supply: test-kv=${TEST_SUMMARY} apk-kv=${APK_SUMMARY} snap=${SNAP_SUMMARY}${ALERTS:+ ALERT $ALERTS}"
 if [ "$FAIL" = "1" ]; then
   say "——发版链供给异常（见上 ❌ 行动出口），处置后重跑本脚本"
   notify_alerts
   exit 1
 fi
-say "✅ 发版链供给正常（test 桌面清单 + 快照双指针均同步）"
+say "✅ 发版链供给正常（test 桌面清单 + 手机清单 + 快照双指针均同步）"

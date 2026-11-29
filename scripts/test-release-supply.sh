@@ -3,7 +3,8 @@
 # 表测：ver_cmp 函数组 + 指针版本提取函数，awk 抽取自 check-release-supply.sh 正本
 #（锚定函数区——源改测试随动，对齐 test-deploygate.sh 先例）。
 # 集成测：假 git repo（tag 择最大）+ 假 KV server（python3 动态读状态目录）跑正本
-# 四态：全绿 / test-kv 断供 / 快照指针漂移 / apk 指针回落稳定名。
+# 五态：全绿 / test-kv 断供 / apk-kv 断供（DEV-67 手机闸）/ 快照指针漂移 / apk 指针
+# 回落稳定名 + KV 不可达 fail-closed。
 # bash 3.2（macOS）语义下绿（#253 军规：禁 `$name<多字节>` 邻接）。
 set -uo pipefail
 RS="$(cd "$(dirname "$0")/.." && pwd)"
@@ -63,8 +64,11 @@ GIT_TEST_MAX="$( { source "$FUNCS"; REPO_DIR="$FAKE_GIT"
 ok "集成·假仓择最大 test tag（数值序越过 test.9）" "$GIT_TEST_MAX" "0.7.0-test.70-nova"
 
 # 假 KV server：路径→动态读状态目录（切态=改文件）；起服前先写态1 状态（探活请求
-# 早于状态文件会 FileNotFoundError 崩 handler——server 是单线程的，崩一个连接即死）
+# 早于状态文件会 FileNotFoundError 崩 handler——server 是单线程的，崩一个连接即死）。
+# 手机清单（②apk-kv 闸，DEV-67）故意写 base 版 0.7.0-test.70（不带 -nova）——tag 是
+# 0.7.0-test.70-nova，全绿即证明闸内 nova 归一正确（不归一则 ver_cmp 判 -1 误报断供）
 printf '{"version":"0.7.0-test.70-nova","pub_date":"t","platforms":{}}' > "$STATE/manifest.json"
+printf '{"version":"0.7.0-test.70","channel":"test","url":"http://8.133.211.170:8888/cc-deck-0.7.0-test.70-nova.apk","url_cf":"https://cc.humumu.online/dl/cc-deck-0.7.0-test.70-nova.apk"}' > "$STATE/mobile-manifest.json"
 echo "0.6.0-snap.9" > "$STATE/snap-exe-ver.txt"
 echo "0.6.0-snap.9" > "$STATE/snap-apk-ver.txt"
 cat > "$SRV" <<PYEOF
@@ -80,6 +84,9 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path
         if p == "/download/tauri-latest-test.json":
             body = open(os.path.join(STATE, "manifest.json"), "rb").read()
+            return 200, [("content-type", "application/json")], body
+        if p == "/dl/latest-test.json":
+            body = open(os.path.join(STATE, "mobile-manifest.json"), "rb").read()
             return 200, [("content-type", "application/json")], body
         if p == "/dl/cc-deck-snap-latest-setup.exe":
             return 200, [("content-disposition", self._snap_exe())], b""
@@ -117,10 +124,12 @@ run_check
 ok "集成·态1 全绿 rc=0" "$RC" 0
 echo "$OUT" | grep -q "test 桌面清单 = 最新 tag（0.7.0-test.70-nova）" \
   && ok "集成·态1 test-kv 绿行" 0 0 || ok "集成·态1 test-kv 绿行" 1 0
-grep -q "supply: test-kv=0.7.0-test.70-nova snap=0.6.0-snap.9/0.6.0-snap.9" "$REPORT" \
+echo "$OUT" | grep -q "手机 test 清单 = 最新 tag（0.7.0-test.70）" \
+  && ok "集成·态1 apk-kv 绿行（base 清单 vs nova tag 归一）" 0 0 || ok "集成·态1 apk-kv 绿行（base 清单 vs nova tag 归一）" 1 0
+grep -q "supply: test-kv=0.7.0-test.70-nova apk-kv=0.7.0-test.70 snap=0.6.0-snap.9/0.6.0-snap.9" "$REPORT" \
   && ok "集成·态1 patrol-report 行格式" 0 0 || { ok "集成·态1 patrol-report 行格式" 1 0; tail -2 "$REPORT"; }
 
-# 态2 test-kv 断供（KV 停旧版）
+# 态2 test-kv 断供（KV 停旧版；手机清单保持一致证明两闸互不串扰）
 printf '{"version":"0.7.0-test.67-nova","pub_date":"t","platforms":{}}' > "$STATE/manifest.json"
 run_check
 ok "集成·态2 断供 rc=1" "$RC" 1
@@ -128,31 +137,43 @@ echo "$OUT" | grep -q "断供：KV 清单停 0.7.0-test.67-nova，最新 tag 0.7
   && ok "集成·态2 断供文案含差值对" 0 0 || ok "集成·态2 断供文案含差值对" 1 0
 echo "$OUT" | grep -q "行动：scripts/build-test-desktop.sh 0.7.0-test.70-nova" \
   && ok "集成·态2 行动出口=build-test-desktop.sh <ver>" 0 0 || ok "集成·态2 行动出口=build-test-desktop.sh <ver>" 1 0
+echo "$OUT" | grep -q "手机 test 清单 = 最新 tag" \
+  && ok "集成·态2 手机闸不受桌面断供串扰" 0 0 || ok "集成·态2 手机闸不受桌面断供串扰" 1 0
 
-# 态3 快照 exe 指针漂移（manifest 恢复一致）
+# 态3 手机 apk-kv 断供（DEV-67 本体负例：latest-test.json 停旧版；桌面清单恢复一致）
 printf '{"version":"0.7.0-test.70-nova","pub_date":"t","platforms":{}}' > "$STATE/manifest.json"
+printf '{"version":"0.7.0-test.67","channel":"test","url":"http://8.133.211.170:8888/cc-deck-0.7.0-test.67-nova.apk","url_cf":"https://cc.humumu.online/dl/cc-deck-0.7.0-test.67-nova.apk"}' > "$STATE/mobile-manifest.json"
+run_check
+ok "集成·态3 手机断供 rc=1" "$RC" 1
+echo "$OUT" | grep -q "手机 test 断供：latest-test.json 停 0.7.0-test.67，最新 tag 0.7.0-test.70-nova" \
+  && ok "集成·态3 断供文案含差值对（nova tag 归一展示）" 0 0 || ok "集成·态3 断供文案含差值对（nova tag 归一展示）" 1 0
+echo "$OUT" | grep -q "行动：scripts/publish-test-apk.sh 0.7.0-test.70" \
+  && ok "集成·态3 行动出口=publish-test-apk.sh <base ver>" 0 0 || ok "集成·态3 行动出口=publish-test-apk.sh <base ver>" 1 0
+
+# 态4 快照 exe 指针漂移（手机清单恢复一致）
+printf '{"version":"0.7.0-test.70","channel":"test","url":"http://8.133.211.170:8888/cc-deck-0.7.0-test.70-nova.apk","url_cf":"https://cc.humumu.online/dl/cc-deck-0.7.0-test.70-nova.apk"}' > "$STATE/mobile-manifest.json"
 echo "0.6.0-snap.2" > "$STATE/snap-exe-ver.txt"
 run_check
-ok "集成·态3 快照漂移 rc=1" "$RC" 1
+ok "集成·态4 快照漂移 rc=1" "$RC" 1
 echo "$OUT" | grep -q "快照exe指针漂移：指向 0.6.0-snap.2，最新 snapshot tag 0.6.0-snap.9" \
-  && ok "集成·态3 漂移文案含两版本" 0 0 || ok "集成·态3 漂移文案含两版本" 1 0
+  && ok "集成·态4 漂移文案含两版本" 0 0 || ok "集成·态4 漂移文案含两版本" 1 0
 echo "$OUT" | grep -q "行动：scripts/update-snap-dist.sh v0.6.0-snap.9" \
-  && ok "集成·态3 行动出口=update-snap-dist.sh v<ver>" 0 0 || ok "集成·态3 行动出口=update-snap-dist.sh v<ver>" 1 0
+  && ok "集成·态4 行动出口=update-snap-dist.sh v<ver>" 0 0 || ok "集成·态4 行动出口=update-snap-dist.sh v<ver>" 1 0
 
-# 态4 apk 302 回落稳定名（snap-latest-version 指针缺失）
+# 态5 apk 302 回落稳定名（snap-latest-version 指针缺失）
 echo "0.6.0-snap.9" > "$STATE/snap-exe-ver.txt"
 echo "snap-latest" > "$STATE/snap-apk-ver.txt"
 run_check
-ok "集成·态4 指针回落 rc=1" "$RC" 1
+ok "集成·态5 指针回落 rc=1" "$RC" 1
 echo "$OUT" | grep -q "仍指旧稳定名（snap-latest-version 指针缺失，302 回落）" \
-  && ok "集成·态4 回落识别文案" 0 0 || ok "集成·态4 回落识别文案" 1 0
+  && ok "集成·态5 回落识别文案" 0 0 || ok "集成·态5 回落识别文案" 1 0
 
-# 态5 KV 不可达（fail-closed 不静默吞）
+# 态6 KV 不可达（fail-closed 不静默吞——手机清单面同款红）
 run_unreachable(){ OUT="$(CCR_SUPPLY_NOTIFY=0 CCR_SUPPLY_KV_BASE="http://127.0.0.1:1" \
   CCR_SUPPLY_REPO_DIR="$FAKE_GIT" CCR_SUPPLY_REPORT="$REPORT" bash "$SRC" 2>&1)"; RC=$?; }
 run_unreachable
-ok "集成·态5 KV 不可达 rc=1（fail-closed）" "$RC" 1
+ok "集成·态6 KV 不可达 rc=1（fail-closed）" "$RC" 1
 echo "$OUT" | grep -q "读不到/无 version 字段" \
-  && ok "集成·态5 不可达告警非静默" 0 0 || ok "集成·态5 不可达告警非静默" 1 0
+  && ok "集成·态6 不可达告警非静默" 0 0 || ok "集成·态6 不可达告警非静默" 1 0
 
 echo; echo "RELEASE-SUPPLY 测试: $pass passed, $fail failed"; [ "$fail" = 0 ]
