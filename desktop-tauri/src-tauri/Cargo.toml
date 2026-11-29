@@ -42,7 +42,11 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
 # NSGraphicsContext：NSEvent::mouseEventWithType_… 构造方法的 feature 门控（#018-T2 补——
 # 该方法在 objc2-app-kit 0.3 生成为 snake_case 长名且需此 feature，此前本机从未编译到此处）
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSWindow", "NSGraphicsContext"] }
+# NSAlert：C-b 退出挽留原生弹窗（DEV-76/A2——退出路径上 WebView 可能已不可用，
+# 两态挽留须走系统级弹窗；主线程 runModal 嵌套模态）
+# NSWorkspace：关机/注销通知观察（审查 P1-1）——WillPowerOff/SessionDidResignActive
+# 置位后挽留跳过弹窗，防「应用阻止关机」
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSWindow", "NSGraphicsContext", "NSAlert", "NSWorkspace"] }
 
 [profile.release]
 # 换壳动机是体积（Electron 106MB → ~10MB），按 Tauri 官方体积优化档配置

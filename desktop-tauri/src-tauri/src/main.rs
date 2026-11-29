@@ -33,6 +33,17 @@ use tauri_plugin_opener::OpenerExt;
 static QUITTING: AtomicBool = AtomicBool::new(false);
 /// 托盘是否建成：图标缺失等失败时关窗直退，不留“隐身无出口”状态
 static TRAY_OK: AtomicBool = AtomicBool::new(false);
+/// C-b 退出挽留（DEV-76/A2）一次性闸：挽留决策已出（弹窗已答/已记偏好已执行），
+/// 本轮退出不再截停——防 prevent_exit 后挽留流程自己再 app.exit 时的二次弹窗死循环
+static EXIT_RETENTION_RESOLVED: AtomicBool = AtomicBool::new(false);
+/// 挽留「后台继续运行」交接在途（审查 P2-2/3）：停内嵌→launchd 接管的窗口期，
+/// supervisor 不得抢拉内嵌实例（会与 kickstart 的服务实例 EADDRINUSE 互顶）；交接期
+/// 到达的二次退出一律截停吞掉，只放行交接线程自己发起的退出
+static RETENTION_HANDOVER: AtomicBool = AtomicBool::new(false);
+/// 系统正在关机/重启/注销（审查 P1-1，NSWorkspace 通知置位）：此态下弹模态必无人
+/// 应答（macOS 报「应用阻止关机」后强杀）——挽留整体跳过，让系统顺路走
+#[cfg(target_os = "macos")]
+static SESSION_ENDING: AtomicBool = AtomicBool::new(false);
 /// #8 呼出/收起快捷键当前注册态（换绑时先注销旧的；None=已注销）
 static TOGGLE_SHORTCUT: std::sync::Mutex<Option<tauri_plugin_global_shortcut::Shortcut>> =
     std::sync::Mutex::new(None);
@@ -660,9 +671,15 @@ fn relay_port() -> u16 {
         .unwrap_or(default_relay_port(M2_BUILD))
 }
 
-// cc-deck 根目录：生产 ~/.cc-deck，M2 变体 ~/.cc-deck-m2（数据/内嵌日志全量隔离）
+// cc-deck 根目录：生产 ~/.cc-deck，M2 变体 ~/.cc-deck-m2（数据/内嵌日志全量隔离）。
+// 参数化变体供 relay_variant_env 同源消费（G2/DEV-76/A2：单测双变体覆盖时不能
+// 被编译期常量绑死——M2 构建跑生产用例、生产构建跑 M2 用例都要成立）
+fn deck_root_for(home: &str, m2: bool) -> std::path::PathBuf {
+    std::path::Path::new(home).join(if m2 { ".cc-deck-m2" } else { ".cc-deck" })
+}
+
 fn deck_root(home: &str) -> std::path::PathBuf {
-    std::path::Path::new(home).join(if M2_BUILD { ".cc-deck-m2" } else { ".cc-deck" })
+    deck_root_for(home, M2_BUILD)
 }
 
 fn port_listening(port: u16) -> bool {
@@ -884,6 +901,25 @@ fn apply_relay_spawn_env(cmd: &mut std::process::Command, envs: &[(String, Strin
     }
 }
 
+/// 变体增补 env（G2 同源，W-SVCDESIGN §1.2-2，DEV-76/A2 落地）：M2 四项——组织数据
+/// 隔离到 ~/.cc-deck-m2/org；org CLI 显式落共享位 ~/.cc-deck/bin/org；断 bridge.json
+/// 镜像（不覆写生产归属文件）；mDNS 广播名后缀（发现列表可分辨）。**一处构造、
+/// 两处消费**（内嵌 spawn 与 launchd plist 服务）：此前 plist 手写 env 集缺席这四项，
+/// M2 构建开「开机自启」会把生产 ~/.cc-deck/data/bridge.json 覆写成 M2 归属
+/// （NO_BRIDGE_MIRROR 不在），生产壳/手机读到 M2 token → reject: token mismatch。
+/// 生产构建空集零增补。m2 参数与 M2_BUILD 常量解耦，供单测双变体覆盖。
+fn relay_variant_env(home: &str, m2: bool) -> Vec<(String, String)> {
+    if !m2 {
+        return Vec::new();
+    }
+    vec![
+        ("CCR_ORG_DIR".to_string(), deck_root_for(home, true).join("org").to_string_lossy().into_owned()),
+        ("CCR_ORG_BIN_DIR".to_string(), std::path::Path::new(home).join(".cc-deck").join("bin").join("org").to_string_lossy().into_owned()),
+        ("CCR_NO_BRIDGE_MIRROR".to_string(), "1".to_string()),
+        ("CCR_MDNS_NAME".to_string(), "CC Deck M2 Relay".to_string()),
+    ]
+}
+
 // node 探测只做 PATH 查找（不执行 node——Windows 商店的 WindowsApps 假别名 stub
 // 会让 `node --version` 挂起不返回）。按平台分流：
 // - Windows：where.exe；#13 路径含 WindowsApps（商店 stub）一律视为未装
@@ -1039,17 +1075,9 @@ fn spawn_embedded_relay(app: &tauri::AppHandle) -> Result<(), String> {
     // 显式落共享位 ~/.cc-deck/bin/org（ORG_LEADER_BOOTSTRAP_PROMPT 硬编码该绝对
     // 路径，且 ensureOrgCli 在「设 ORG_DIR 而未设 ORG_BIN_DIR」时不物化）；断
     // bridge.json 镜像（不覆写生产归属文件）；mDNS 广播名后缀（发现列表可分辨）。
-    // 生产构建为空集零增补
-    let extra_env: Vec<(String, String)> = if M2_BUILD {
-        vec![
-            ("CCR_ORG_DIR".to_string(), deck_root(&home).join("org").to_string_lossy().into_owned()),
-            ("CCR_ORG_BIN_DIR".to_string(), std::path::Path::new(&home).join(".cc-deck").join("bin").join("org").to_string_lossy().into_owned()),
-            ("CCR_NO_BRIDGE_MIRROR".to_string(), "1".to_string()),
-            ("CCR_MDNS_NAME".to_string(), "CC Deck M2 Relay".to_string()),
-        ]
-    } else {
-        Vec::new()
-    };
+    // 生产构建为空集零增补。G2（DEV-76/A2）：构造收敛到 relay_variant_env，
+    // 与 launchd plist 服务同源（此前两处各写一份，M2 四项在 plist 侧缺席）
+    let extra_env: Vec<(String, String)> = relay_variant_env(&home, M2_BUILD);
     // #71 跨平台：CREATE_NO_WINDOW 是 Windows 专属（防 node 子进程闪 cmd 窗），
     // mac 上无此概念——cfg 门控按平台分流
     #[cfg(target_os = "windows")]
@@ -1232,7 +1260,8 @@ fn relay_toggle(app: tauri::AppHandle, on: bool) -> Result<Value, String> {
             // #76 端口上有 relay 但非本应用子进程（launchd 服务/插件 supervisor 托管）——
             // 本开关管不到也不该 kill，透出指引，否则用户点「关」看似无效
             *EMBEDDED_RELAY_ERR.lock().unwrap() = Some(
-                "端口上的 relay 由外部托管（系统服务/插件）——此开关只管理应用内嵌实例。停用系统服务：终端跑 deploy/mac-relay-launchd/disable.sh".into(),
+                // G4-①（DEV-76/A2）：产品化后指引指向设置卡（终端脚本 4d88cb9 起已降级备用）
+                "端口上的 relay 由外部托管（系统服务/插件）——此开关只管理应用内嵌实例。停用系统服务：设置 → relay →「开机自启（系统服务）」".into(),
             );
             println!("[embedded-relay] toggle-off skipped: externally managed relay on port {}", relay_port());
         }
@@ -1299,7 +1328,11 @@ fn supervise_embedded_relay(app: tauri::AppHandle) {
         let mut strikes = 0u32;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(1500));
-            if !RELAY_WANTED.load(Ordering::SeqCst) || QUITTING.load(Ordering::SeqCst) {
+            // RETENTION_HANDOVER（审查 P2-2）：挽留交接窗内端口短暂空置是预期态，
+            // 抢拉内嵌会与服务实例互顶——让位给交接流程
+            if !RELAY_WANTED.load(Ordering::SeqCst) || QUITTING.load(Ordering::SeqCst)
+                || RETENTION_HANDOVER.load(Ordering::SeqCst)
+            {
                 strikes = 0;
                 continue;
             }
@@ -1333,7 +1366,9 @@ fn supervise_embedded_relay(app: tauri::AppHandle) {
                 println!("[embedded-relay] #66 respawn backoff {wait_ms}ms (strike {strikes})");
                 std::thread::sleep(std::time::Duration::from_millis(wait_ms));
                 // 退避窗口内用户关掉了/应用要退：放弃本次
-                if !RELAY_WANTED.load(Ordering::SeqCst) || QUITTING.load(Ordering::SeqCst) {
+                if !RELAY_WANTED.load(Ordering::SeqCst) || QUITTING.load(Ordering::SeqCst)
+                    || RETENTION_HANDOVER.load(Ordering::SeqCst)
+                {
                     continue;
                 }
             }
@@ -1398,6 +1433,21 @@ fn relay_service_registered() -> bool {
     matches!(launchctl(&["print", &target]), Ok(o) if o.status.success())
 }
 
+/// plist EnvironmentVariables 片段渲染（G2，DEV-76/A2）：relay_variant_env 逐对生成
+/// <key>/<string>——服务实例与内嵌实例跑在同一变体语义下（env 集单一构造源）。
+/// 路径值可能含 &/中文，按 XML 最小集转义（plist 是 XML 文档）。纯函数不挂平台门
+///（write_relay_service_plist 是 macOS-only 消费点，非 mac 侧仅单测引用）
+#[allow(dead_code)]
+fn plist_env_fragment(pairs: &[(String, String)]) -> String {
+    let escape = |s: &str| {
+        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    };
+    pairs
+        .iter()
+        .map(|(k, v)| format!("    <key>{}</key>\n    <string>{}</string>\n", escape(k), escape(v)))
+        .collect()
+}
+
 /// 生成 launchd plist（node/脚本/数据目录全用本机解析出的绝对路径——launchd 环境
 /// 极简，不留运行时猜测）。与 enable.sh 同模板：不传 CCR_PARENT_PID（服务化模式，
 /// relay parentPid=0 自动跳过父进程轮询）
@@ -1424,6 +1474,16 @@ fn write_relay_service_plist(app: &tauri::AppHandle) -> Result<std::path::PathBu
     let inject_env = if std::path::Path::new(&inject_cs).exists() {
         format!("    <key>CCR_INJECT_CS</key>\n    <string>{inject_cs}</string>\n")
     } else { String::new() };
+    // G2（DEV-76/A2）：变体增补 env 与内嵌 spawn 同源（relay_variant_env 一处构造）。
+    // 沙盒总闸随壳传递：壳自身跑在 CCR_NO_LEADER=1（测试/沙盒态）时，由它注册的服务必须
+    // 同带此闸——launchd 不继承 shell env，plist 若丢闸，服务实例会在测试 org 里真拉起
+    // Leader（2026-09-28 expo 沙盒实锤同型事故：orgDir「存在但空」被当未建组织直接
+    // spawn）。生产用户不设此 env，plist 逐字不变
+    let mut svc_env = relay_variant_env(&home, M2_BUILD);
+    if std::env::var("CCR_NO_LEADER").ok().as_deref() == Some("1") {
+        svc_env.push(("CCR_NO_LEADER".to_string(), "1".to_string()));
+    }
+    let variant_env = plist_env_fragment(&svc_env);
     let label = relay_service_label();
     let plist = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -1442,7 +1502,7 @@ fn write_relay_service_plist(app: &tauri::AppHandle) -> Result<std::path::PathBu
     <string>{port}</string>
     <key>CCR_DATA_DIR</key>
     <string>{data_dir}</string>
-{inject_env}    <key>CCR_NOHOOK_IDLE_MS</key>
+{inject_env}{variant_env}    <key>CCR_NOHOOK_IDLE_MS</key>
     <string>60000</string>
     <key>PATH</key>
     <string>{home}/node/bin:/usr/local/bin:/usr/bin:/bin</string>
@@ -1468,7 +1528,8 @@ fn write_relay_service_plist(app: &tauri::AppHandle) -> Result<std::path::PathBu
 }
 
 /// 服务化状态（设置页开关读）：supported=平台支持；enabled=launchd 已注册；
-/// active=端口当前有 relay 在服务（无论谁属主）
+/// active=端口当前有 relay 在服务（无论谁属主）；label=launchd 服务名（排障时
+/// 用户可对照 launchctl print 输出，W-SVCDESIGN §1.2-4/DEV-76/A2）
 #[tauri::command]
 fn relay_service_status() -> Value {
     #[cfg(target_os = "macos")]
@@ -1477,6 +1538,7 @@ fn relay_service_status() -> Value {
             "supported": true,
             "enabled": relay_service_registered(),
             "active": port_listening(relay_port()),
+            "label": relay_service_label(),
         })
     }
     #[cfg(not(target_os = "macos"))]
@@ -1500,7 +1562,17 @@ async fn relay_service_toggle(app: tauri::AppHandle, on: bool) -> Result<Value, 
 }
 
 #[cfg(target_os = "macos")]
+// debug 门控的早退让函数体在 debug 构建下不可达（release 无此门）——告警静默
+#[allow(unreachable_code)]
 fn relay_service_toggle_sync(app: &tauri::AppHandle, on: bool) -> Result<Value, String> {
+    // dev 壳门控（W-SVCDESIGN §1.2 MVP-4/DEV-76/A2）：debug 构建的 resource_dir 指向
+    // target/debug——此刻开开关会把 launchd 服务钉死在开发机路径上（G5 漂移面），
+    // 一律拒绝（正式包不受影响；挽留弹窗的自动注册腿同被此门拦下并如实记日志）
+    #[cfg(debug_assertions)]
+    {
+        let _ = (app, on);
+        return Err("开发构建不提供 relay 服务化——正式包可用（dev 资源指向 target/debug，注册会把服务钉在开发机路径）".into());
+    }
     let uid = current_uid();
     let target = format!("gui/{uid}/{}", relay_service_label());
     let port = relay_port();
@@ -1530,7 +1602,13 @@ fn relay_service_toggle_sync(app: &tauri::AppHandle, on: bool) -> Result<Value, 
         // ③ 等端口就绪（服务实例起 node ~1-2s）
         wait_port_ready(port, 8000);
         if !port_listening(port) {
-            return Err("服务已注册但端口迟迟未就绪——看 ~/.cc-deck/data/relay-service.log".into());
+            // G4-②（DEV-76/A2）：日志路径走 deck_root（此前硬编码 ~/.cc-deck/data，
+            // M2 变体用户被指去翻生产的日志文件）
+            let log_hint = format!(
+                "{}/relay-service.log",
+                deck_root(&std::env::var("HOME").unwrap_or_default()).join("data").display()
+            );
+            return Err(format!("服务已注册但端口迟迟未就绪——看 {log_hint}"));
         }
         // ④ WANT 复位：端口在服务，supervisor 只会让位不会重复拉
         RELAY_WANTED.store(true, Ordering::SeqCst);
@@ -1543,11 +1621,355 @@ fn relay_service_toggle_sync(app: &tauri::AppHandle, on: bool) -> Result<Value, 
         let _ = std::fs::remove_file(
             std::path::Path::new(&home).join("Library").join("LaunchAgents").join(format!("{}.plist", relay_service_label())),
         );
+        // C-b 联动（DEV-76/A2）：显式关服务 = 撤回退出挽留的已记选择——偏好清掉后，
+        // 下次退出若仍满足触发条件会重新问。否则记住的 keep=true 会在每次退出时把
+        // 用户刚显式关掉的服务又开回去（「想改主意无门」）
+        if let Some(p) = exit_pref_file() {
+            let _ = std::fs::remove_file(p);
+        }
         RELAY_WANTED.store(true, Ordering::SeqCst);
         wait_port_ready(port, 8000);
         println!("[relay-service] disabled, shell takes over port {port}");
     }
     Ok(relay_service_status())
+}
+
+// ── C-b 退出挽留（DEV-76/A2，W-SVCDESIGN 完整版第 7 项随 MVP 前移；R3/G7 根修的
+// 产品面：痛点发生的那一刻就是最好的教育时机）。拦截点选 RunEvent::ExitRequested
+// （唯一汇聚点：托盘退出/Cmd+Q/末窗关闭全过这），在杀内嵌 relay 之前截停——杀点已
+// 收敛到 RunEvent::Exit 单点（见 on_window_event 注释）。触发条件（对齐设计）：
+// 系统服务未注册 && 内嵌 relay 活着 && 有非回环连接（手机 LAN ws / 云桥外呼腿 /
+// 远程网页；纯本机自用时退出不扰任何人，不弹）。两态：后台继续运行（默认键=回车，
+// 注册系统服务后再退出）/ 完全退出（现状行为）。一次性：选择记入
+// deck_root/desktop-exit-pref.json，此后退出静默执行记住的选择；设置里显式关掉
+// 系统服务 = 撤回该选择（见 relay_service_toggle_sync 停用分支），下次退出重新问。
+// macOS only（服务化本身 launchd-only；Windows 服务化落地前无挽留语义）。
+
+/// 退出挽留偏好文件落点（deck_root 级，跨壳源/跨变体隔离与 storage shadow 同口径）
+#[cfg(target_os = "macos")]
+fn exit_pref_file() -> Option<std::path::PathBuf> {
+    let home = std::env::var("HOME").ok()?;
+    Some(deck_root(&home).join("desktop-exit-pref.json"))
+}
+
+/// 读偏好：keep_relay_alive 布尔；缺失/坏值一律 None（当作未记过，退出时重新问）
+#[allow(dead_code)] // 生产消费点 macOS-only（handle_exit_retention）；单测双平台跑
+fn read_exit_pref_at(path: &std::path::Path) -> Option<bool> {
+    let txt = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<Value>(&txt)
+        .ok()
+        .and_then(|v| v.get("keep_relay_alive").and_then(Value::as_bool))
+}
+
+/// 写偏好（tmp+rename 原子落盘，与 storage_shadow_write 同款——写一半坏掉顶多退回
+/// 「未记过」，不会把错误选择钉进偏好）
+#[allow(dead_code)] // 同上
+fn write_exit_pref_at(path: &std::path::Path, keep: bool) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let body = serde_json::json!({ "keep_relay_alive": keep }).to_string();
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // 同上
+enum ExitRetention {
+    /// 静默退出（服务在=退壳不断线；无内嵌实例=退了也没人断；无连接且未记过=不扰）
+    ExitQuietly,
+    /// 已记「后台继续运行」：静默注册服务后再退
+    AutoKeepAlive,
+    /// 已记「完全退出」：静默照现状退
+    AutoFullExit,
+    /// 首次且条件满足：弹挽留弹窗
+    Prompt,
+}
+
+/// 挽留决策纯函数（单测面）：条件与记忆的正交矩阵
+#[allow(dead_code)] // 同上
+fn exit_retention_decision(
+    service_enabled: bool,
+    embedded_alive: bool,
+    has_remote_peers: bool,
+    pref: Option<bool>,
+) -> ExitRetention {
+    if service_enabled || !embedded_alive {
+        return ExitRetention::ExitQuietly;
+    }
+    match pref {
+        Some(true) => ExitRetention::AutoKeepAlive,
+        Some(false) => ExitRetention::AutoFullExit,
+        None if has_remote_peers => ExitRetention::Prompt,
+        None => ExitRetention::ExitQuietly,
+    }
+}
+
+/// lsof -Fn 输出解析（审查 P2-5 拆纯函数）：'n' 行形如 192.168.1.4:8787->192.168.1.5:52344
+/// （本地->对端）；任一连接的本地或对端非回环＝有远程依赖（手机 LAN ws / 云桥外呼腿 /
+/// 远程网页）。壳自己的 WebView 走 127.0.0.1 双回环不算。纯函数供单测。
+#[allow(dead_code)] // 生产消费点 macOS-only；单测双平台跑
+fn lsof_output_has_remote_peers(text: &str) -> bool {
+    let loopback = |side: &str| {
+        side.starts_with("127.0.0.1:")
+            || side.starts_with("[::1]:")
+            || side.starts_with("::1:")
+            || side.starts_with("[::ffff:127.0.0.1]:")
+    };
+    text.lines()
+        .filter_map(|l| l.strip_prefix('n'))
+        .any(|conn| {
+            let mut sides = conn.splitn(2, "->");
+            let local = sides.next().unwrap_or(conn);
+            match sides.next() {
+                Some(peer) => !loopback(local) || !loopback(peer),
+                None => !loopback(local),
+            }
+        })
+}
+
+/// 内嵌 relay 是否挂着非回环连接（Prompt 触发条件之一）：手机 LAN ws / 云桥外呼腿
+/// （relay→CF 的 ESTABLISHED）/ 远程网页控制台都算——壳自己的 WebView 走 127.0.0.1
+/// 不算。lsof 不可用/失败按「有」处理：宁可多问一次，不 silently 断人线。
+#[cfg(target_os = "macos")]
+fn embedded_relay_has_remote_peers(pid: u32) -> bool {
+    let out = std::process::Command::new("lsof")
+        .args(["-nP", "-a", "-p", &pid.to_string(), "-iTCP", "-sTCP:ESTABLISHED", "-Fn"])
+        .output();
+    let Ok(out) = out else { return true };
+    if !out.status.success() {
+        return true;
+    }
+    lsof_output_has_remote_peers(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// 原生挽留弹窗（主线程嵌套模态循环）：默认键（回车）= 后台继续运行，Esc = 完全退出。
+/// NSAlert 两钮形态：第一钮吃回车（NSAlertFirstButtonReturn=1000），第二钮吃 Esc。
+#[cfg(target_os = "macos")]
+fn show_exit_retention_dialog() -> bool {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSAlert;
+    use objc2_foundation::NSString;
+    // 拿不到主线程标记＝非常规调用态：按「完全退出」走（保底不断退出流程），如实记日志
+    let Some(mtm) = MainThreadMarker::new() else {
+        println!("[exit-retention] no MainThreadMarker - falling back to full exit");
+        return false;
+    };
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str("退出 CC Deck？"));
+    alert.setInformativeText(&NSString::from_str(
+        "这台电脑的 relay 正服务于手机或网页连接——退出后连接断开，手机显示「电脑端离线」，直到你再次打开 CC Deck。\n\n「后台继续运行」会把 relay 注册为系统服务（开机自启、崩溃自动拉起），此后退出 CC Deck 手机也不断线；可随时在 设置 → relay →「开机自启（系统服务）」关闭。",
+    ));
+    alert.addButtonWithTitle(&NSString::from_str("后台继续运行"));
+    alert.addButtonWithTitle(&NSString::from_str("完全退出"));
+    alert.runModal() == 1000 // NSAlertFirstButtonReturn
+}
+
+/// 系统退场观察（审查 P1-1）：NSWorkspace 的 WillPowerOff（关机/重启）与
+/// SessionDidResignActive（注销/快速用户切换）两个通知置 SESSION_ENDING——挽留的
+/// Exit 站弹窗在此态必无人应答（系统在拆场），macOS 会报「应用阻止关机」后强杀，
+/// 两头都难看。observer 泄漏式常驻（进程级生命周期）。
+#[cfg(target_os = "macos")]
+mod power_off_watch {
+    use objc2::rc::Retained;
+    use objc2::runtime::NSObject;
+    use objc2::{define_class, msg_send, AnyThread};
+    use objc2_app_kit::{
+        NSWorkspace, NSWorkspaceSessionDidResignActiveNotification,
+        NSWorkspaceWillPowerOffNotification,
+    };
+    use objc2_foundation::{NSNotification, NSObjectProtocol};
+
+    define_class!(
+        // SAFETY: superclass NSObject 无子类化要求；不实现 Drop；无 ivars。
+        #[unsafe(super(NSObject))]
+        pub struct Observer;
+
+        impl Observer {
+            #[unsafe(method(onSessionEvent:))]
+            fn on_session_event(&self, _note: &NSNotification) {
+                super::SESSION_ENDING.store(true, std::sync::atomic::Ordering::SeqCst);
+                println!("[exit-retention] session end notification received");
+            }
+        }
+    );
+
+    unsafe impl NSObjectProtocol for Observer {}
+
+    /// setup（主线程）安装；返回的 observer 由调用方 forget 保活
+    pub fn install() -> Retained<Observer> {
+        let this = Observer::alloc().set_ivars(());
+        let observer: Retained<Observer> = unsafe { msg_send![super(this), init] };
+        let any: Retained<NSObject> = Retained::into_super(observer.clone());
+        let ws = NSWorkspace::sharedWorkspace();
+        let nc = ws.notificationCenter();
+        // SAFETY: Observer 确实响应 onSessionEvent:（define_class 生成）；observer
+        // 通知中心弱引用亦可，此处强引用 forget 保活双保险
+        unsafe {
+            nc.addObserver_selector_name_object(
+                any.as_ref(),
+                objc2::sel!(onSessionEvent:),
+                Some(NSWorkspaceWillPowerOffNotification),
+                None,
+            );
+            nc.addObserver_selector_name_object(
+                any.as_ref(),
+                objc2::sel!(onSessionEvent:),
+                Some(NSWorkspaceSessionDidResignActiveNotification),
+                None,
+            );
+        }
+        observer
+    }
+}
+
+/// 挽留「后台继续运行」执行腿（线程版，ExitRequested 路径用）：注册系统服务（停内嵌
+/// →写 plist→launchd→等端口，最长 ~8s）完成后再退出。退出收尾（RunEvent::Exit 的
+/// kill_embedded_relay）时内嵌已被交接带走（EMBEDDED_RELAY=None），relay 以服务形态
+/// 存活＝退壳不断线；服务崩溃由 KeepAlive 5s 拉起。注册失败（端口被外部占/node 缺失
+/// 等）如实记日志并照常退出（回到现状行为，不留孤儿 node）。RETENTION_HANDOVER 在途
+/// 标志管两件事：supervisor 不抢拉（P2-2）、交接期二次退出被 handle_exit_retention
+/// 截停吞掉（P2-3）——只有本线程的 app.exit 放行。
+#[cfg(target_os = "macos")]
+fn spawn_retention_keepalive(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        RETENTION_HANDOVER.store(true, Ordering::SeqCst);
+        println!("[exit-retention] enabling relay service before exit…");
+        match relay_service_toggle_sync(&app, true) {
+            Ok(_) => println!("[exit-retention] service enabled, relay survives exit"),
+            Err(e) => println!("[exit-retention] service enable failed: {e}（按现状退出，手机将离线）"),
+        }
+        app.exit(0);
+    });
+}
+
+/// ExitRequested 拦截编排。返回 true＝本轮退出已被截停（prevent_exit 已调，后续退出
+/// 由挽留流程自己发起）；false＝放行走原路径。EXIT_RETENTION_RESOLVED 保证同一次
+/// 退出意向只决策一次。
+#[cfg(target_os = "macos")]
+#[allow(unreachable_code)] // debug 门控早退（审查 P2-4：dev 壳不写偏好——与生产壳共享
+// deck_root，dev 写下的 keep=true 会让生产壳首次退出静默注册服务，用户从未同意过）
+fn handle_exit_retention(app: &tauri::AppHandle, api: &tauri::ExitRequestApi, code: Option<i32>) -> bool {
+    #[cfg(debug_assertions)]
+    {
+        let _ = (app, api, code);
+        return false;
+    }
+    // 交接在途（P2-3）：吞掉二次退出，只放行交接线程自己的 app.exit——中途放行会
+    // 落在「内嵌已杀、服务未挂」的窗口＝恰在承诺不断线的时刻断线
+    if RETENTION_HANDOVER.load(Ordering::SeqCst) {
+        api.prevent_exit();
+        return true;
+    }
+    // 重启流程（updater 等）不挽留（P2-7 潜伏面）：RESTART_EXIT_CODE 下 prevent_exit
+    // 是 no-op，弹了也白弹还会卡重启
+    if code == Some(tauri::RESTART_EXIT_CODE) {
+        return false;
+    }
+    if EXIT_RETENTION_RESOLVED.load(Ordering::SeqCst) {
+        return false;
+    }
+    let embedded_pid = EMBEDDED_RELAY.lock().unwrap().as_ref().map(|c| c.id());
+    let decision = exit_retention_decision(
+        relay_service_registered(),
+        embedded_pid.is_some(),
+        embedded_pid.map(embedded_relay_has_remote_peers).unwrap_or(false),
+        exit_pref_file().as_deref().and_then(read_exit_pref_at),
+    );
+    match decision {
+        ExitRetention::ExitQuietly | ExitRetention::AutoFullExit => {
+            EXIT_RETENTION_RESOLVED.store(true, Ordering::SeqCst);
+            false
+        }
+        ExitRetention::AutoKeepAlive => {
+            EXIT_RETENTION_RESOLVED.store(true, Ordering::SeqCst);
+            api.prevent_exit();
+            spawn_retention_keepalive(app.clone());
+            true
+        }
+        ExitRetention::Prompt => {
+            // 弹窗同步答完再决定截不截停：完全退出＝不 prevent，原退出继续（主线程
+            // 里 app.exit 重发退出不可保证送达——tauri 对主线程 request_exit 的
+            // 已知告诫；保活＝prevent + 后台线程注册服务后由非主线程发起退出）
+            let keep = show_exit_retention_dialog();
+            println!("[exit-retention] dialog answered keep={keep}");
+            if let Some(p) = exit_pref_file() {
+                if let Err(e) = write_exit_pref_at(&p, keep) {
+                    println!("[exit-retention] pref write failed: {e}（本次按选择执行，下次退出会再问）");
+                }
+            }
+            EXIT_RETENTION_RESOLVED.store(true, Ordering::SeqCst);
+            if keep {
+                api.prevent_exit();
+                spawn_retention_keepalive(app.clone());
+                true
+            } else {
+                false
+            }
+        }
+    }
+}
+
+/// Exit 站的挽留兜底（同一次退出已决策则直接让路）。Cmd+Q／Apple 事件退出（osascript
+/// quit、Dock 右键退出）在 macOS 上**不经 ExitRequested**——tao 只挂
+/// applicationWillTerminate，NSApp terminate 直拆事件循环，LoopDestroyed 直达
+/// RunEvent::Exit。Exit 回调是这类退出的最后一站：进程将死、但内嵌 relay 的生死此刻
+/// 仍握在我们手里（杀点就在调用方的下一行）。挽留在此同步执行：决策 →（必要时）弹窗
+/// → 服务交接 → 放行 kill（toggle 成功时内嵌已被带走，kill 空转）。同步阻塞 ≤8s：
+/// 用户已按退出，界面本就在关——首次退出注册完服务后，此后退出走 ExitQuietly 快路径。
+/// 关机/重启/注销（SESSION_ENDING，审查 P1-1）与 debug 构建（P2-4）整体跳过：前者弹
+/// 窗必无人应答还会卡系统关机，后者防偏好写进与生产共享的 deck_root。
+#[cfg(target_os = "macos")]
+#[allow(unreachable_code)] // debug 门控早退（同 handle_exit_retention）
+fn exit_retention_last_chance(app: &tauri::AppHandle) {
+    #[cfg(debug_assertions)]
+    {
+        let _ = app;
+        return;
+    }
+    if SESSION_ENDING.load(Ordering::SeqCst) {
+        println!("[exit-retention] session ending (power-off/logout) - retention skipped");
+        return;
+    }
+    if EXIT_RETENTION_RESOLVED.load(Ordering::SeqCst) {
+        return;
+    }
+    EXIT_RETENTION_RESOLVED.store(true, Ordering::SeqCst);
+    let embedded_pid = EMBEDDED_RELAY.lock().unwrap().as_ref().map(|c| c.id());
+    let decision = exit_retention_decision(
+        relay_service_registered(),
+        embedded_pid.is_some(),
+        embedded_pid.map(embedded_relay_has_remote_peers).unwrap_or(false),
+        exit_pref_file().as_deref().and_then(read_exit_pref_at),
+    );
+    match decision {
+        ExitRetention::ExitQuietly | ExitRetention::AutoFullExit => {}
+        ExitRetention::AutoKeepAlive => retention_handover_sync(app),
+        ExitRetention::Prompt => {
+            let keep = show_exit_retention_dialog();
+            println!("[exit-retention] (exit-path) dialog answered keep={keep}");
+            if let Some(p) = exit_pref_file() {
+                let _ = write_exit_pref_at(&p, keep);
+            }
+            if keep {
+                retention_handover_sync(app);
+            }
+        }
+    }
+}
+
+/// Exit 路径的同步交接：与 spawn_retention_keepalive 同一件事，但跑在主线程退出回调里
+///（此刻无退路——进程将死，后台线程池不可依赖），交接完由调用方继续 kill 兜底。
+/// 在途标志照置（supervisor 让位；此路径不会再有二次退出，标志主要防 supervisor）。
+#[cfg(target_os = "macos")]
+fn retention_handover_sync(app: &tauri::AppHandle) {
+    RETENTION_HANDOVER.store(true, Ordering::SeqCst);
+    println!("[exit-retention] enabling relay service before exit (sync)…");
+    match relay_service_toggle_sync(app, true) {
+        Ok(_) => println!("[exit-retention] service enabled, relay survives exit"),
+        Err(e) => println!("[exit-retention] service enable failed: {e}（按现状退出，手机将离线）"),
+    }
 }
 
 /// 构建器按构建类型分流：单实例插件只在正式构建注册——dev 壳要与已装的正式版
@@ -1581,6 +2003,10 @@ fn main() {
             if build_tray(app).is_ok() {
                 TRAY_OK.store(true, Ordering::SeqCst);
             }
+            // C-b 挽留的系统退场观察（审查 P1-1）：关机/注销通知置 SESSION_ENDING，
+            // 挽留 Exit 站据此跳过弹窗（防「应用阻止关机」）。observer 泄漏式常驻
+            #[cfg(target_os = "macos")]
+            std::mem::forget(power_off_watch::install());
             // #8 默认呼出/收起键（占用冲突不致命）：网页侧启动后按 localStorage 纠正
             //（改绑/清空都经 set_toggle_shortcut 覆盖这里的默认注册）
             if let Err(e) = register_toggle_shortcut(app.handle(), DEFAULT_TOGGLE_KEY) {
@@ -1712,25 +2138,38 @@ fn main() {
                 if !QUITTING.load(Ordering::SeqCst) && TRAY_OK.load(Ordering::SeqCst) {
                     api.prevent_close();
                     let _ = window.hide();
-                } else {
-                    kill_embedded_relay();
                 }
-            }
-            if let tauri::WindowEvent::Destroyed = event {
-                if QUITTING.load(Ordering::SeqCst) {
-                    kill_embedded_relay();
-                }
+                // 真退出分支不再就地杀内嵌 relay（DEV-76/A2）：杀点收敛到 RunEvent::Exit
+                // 单点——退出挽留在 ExitRequested 截停决策，必须发生在杀之前；此处先杀
+                // 会把「服务未开+内嵌活着」的挽留触发条件吃掉（杀完 EMBEDDED_RELAY=None，
+                // 挽留永远不触发）。Exit 兜底覆盖全部退出路径（末窗关闭/托盘退出/app.exit），
+                // 孤儿 node 面不变
             }
         })
         .build(tauri::generate_context!())
         .expect("CC Deck Tauri 壳构建失败")
         .run(|app_handle, event| {
-            if let tauri::RunEvent::ExitRequested { .. } = event {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
                 // W-UIFIX B：app 级退出（托盘退出/Dock 退出）兜底存窗口状态——
                 // 此时窗口对象尚存；Exit 阶段窗口已销毁拿不到尺寸
                 save_window_state(app_handle);
+                // C-b 退出挽留（DEV-76/A2）：退出唯一汇聚点截停（macOS 且条件成立时），
+                // 须在 Exit 阶段杀内嵌 relay 之前完成决策；true=本轮退出已被挽留接管
+                #[cfg(target_os = "macos")]
+                {
+                    if handle_exit_retention(app_handle, api, *code) {
+                        return;
+                    }
+                }
+                #[cfg(not(target_os = "macos"))]
+                let _ = api;
             }
             if let tauri::RunEvent::Exit = event {
+                // C-b 兜底站（DEV-76/A2）：Cmd+Q 类退出不经 ExitRequested（见
+                // exit_retention_last_chance 注释），Exit 是它们唯一可截停的时机——
+                // 必须排在 kill 之前
+                #[cfg(target_os = "macos")]
+                exit_retention_last_chance(app_handle);
                 kill_embedded_relay();
                 let _ = app_handle;
             }
@@ -1951,5 +2390,91 @@ mod node_tests {
         assert!(out.status.success(), "内置 node 可执行");
         assert!(String::from_utf8_lossy(&out.stdout).contains("v22"));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
+
+// ── DEV-76/A2（W-SVCDESIGN MVP 落地批）纯函数面：env 同源/plist 渲染/挽留决策矩阵/
+//    偏好读写往返。GUI/AppHandle/launchd 真注册路径不在此面（M2 变体装机演示归验收）──
+#[cfg(test)]
+mod dev76_tests {
+    use super::*;
+
+    #[test]
+    fn relay_variant_env_single_source() {
+        // G2：生产空集；M2 四项键值逐字（与内嵌 spawn/plist 同一构造源，双变体都锁）
+        assert!(relay_variant_env("/home/u", false).is_empty());
+        let m2 = relay_variant_env("/home/u", true);
+        let get = |k: &str| m2.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        assert_eq!(get("CCR_ORG_DIR").as_deref(), Some("/home/u/.cc-deck-m2/org"));
+        assert_eq!(get("CCR_ORG_BIN_DIR").as_deref(), Some("/home/u/.cc-deck/bin/org"));
+        assert_eq!(get("CCR_NO_BRIDGE_MIRROR").as_deref(), Some("1"));
+        assert_eq!(get("CCR_MDNS_NAME").as_deref(), Some("CC Deck M2 Relay"));
+        assert_eq!(m2.len(), 4, "M2 恰四项（多了少了都是 env 集漂移）");
+    }
+
+    #[test]
+    fn plist_env_fragment_renders_and_escapes() {
+        let xml = plist_env_fragment(&relay_variant_env("/home/u", true));
+        assert!(xml.contains("<key>CCR_ORG_DIR</key>"));
+        assert!(xml.contains("<string>/home/u/.cc-deck-m2/org</string>"));
+        assert!(plist_env_fragment(&[]).is_empty());
+        // 路径含 &/< 时必须转义（plist 是 XML 文档，裸 & 直接炸 launchd 解析）
+        let esc = plist_env_fragment(&[("K".into(), "a&b<c".into())]);
+        assert!(esc.contains("<string>a&amp;b&lt;c</string>"), "got: {esc}");
+    }
+
+    #[test]
+    fn exit_retention_decision_matrix() {
+        use ExitRetention::*;
+        // 服务已注册 → 退壳不断线，静默（其余条件任意）
+        assert_eq!(exit_retention_decision(true, true, true, None), ExitQuietly);
+        assert_eq!(exit_retention_decision(true, false, false, Some(true)), ExitQuietly);
+        // 无内嵌实例 → 退出杀不到东西，静默（外部托管 relay 不随本壳生死）
+        assert_eq!(exit_retention_decision(false, false, true, None), ExitQuietly);
+        // 首次（未记偏好）：有非回环连接才问；纯本机自用不扰
+        assert_eq!(exit_retention_decision(false, true, true, None), Prompt);
+        assert_eq!(exit_retention_decision(false, true, false, None), ExitQuietly);
+        // 已记偏好：静默执行（keep=注册服务再退；full=照现状退）
+        assert_eq!(exit_retention_decision(false, true, false, Some(true)), AutoKeepAlive);
+        assert_eq!(exit_retention_decision(false, true, true, Some(false)), AutoFullExit);
+    }
+
+    #[test]
+    fn exit_pref_roundtrip() {
+        let tmp = std::env::temp_dir().join(format!("ccdeck-exitpref-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let p = tmp.join("desktop-exit-pref.json");
+        assert_eq!(read_exit_pref_at(&p), None, "缺失=None（未记过）");
+        write_exit_pref_at(&p, true).unwrap();
+        assert_eq!(read_exit_pref_at(&p), Some(true));
+        write_exit_pref_at(&p, false).unwrap();
+        assert_eq!(read_exit_pref_at(&p), Some(false));
+        // 非布尔/坏 JSON → None（当作未记，下次退出重新问，不把脏值钉进决策）
+        std::fs::write(&p, "{\"keep_relay_alive\": \"yes\"}").unwrap();
+        assert_eq!(read_exit_pref_at(&p), None);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn lsof_parse_remote_peers() {
+        // 审查 P2-5：挽留触发条件的解析面。lsof -Fn 真实形态样例
+        // 空输出＝无连接
+        assert!(!lsof_output_has_remote_peers(""));
+        // 壳自己的 WebView：双回环不算
+        assert!(!lsof_output_has_remote_peers("p123\nn127.0.0.1:8790->127.0.0.1:52344\n"));
+        // 手机 LAN ws（本地 LAN→对端 LAN）
+        assert!(lsof_output_has_remote_peers("n192.168.0.109:8790->192.168.0.111:39221\n"));
+        // 云桥外呼腿（本地 LAN→公网 CF）
+        assert!(lsof_output_has_remote_peers("n192.168.0.109:49152->104.21.5.6:443\n"));
+        // 回环六种形态全不算
+        assert!(!lsof_output_has_remote_peers("n[::1]:8790->[::1]:52344\n"));
+        assert!(!lsof_output_has_remote_peers("n[::ffff:127.0.0.1]:8790->[::ffff:127.0.0.1]:52344\n"));
+        // 混合：一条回环 + 一条 LAN → 有远程依赖
+        assert!(lsof_output_has_remote_peers(
+            "n127.0.0.1:8790->127.0.0.1:52344\nn192.168.0.109:8790->192.168.0.111:39221\n"
+        ));
+        // 非 'n' 行（进程/命令行）不参与
+        assert!(!lsof_output_has_remote_peers("p123\nf24\nccdeck-relay\n"));
     }
 }
