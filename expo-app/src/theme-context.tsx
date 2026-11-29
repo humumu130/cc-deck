@@ -37,7 +37,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         return t;
       });
     });
-    return off;
+    // DEV-72 P2-1 返修：store.subscribe 返回 `() => boolean`（listeners.delete 的回执），
+    // 直接 return 不符 EffectCallback（Destructor 只认 void）——包一层 void 化
+    return () => { off(); };
   }, []);
   const toggle = () => {
     const next = mode === "dark" ? "light" : "dark";
