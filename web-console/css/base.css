@@ -2367,6 +2367,13 @@
     .mini-list-link:hover { text-decoration: underline; }
     .readonly-banner {padding: 8px 10px; margin-bottom: 14px; border: transparent; border-radius: 8px; background: var(--readonly-bg); color: var(--info); font-size: var(--fs-B);} /* FB7：虚线清为低对比实线 */
     @supports (color: color-mix(in srgb, red, blue)) { .readonly-banner { border: 1px solid color-mix(in srgb, var(--readonly-line) 55%, transparent); } }
+    /* W2-3 搜索即创建（borrow-wave2 §2）：空态横幅下的创建行——#193 平色口径（quiet 染、
+       零位移零影），全宽行形态对齐会话行 hover 语言，不做浮起钮 */
+    .search-create-row { display: flex; align-items: center; gap: 7px; width: 100%; padding: 8px 10px; margin: 0 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-size: var(--fs-B); transition: background .06s linear; }
+    .search-create-row .icon-inline { flex: none; width: 13px; height: 13px; color: var(--brand); }
+    .search-create-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .search-create-row:hover { background: var(--q-row-hov); }
+    .search-create-row:focus-visible { outline: 1px solid var(--border-strong); outline-offset: -1px; }
     /* W-UIPOLISH ⑤：行加左右 10px padding——内容不顶格（hover/选中色块仍满宽，
        与 sticky 组头满宽背景相容；容器级 padding 会让组头钉顶两侧透行故不用） */
     .notice { display: flex; gap: 9px; padding: 10px; border: 0; border-bottom: 1px solid var(--line-soft); border-radius: 0; background: transparent; cursor: pointer; }

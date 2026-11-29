@@ -2005,13 +2005,27 @@
                   const slimHiddenIds = [...liveNonRetired].filter((x) => filterDef.test(x) && !slimVisible(x)).map((x) => x.session_id);
                   S._slimHiddenIds = slimHiddenIds.length ? new Set(slimHiddenIds) : null;
                   if (!sessions.length) {
+                    // W2-3 搜索即创建（borrow-wave2 §2 W2-3，orca 空态「Create <query>」行同构）：
+                    // 过滤空且带搜索词时，空态横幅下追加「用 query 新建托管会话」行——query 即意图，
+                    // 点击开 create-pop 并预填 prompt（:4930 既有预填通道）。筛选档开着不拦创建行
+                    //（纯筛选空、无搜索词时无 query 可填，维持原空态文案零变化）。
+                    const wrap = document.createElement("div");
+                    wrap.dataset.sessionEmpty = "true";
                     const ph = document.createElement("div");
                     ph.className = "readonly-banner";
-                    ph.dataset.sessionEmpty = "true";
                     ph.textContent = sessionSearchQuery
                       ? "搜索「" + sessionSearchQuery + "」下暂无会话 · 可换个词或清空搜索"
                       : "「" + filterDef.label + "」筛选下暂无会话 · 切回「全部」查看";
-                    mountUpper(ph);
+                    wrap.append(ph);
+                    if (sessionSearchQuery) {
+                      const cr = document.createElement("button");
+                      cr.type = "button";
+                      cr.className = "search-create-row";
+                      cr.dataset.searchCreate = sessionSearchQuery; // rk 空态路径走 outerHTML 序列化——点击走容器级委托（下方 data-search-create 监听），不挂节点级监听
+                      cr.innerHTML = '<svg class="icon-inline" aria-hidden="true"><use href="#icon-plus-doc"></use></svg><span>用「' + esc(sessionSearchQuery) + '」新建托管会话</span>';
+                      wrap.append(cr);
+                    }
+                    mountUpper(wrap);
                     return;
                   }
                   // B18 活跃优先：顶部「进行中」组收全部活跃会话（WORKING/WAITING/ERROR，按置顶
@@ -2332,6 +2346,16 @@
                     e.stopImmediatePropagation();
                     S._retiredGroupOpen = S._retiredGroupOpen !== true;
                     renderMyList();
+                  });
+                  UI.sessionList.addEventListener("click", (e) => { // W2-3 搜索即创建：空态创建行委托（rk 空态路径 outerHTML 重建，节点级监听活不过一次重渲——容器级委托与 srow 钮同款）
+                    const cr = e.target.closest("[data-search-create]");
+                    if (!cr) return;
+                    e.stopImmediatePropagation();
+                    const q = String(cr.dataset.searchCreate || "");
+                    openCreatePop(); // :5031 既有弹层复用（引擎/目录/模型链全继承）
+                    const pop = document.getElementById("b2-create-pop");
+                    const pf = pop && pop.querySelector("[data-create-field='prompt']"); // #158-批3 既有预填通道
+                    if (pf && q) pf.value = q;
                   });
                   // 件五补：标题双击进行内编辑（startRowRename 既有链：Enter 确认/Esc 取消/
                   // COMMAND_RENAME→title-overrides.json 落盘）。relay RENAME 对 historical/ext
