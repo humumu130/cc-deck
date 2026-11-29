@@ -46,8 +46,12 @@ function startRelay(port: string, base: string): ChildProcess {
   p.stdout!.on("data", () => {});
   return p;
 }
+// DEV-62 P3-1：冷启动窗族加宽——双实例 boot 后台扫描（importAllForShadow 等）阻塞事件循环，
+// 首条 cmd 迟答：审查席 8s 窗三跑两红；本机探针实测 S1d 全程 17.6s（open 7.2s+ACK 10.3s），
+// 20s 仍复红 → 默认 30s，CCR_TEST_CMD_TIMEOUT_MS 可调；waitToken 冷 cache 实测 20s 不够 → 45s。
+const CMD_TIMEOUT_MS = Number(process.env.CCR_TEST_CMD_TIMEOUT_MS || 30000);
 async function waitToken(base: string): Promise<string> {
-  const end = Date.now() + 20000;
+  const end = Date.now() + 45000;
   while (Date.now() < end) {
     try { const t = readFileSync(join(base, "data", "token"), "utf-8").trim(); if (t) { await sleep(700); return t; } } catch {}
     await sleep(300);
@@ -57,7 +61,7 @@ async function waitToken(base: string): Promise<string> {
 function wsCmd(port: string, token: string, payload: Record<string, unknown>): Promise<{ ok: boolean; error?: string; data?: unknown }> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`);
-    const to = setTimeout(() => { try { ws.close(); } catch {} reject(new Error("cmd 超时")); }, 8000);
+    const to = setTimeout(() => { try { ws.close(); } catch {} reject(new Error("cmd 超时")); }, CMD_TIMEOUT_MS);
     ws.on("open", () => ws.send(JSON.stringify({ command_id: "cbs-" + Math.random().toString(16).slice(2), type: "COMMAND_ORG_ACTION", payload, ts: Date.now() })));
     ws.on("message", (raw) => {
       try {

@@ -156,6 +156,7 @@ claude plugin install cc-deck@cc-deck-plugins
 <summary>更多方式（手动运行 / 手表 / 平台说明）</summary>
 
 - **手动跑 relay**：`cd relay && npm install && npm run dev`；要接入自己开的 CLI 会话再执行 `node scripts/install-hooks.mjs`；领配对码 `npx tsx src/index.ts --pair`
+  - 跑测试面（`npm run test:*` / `tsc --noEmit`）还需 `cd cloud-bridge && npm install`：9 个测试文件进程内 import cloud-bridge 源码，缺装报 TS7006 假红（CI relay.yml 已同装其依赖，见该 workflow 注释）
 - **Wear OS 手表**：`wear-app/` 构建安装。经手机蓝牙 RFCOMM 中继零配置接入（手表免联网、免录入，无 GMS 设备可用）；也支持 WS 直连 relay，或在手表设置粘贴云桥地址远程使用
 - **平台说明**：Windows / macOS / Linux 均可跑 relay。「向外部会话注入按键」支持 Windows 与 macOS（Terminal 内），Linux 上自开的终端会话为只读监控 + 审批；托管会话全平台全功能
   - 外部会话 = 你自己开着的终端里的 Claude Code 会话；托管会话 = 由 CC Deck 从面板新建、代你启动的会话
