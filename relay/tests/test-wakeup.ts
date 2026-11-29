@@ -3,9 +3,11 @@
 //   E 组  评估器纯函数：三负向 + triggerAfter 窗 + 一次性 + 词表谓词族
 //   S 组  存储：round-trip / 坏文件空表 / arm-cancel 生命周期
 //   V 组  服务 tick：fire 外发一次 / 不满足零外发 / expires 兜底触达 / checks 计数
+//   R 组  tick/arm 竞争回归（DEV-51 P2-1：状态先落盘再外发）
+//   D 组  必达重试（DEV-52：fired≠投达——未达每拍重发至投达/窗尽，对齐 patrol 必达位）
 //   P 组  cloud-push 单元：端点推导 / fetch 桩断言（头/载荷/超时）/ 配对手机解析
 //   H 组  HTTP 载荷校验（armWakeupFromHttp 词表闸）
-//   M 组  装配面（DEV-54：wakeup 闸在顶层解耦 patrol——防意外耦合回潮）
+//   M 组  装配面（DEV-54：wakeup 闸在顶层解耦 patrol——防意外耦合回潮；DEV-52：外发腿消费投达真值）
 //   X 组  手机端帧解析（expo-app/src/bridge-alert 纯函数——relay 侧代跑，node 直测面惯例）
 //   A 组  桥侧共享单源（cloud-bridge/src/alert：parseAlertPayload/buildAlertFrame/limiter）
 // 直跑：env -u CCR_ORG_DIR npx tsx tests/test-wakeup.ts
@@ -83,7 +85,7 @@ console.log("V 组 服务 tick（外发桩记账）");
   let tick = 2_000_000;
   const svc = new WakeupService({
     dataDir: dir,
-    push: async (title, body, level) => { pushed.push({ title, body, level }); },
+    push: async (title, body, level) => { pushed.push({ title, body, level }); return { delivered: true }; },
     facts: () => FACTS,
     now: () => tick,
     report: () => {},
@@ -119,7 +121,7 @@ console.log("R 组 tick/arm 竞争回归（DEV-51 P2-1：状态先落盘再外�
   const gate = new Promise<void>((res) => { release = res; });
   const svc = new WakeupService({
     dataDir: dir,
-    push: async () => { await gate; }, // 可控 Promise 撑开竞争窗
+    push: async () => { await gate; return { delivered: true }; }, // 可控 Promise 撑开竞争窗
     facts: () => FACTS,
     now: () => tick,
     report: () => {},
@@ -145,7 +147,7 @@ console.log("R 组 tick/arm 竞争回归（DEV-51 P2-1：状态先落盘再外�
   const gate = new Promise<void>((res) => { release = res; });
   const svc = new WakeupService({
     dataDir: dir,
-    push: async () => { await gate; },
+    push: async () => { await gate; return { delivered: true }; },
     facts: () => FACTS,
     now: () => tick,
     report: () => {},
@@ -159,6 +161,176 @@ console.log("R 组 tick/arm 竞争回归（DEV-51 P2-1：状态先落盘再外�
   release!();
   await t;
   ok(cancelled && loadWakeupRules(dir).find((r) => r.id === x.id)?.state === "expired", "R2 cancel 落在窗内 → 终态 expired 不复活（tick 收尾不回写 armed）");
+  rmSync(dir, { recursive: true, force: true });
+}
+
+console.log("D 组 必达重试（DEV-52：fired≠投达——对齐 patrol-standalone 必达位）");
+{
+  // D1-D4：fire 未达 → 每拍重发；投达 → 闭合不再发（防刷屏）
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-dlv-"));
+  let tick = 2_000_000;
+  const pushes: string[] = [];
+  const lines: string[] = [];
+  let deliverNext = false;
+  const svc = new WakeupService({
+    dataDir: dir,
+    push: async (title) => { pushes.push(title); return deliverNext ? { delivered: true } : { delivered: false, error: "target offline" }; },
+    facts: () => FACTS,
+    now: () => tick,
+    retryMs: 600_000,
+    report: (l) => lines.push(l),
+  });
+  svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "PM 死亡", body: "b", createdBy: "t" });
+  let r = await svc.tick(); // 拍1：fire，手机离线未达
+  ok(r.fired === 1 && r.delivered === 0 && pushes.length === 1, "D1 fire 拍外发未达——非投达非终态");
+  let st = loadWakeupRules(dir).find((x) => x.firedReason === "predicate")!;
+  ok(st.deliveredAt === undefined && st.deliveryAttempts === 1 && st.lastPushError === "target offline", "D1b 未达落账：无 deliveredAt、attempts=1、lastPushError 在案（投递观测面）");
+  ok(lines.some((l) => l.includes("PUSH-PENDING")), "D1c 首败落 PUSH-PENDING 报告行");
+  r = await svc.tick(); // 拍2：事实不再评（fired=0）但未达 → 重发
+  ok(r.fired === 0 && pushes.length === 2, "D2 未达次拍重发（不重复评估，重发腿独立）");
+  deliverNext = true;
+  r = await svc.tick(); // 拍3：重发投达
+  ok(r.delivered === 1 && pushes.length === 3, "D3 重发投达——必达位闭合");
+  st = loadWakeupRules(dir).find((x) => x.firedReason === "predicate")!;
+  ok(st.deliveredAt === 2_000_000 && st.deliveryAttempts === 3 && st.lastPushError === undefined, "D3b 投达落账：deliveredAt 落、attempts=3、err 清除");
+  await svc.tick();
+  await svc.tick(); // 拍4-5：投达后不再发
+  ok(pushes.length === 3, "D4 投达后不再重发（同 episode 不再推——patrol 防刷屏语义）");
+  ok(lines.some((l) => l.includes("PUSH-DELIVERED") && l.includes("第 3 次尝试")), "D4b 投达落 PUSH-DELIVERED 报告行（含尝试数）");
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // D5：必达窗耗尽 → 不再重发，扫尾补记放弃终局（跨拍/跨重启窗的规则也有终局声）
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-window-"));
+  let tick = 2_000_000;
+  const pushes: string[] = [];
+  const lines: string[] = [];
+  const svc = new WakeupService({
+    dataDir: dir,
+    push: async (title) => { pushes.push(title); return { delivered: false, error: "target offline" }; },
+    facts: () => FACTS,
+    now: () => tick,
+    retryMs: 100_000,
+    report: (l) => lines.push(l),
+  });
+  svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t", body: "b", createdBy: "t" });
+  await svc.tick(); // fire 未达（firedAt=2M，窗尽=2.1M）
+  tick += 150_000; // 越窗
+  const r = await svc.tick();
+  ok(pushes.length === 1 && r.gaveUp === 1, "D5 越窗不重发，扫尾补记放弃（gaveUp=1）");
+  const st = loadWakeupRules(dir)[0];
+  ok(st.deliveryGaveUpAt === 2_150_000, "D5b deliveryGaveUpAt 落终局");
+  ok(lines.some((l) => l.includes("PUSH-GAVEUP") && l.includes("必达窗耗尽")), "D5c 窗尽落 PUSH-GAVEUP 报告行（触达降级不静默）");
+  const r2 = await svc.tick();
+  ok(r2.gaveUp === 0 && pushes.length === 1, "D5d 放弃后不再扫描（终态）");
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // D6：通道缺席（permanent——云桥未配置类）→ 首拍即放弃，不无谓重试
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-nochan-"));
+  const lines: string[] = [];
+  let pushes = 0;
+  const svc = new WakeupService({
+    dataDir: dir,
+    push: async () => { pushes++; return { delivered: false, permanent: true, error: "云桥未配置" }; },
+    facts: () => FACTS,
+    now: () => 2_000_000,
+    report: (l) => lines.push(l),
+  });
+  svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t", body: "b", createdBy: "t" });
+  const r = await svc.tick();
+  ok(r.fired === 1 && r.gaveUp === 1 && pushes === 1, "D6 通道缺席首拍即放弃（permanent 不可重试）");
+  ok(loadWakeupRules(dir)[0].deliveryGaveUpAt !== undefined && lines.some((l) => l.includes("外发通道缺席")), "D6b 通道缺席落 PUSH-GAVEUP（区别于窗尽）");
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // D7：cancel 的规则（firedReason=undefined）无外发语义——永不重发、永不进必达机械
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-cancel-"));
+  let pushes = 0;
+  const svc = new WakeupService({
+    dataDir: dir,
+    push: async () => { pushes++; return { delivered: false, error: "x" }; },
+    facts: () => FACTS,
+    now: () => 2_000_000,
+    retryMs: 100_000,
+    report: () => {},
+  });
+  const c = svc.arm({ predicate: { kind: "session_status", status: "WAITING" }, title: "t", body: "b", createdBy: "t", expiresInMs: 10_000_000 });
+  svc.cancel(c.id); // cancel 落 state=expired 但无 firedReason
+  await svc.tick();
+  await svc.tick();
+  const st = loadWakeupRules(dir)[0];
+  ok(pushes === 0 && st.deliveryAttempts === undefined && st.deliveryGaveUpAt === undefined, "D7 cancel 规则不进必达扫描（state=expired 但 firedReason=undefined——永不重发不误报放弃）");
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // D8：expired 兜底未达 → 重发保持 ⏰ 包装原文（手机侧看到同一条告警的重试，不是新事件）
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-expires-"));
+  let tick = 2_000_000;
+  const pushes: Array<{ title: string; body: string }> = [];
+  const svc = new WakeupService({
+    dataDir: dir,
+    push: async (title, body) => { pushes.push({ title, body }); return { delivered: false, error: "target offline" }; },
+    facts: () => FACTS,
+    now: () => tick,
+    report: () => {},
+  });
+  svc.arm({ predicate: { kind: "session_status", status: "WAITING" }, title: "永不满足", body: "b", createdBy: "t", expiresInMs: 100_000 });
+  tick += 200_000;
+  await svc.tick(); // expire 兜底触达（未达）
+  await svc.tick(); // 必达重发
+  ok(pushes.length === 2 && pushes[0].title.startsWith("⏰ 唤醒规则过期"), "D8 expired 兜底也进必达（未达重发）");
+  ok(pushes[1].title === pushes[0].title && pushes[1].body === pushes[0].body, "D8b 重发内容=兜底原文（outboundOf 复用，不重新包装）");
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // D9：跨重启续试——落盘的未达规则由新 service 实例（同 dataDir）继续重发（期望账续航）
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-reboot-"));
+  const svc1 = new WakeupService({
+    dataDir: dir,
+    push: async () => ({ delivered: false, error: "target offline" }),
+    facts: () => FACTS,
+    now: () => 2_000_000,
+    report: () => {},
+  });
+  svc1.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t", body: "b", createdBy: "t" });
+  await svc1.tick(); // fire 未达 → 落盘
+  let pushes = 0;
+  const svc2 = new WakeupService({
+    dataDir: dir,
+    push: async () => { pushes++; return { delivered: true }; },
+    facts: () => FACTS,
+    now: () => 2_030_000,
+    report: () => {},
+  });
+  const r = await svc2.tick(); // 「重启」后首拍：未达规则续试并投达
+  const st = loadWakeupRules(dir)[0];
+  ok(pushes === 1 && r.fired === 0 && r.delivered === 1, "D9 重启后续试投达（不重评估、重发闭合）");
+  ok(st.deliveredAt === 2_030_000 && st.deliveryAttempts === 2, "D9b attempts 跨实例累计（1+1）");
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // D10：P2-1 续防——投达落账 save（reload-merge）不抹外发窗内 arm 的新规则
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-race3-"));
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((res) => { release = res; });
+  const svc = new WakeupService({
+    dataDir: dir,
+    push: async () => { await gate; return { delivered: true }; },
+    facts: () => FACTS,
+    now: () => 2_000_000,
+    report: () => {},
+  });
+  svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "规则A", body: "b", createdBy: "t" });
+  const t = svc.tick(); // 同步评估段落盘后悬在 push await——窗开
+  await Promise.resolve();
+  const b = svc.arm({ predicate: { kind: "notification_pending", minCount: 7 }, title: "规则B", body: "b", createdBy: "t" }); // 窗内 arm
+  release!();
+  await t;
+  const rules = loadWakeupRules(dir);
+  const a = rules.find((x) => x.title === "规则A")!;
+  ok(rules.some((x) => x.id === b.id && x.state === "armed"), "D10 窗内 arm 的规则 B 在投达落账 save 后存活（reload-merge 不整表覆盖）");
+  ok(a.deliveredAt === 2_000_000 && a.deliveryAttempts === 1, "D10b 规则 A 投达态同时落账（两笔写不互噬）");
   rmSync(dir, { recursive: true, force: true });
 }
 
@@ -219,6 +391,9 @@ console.log("M 组 装配面（DEV-54 解耦锚）");
   // 列 0 命中 = 装配闸在顶层；若被挪回 patrol 闸内会带缩进、锚即红——防「应急停
   // 巡查连带哑掉 wakeup（已 armed 规则静默死）」的意外耦合回潮。
   ok(/^if \(process\.env\.CCR_WAKEUP !== "0"\) \{$/m.test(idxSrc), "M1 wakeup 装配闸在顶层（已解耦 patrol 闸）");
+  // DEV-52：外发腿必须消费投达真值（防退回「外发尽力而为」吞回执——必达位断供）
+  ok(/const delivered = r\.results\.some\(\(x\) => x\.delivered\)/.test(idxSrc), "M2 wakeup 外发腿消费投达真值（任一目标 delivered=投达——patrol 必达位同口径）");
+  ok(/permanent: true/.test(idxSrc) && /云桥未配置/.test(idxSrc), "M3 云桥缺席报 permanent（首拍放弃必达转报告行——不无谓重试）");
 }
 
 console.log("X 组 手机端帧解析（expo bridge-alert 纯函数）");

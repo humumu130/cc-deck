@@ -851,13 +851,23 @@ if (process.env.CCR_PATROL !== "0" && readPluginConfig().patrol) {
 // CCR_PATROL=0 应急停/巡查键关只停巡查族，不再连带哑掉 wakeup 使已 armed 规则
 // 静默死）；CCR_WAKEUP=0 是唯一杀开关。周期 CCR_WAKEUP_CHECK_MS（缺省 30s，
 // 0=关）。规则创建口=POST /api/wakeup（ws-server，LAN token 同 /api/notify 族）。
-// 云桥禁用时外发腿为空操作（规则照评照记账——触达面降级但不静默）。
+// DEV-52 必达重试：外发腿消费 pushCloudAlertAll 投达真值（任一目标 delivered=
+// 投达，patrol 必达位同口径），未达由 WakeupService 每拍重发至投达/必达窗尽
+//（CCR_WAKEUP_RETRY_MS，缺省 24h）。云桥禁用时外发腿报通道缺席（permanent——
+// 首拍即放弃必达转报告行：规则照评照记账，触达面降级但不静默）。
 if (process.env.CCR_WAKEUP !== "0") {
   const wakeupSvc = new WakeupService({
     dataDir: cfg.dataDir,
     push: async (title, body, level) => {
-      if (!cfg.cloudUrl) return;
-      await pushCloudAlertAll({ cloudUrl: cfg.cloudUrl, cloudToken: cfg.cloudToken, dataDir: cfg.dataDir }, title, body, level);
+      if (!cfg.cloudUrl) return { delivered: false, permanent: true, error: "云桥未配置——触达面缺席" };
+      const r = await pushCloudAlertAll({ cloudUrl: cfg.cloudUrl, cloudToken: cfg.cloudToken, dataDir: cfg.dataDir }, title, body, level);
+      const delivered = r.results.some((x) => x.delivered);
+      const error = delivered
+        ? undefined
+        : r.targets.length === 0
+          ? "无配对手机"
+          : (r.results.map((x) => `${x.status}${x.error ? ":" + x.error : ""}`).join(" ").slice(0, 120) || "unknown");
+      return { delivered, error };
     },
     facts: () => ({
       sessions: mgr.snapshot().map((s) => ({ sessionId: s.session_id, status: s.status, external: !!s.external })),
@@ -872,7 +882,7 @@ if (process.env.CCR_WAKEUP !== "0") {
   });
   wakeupSvc.start();
   setWakeupService(wakeupSvc); // ws-server /api/wakeup 消费（HTTP 创建/列表/取消）
-  console.log(`[wakeup] 条件唤醒已装配（周期 ${Number(process.env.CCR_WAKEUP_CHECK_MS) || 30_000}ms，/api/wakeup 可用）`);
+  console.log(`[wakeup] 条件唤醒已装配（周期 ${Number(process.env.CCR_WAKEUP_CHECK_MS) || 30_000}ms，必达窗 ${Math.round((Number(process.env.CCR_WAKEUP_RETRY_MS) || 86_400_000) / 3_600_000)}h，/api/wakeup 可用）`);
 } else {
   console.log("[wakeup] CCR_WAKEUP=0——条件唤醒禁用（/api/wakeup 回 503）");
 }

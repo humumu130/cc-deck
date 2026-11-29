@@ -32,7 +32,9 @@ const svc = new WakeupService({
       { cloudUrl: "wss://cc.humumu.online/cloud", cloudToken: "ccdeck-public-9f3k2m7v", dataDir: dir },
       title, body, level,
     );
-    console.log(`[drill] push fired t=+${Date.now() - t}ms targets=${r.targets.join(",")} results=${JSON.stringify(r.results)}`);
+    const delivered = r.results.some((x) => x.delivered);
+    console.log(`[drill] push fired t=+${Date.now() - t}ms delivered=${delivered} targets=${r.targets.join(",")} results=${JSON.stringify(r.results)}`);
+    return { delivered, error: delivered ? undefined : (r.results.map((x) => `${x.status}${x.error ? ":" + x.error : ""}`).join(" ") || "no target") };
   },
   report: (line) => console.log(`[drill-report] ${line}`),
 });
