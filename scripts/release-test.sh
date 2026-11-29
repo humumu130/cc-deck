@@ -5,6 +5,9 @@
 # DEV-67（2026-11-29）末步补清单发布：test.36→38 三连批 latest-test.json 无人写、
 # 手机「检查更新」断供——清单发布从人工步收进出包链（publish-test-apk.sh：等 CI →
 # APK 双源 → latest-test.json → 回读配对闸），出链不绿=发布未闭环）
+# DEV-73（2026-11-29）[7.5/8] 补桌面腿：tauri-latest-test.json 同型人工步，漏跑
+# 32 版（停 test.6、tag 已到 test.38）才被哨兵①发现——build-test-desktop.sh 收进
+# 出包链（桌面版防再犯；-nova tag 同步写 tauri-latest-nova-test.json overlay 面）
 # 用法：scripts/release-test.sh <版本号，如 0.7.0-test.15> [--with-cf]
 #   --with-cf  出包时点同时部署 CF 资产面（默认 --skip-cf 不出外网，#237）
 set -euo pipefail
@@ -67,5 +70,9 @@ git push origin "HEAD:${CURRENT_BRANCH:-$(git rev-parse --abbrev-ref HEAD)}" "v$
 # 回读配对闸不绿=出链未闭环（脚本内部已重试；此处失败先看其 ERR 行排障后重跑）。
 echo "[7/8] test APK 清单发布（publish-test-apk.sh：等 android CI → APK 双源 → latest-test.json → 回读配对闸）"
 bash scripts/publish-test-apk.sh "$V" || { echo "ERR: 清单发布未闭环——手机侧仍读旧清单（断供中），排障后单独重跑 scripts/publish-test-apk.sh $V"; exit 1; }
-echo "[8/8] 完成——web 面已在 [3.5/8] 同步；APK 清单已发布，手机「检查更新」可拉到 $V"
+# DEV-73：桌面腿（同型机械发布——tag 已在 [6/8] 推出，desktop.yml 的产物此刻多已
+# 就绪，publish 后顺手收；$V-nova 对齐 tag 口径，脚本内同判 nova 写 overlay 清单）
+echo "[7.5/8] test 桌面清单发布（build-test-desktop.sh：等 desktop CI → exe/tar.gz 双源 → tauri-latest-test.json → 回读配对闸）"
+bash scripts/build-test-desktop.sh "$V-nova" || { echo "ERR: 桌面清单发布未闭环——桌面侧仍读旧清单（断供中），排障后单独重跑 scripts/build-test-desktop.sh $V-nova"; exit 1; }
+echo "[8/8] 完成——web 面已在 [3.5/8] 同步；APK+桌面清单均已发布，手机/桌面「检查更新」可拉到 $V"
 echo "提醒：文件同步≠进程换新——重启 CC Deck Nova / relay 进程运行面才换新（deploy-web.sh 尾注同）；别忘验收单。"
