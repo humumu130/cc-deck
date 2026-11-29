@@ -17,6 +17,7 @@ import os
 import socket
 import shutil
 import sys
+import traceback
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from urllib.parse import unquote
@@ -137,7 +138,9 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, socket.timeout):
             self.close_connection = True
         except Exception:
-            self.log_error("ERR %s", self.requestline, exc_info=True)
+            # 注意：log_error 不收 exc_info 形参（那是 logging 的接口）——审查 P2 实锤，
+            # 传了会在此自抛 TypeError 反产双段 traceback。此处显式打一段即收。
+            sys.stderr.write("ERR %s %s\n%s" % (self.address_string(), self.requestline, traceback.format_exc()))
             self.close_connection = True
 
 

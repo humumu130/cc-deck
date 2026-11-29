@@ -27,6 +27,11 @@ WorkingDirectory=/opt/cc-apk
 ExecStart=/usr/bin/python3 /opt/cc-apk/serve.py
 Restart=always
 RestartSec=2
+# 日志限流（DEV-73）：11-06 事故的次生灾害是 crash-loop 自身 5 行/2s 刷爆 journal、
+# 真空掉了全部更早历史（连 serve.py 何时消失都无从考证）。60 行/30s 上限远高于正常
+# 下载流量（MB 级文件间隔），只掐异常刷屏——journal 得以留存取证窗口。
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=60
 
 [Install]
 WantedBy=multi-user.target

@@ -2,7 +2,8 @@
 # publish-test-apk.sh APK_FILE 旁路 basename 版本闸表测（DEV-73，PR#182 审查 P2-1 补）
 # 跑法：bash scripts/test-publish-apk-gate.sh
 # 原理：RUN_ID 旁路 + APK_FILE 旁路组合让正本免网络直抵 [2/5] 闸位——三个用例：
-#   ① 错版本 basename（含错 tag 版本、漏 -nova 尾缀两种形态）→ 版本闸红退
+#   ① 错版本/错架构 basename（错 tag 版本、漏 -nova 尾缀、v7a 姊妹件子串顶替三种
+#     形态——v7a 是审查 P2 二段补的锚尾用例）→ 版本闸红退
 #   ② 对名 basename（artifact 解出天然名 CC-Deck-v<VER>-nova.apk）→ 过闸，
 #      死于其后的 zip 完整性闸（ERR 是「zip 损坏」而非版本闸——证明闸放行不误伤）
 #   ③ 路径不存在 → 存在性闸红（既有行为回归锚）
@@ -26,15 +27,22 @@ run_gate(){ # $1=APK_FILE → OUT/RC 全局
 echo "dummy" > "$TMP/CC-Deck-v0.7.1-test.37-nova.apk"
 run_gate "$TMP/CC-Deck-v0.7.1-test.37-nova.apk"
 ok "①a 错版本 rc=1" "$RC" 1
-echo "$OUT" | grep -q "ERR: APK_FILE basename「CC-Deck-v0.7.1-test.37-nova.apk」不含 0.7.1-test.38-nova" \
-  && ok "①a 闸文案含 basename 与应含版本" 0 0 || ok "①a 闸文案含 basename 与应含版本" 1 0
+echo "$OUT" | grep -q "ERR: APK_FILE basename「CC-Deck-v0.7.1-test.37-nova.apk」不以 0.7.1-test.38-nova.apk 结尾" \
+  && ok "①a 闸文案含 basename 与应锚尾版本" 0 0 || ok "①a 闸文案含 basename 与应锚尾版本" 1 0
 
 # ①b 漏 -nova 尾缀（base 名产物不是本通道出物形态）
 echo "dummy" > "$TMP/CC-Deck-v0.7.1-test.38.apk"
 run_gate "$TMP/CC-Deck-v0.7.1-test.38.apk"
 ok "①b 漏 nova 尾缀 rc=1" "$RC" 1
-echo "$OUT" | grep -q "不含 0.7.1-test.38-nova" \
-  && ok "①b 闸文案命中" 0 0 || ok "①b 闸文案命中" 1 0
+echo "$OUT" | grep -q "不以 0.7.1-test.38-nova.apk 结尾" \
+  && ok "①b 锚尾闸文案命中" 0 0 || ok "①b 锚尾闸文案命中" 1 0
+
+# ①c v7a 姊妹件（同 artifact 里的 32 位备查件，含 ${VER}-nova 子串但非 arm64 主件）
+echo "dummy" > "$TMP/CC-Deck-v0.7.1-test.38-nova-v7a.apk"
+run_gate "$TMP/CC-Deck-v0.7.1-test.38-nova-v7a.apk"
+ok "①c v7a 姊妹件 rc=1（锚尾拦子串顶替）" "$RC" 1
+echo "$OUT" | grep -q "不以 0.7.1-test.38-nova.apk 结尾" \
+  && ok "①c 锚尾闸文案命中" 0 0 || ok "①c 锚尾闸文案命中" 1 0
 
 # ② 对名（artifact 解出天然形态）——过闸，死于 zip 完整性闸（非版本闸）
 echo "dummy" > "$TMP/CC-Deck-v0.7.1-test.38-nova.apk"
