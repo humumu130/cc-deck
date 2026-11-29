@@ -1491,6 +1491,14 @@
     .proc-body { display: none; }
     .procgrp.open .proc-body { display: block; }
     .conversation-pane.proc-off .procgrp, .proc-off .procgrp { display: none; }
+    /* W2-4 回合耗时头（borrow-wave2 §2）：回合收口处可折叠单行头——默认收起不抢视觉，
+       语言对齐 .proc-head 胶囊族（原生 button 重置默认样式；tabular-nums 防走秒/计数抖动） */
+    .turngrp { margin: 2px 0 10px; }
+    .turn-head { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--faint); font: var(--fs-B) var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
+    .turn-head:hover { color: var(--dim); border-color: var(--tag-border); background: var(--tag-bg); }
+    .turn-caret { flex: none; }
+    .turn-body { display: none; padding: 3px 9px 0; color: var(--faint); font: var(--fs-E) var(--mono); font-variant-numeric: tabular-nums; }
+    .turngrp.open .turn-body { display: block; }
     /* 对话 pane 顶部 mini 开关（过程/思考；桌面 sticky 吸顶，手机静态置顶） */
     .conv-ctrl { position: sticky; top: -20px; z-index: 4; display: flex; gap: 8px; padding: 2px 0 10px; background: var(--bg1); }
     #m-detail .conv-ctrl { position: static; background: transparent; padding: 0 0 8px; }

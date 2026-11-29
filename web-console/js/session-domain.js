@@ -3372,10 +3372,34 @@
                       }
                       procBuf = null;
                     };
+                    // W2-4 回合耗时头（borrow-wave2 §2 W2-4，t3「Worked for 2m 14s」可折叠头同构）：
+                    // 时间线按「用户消息 → 下一用户消息」切回合，收口处（下一用户消息之前 / 终态
+                    // 列表尾）插可折叠单行头「回合 N · 耗时 · 收口态」。耗时=回合内末条 ts − 用户
+                    // 消息 ts（纯端上时间线可算）；终态会话末回合优先引擎权威 duration_ms
+                    //（MERGE_KEYS 已带）；WORKING 末回合不收口（dock 走秒已表活回合）。
+                    // 编号=本屏可见回合序（trunc>0 截断窗下绝对回合数不可知，按可见序计）。
+                    let turnOpen = null, turnCount = 0;
+                    const hhmm = (ts) => { const d = new Date(ts || 0); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+                    const pushTurnHeader = (closeKey, isFinal) => {
+                      if (!turnOpen) return;
+                      const t = turnOpen;
+                      turnOpen = null;
+                      const dur = isFinal && typeof s.duration_ms === "number" && s.duration_ms > 0 ? s.duration_ms : Math.max(0, (t.lastTs || t.startTs) - t.startTs);
+                      let closeTag = ""; // 收口态：仅终态末回合可知（中段回合以何态收口时间线无据，不编）
+                      if (isFinal) {
+                        if (s.status === "ERROR") closeTag = " · 出错";
+                        else if (s.status === "WAITING") closeTag = " · 待输入";
+                        else if (s._terminal === "interrupted") closeTag = " · 已中断";
+                        else if (s.status === "DONE") closeTag = " · 已完成";
+                      }
+                      const open = expanded.has("turn:" + closeKey);
+                      desired.push(["tg:" + closeKey, '<div class="turngrp' + (open ? " open" : "") + '" data-turn="' + esc(closeKey) + '"><button type="button" class="turn-head" data-turn-toggle="' + esc(closeKey) + '" aria-expanded="' + (open ? "true" : "false") + '"><span class="turn-caret">' + (open ? "▾" : "▸") + "</span>回合 " + t.n + " · " + fmtDur(dur) + closeTag + '</button><div class="turn-body">工具 ' + t.tools + " · 正文 " + t.texts + " · " + hhmm(t.startTs) + "–" + hhmm(t.lastTs || t.startTs) + "</div></div>"]);
+                    };
                     for (const e of list) {
+                      const eRole = msgRoleOf(e.kind);
+                      if (eRole === "user") { flushProc(); pushTurnHeader(eKey(e), false); turnOpen = { n: ++turnCount, startTs: e.ts || Date.now(), lastTs: e.ts || 0, tools: 0, texts: 0 }; } // W2-4：用户消息=回合边界（先收上一回合再开新回合；自动注入消息同计——对引擎是真回合）
                       const dk = e.ts ? dayKey(e.ts) : "";
                       if (dk && dk !== prevDay) { flushProc(); desired.push(["d:" + dk, '<div class="timeline-note day-sep">── ' + esc(dayLabel(e.ts)) + " ──</div>"]); prevDay = dk; lastAiChain = false; lastTsMin = -1; } // 日期分隔断组（件九：新分节重显署名行）；件2：跨日必重显时间戳
-                      const eRole = msgRoleOf(e.kind);
                       let hideTs = false; // P2BATCH6 件2：同分钟聚合位——仅 user/ai-text 参与判定（automsg 走 user 早退分支不受影响：isAutoInjected 在 entryHtml 内先返，不进 mt 输出）
                       if ((eRole === "user" || eRole === "ai-text") && e.ts) {
                         const m = Math.floor(e.ts / 60000);
@@ -3384,6 +3408,11 @@
                       }
                       const eh = entryHtml(e, s, hideTs); // 字符串直出（不 parse——未变帧零解析是本改造核心收益）
                       if (!eh) continue; // 开关关闭的条目（思考）不断组也不占位
+                      if (turnOpen) { // W2-4：回合统计（可见条目口径——隐藏思考条目不计）
+                        if (e.ts) turnOpen.lastTs = e.ts;
+                        if (eRole === "ai-tool") turnOpen.tools++;
+                        else if (eRole === "ai-text") turnOpen.texts++;
+                      }
                       // 审查 P1-1（review-282d-a）：过程组判据补 data-role="proc"——#47 任务生命周期行
                       //（trow task-life data-role="task"）同以 <div class="trow 开头，仅前缀判据会把它
                       // 吞进过程组（默认收起不可见/proc-off 下隐藏）=回归 #47 常显特性。旧全量路径用
@@ -3405,6 +3434,7 @@
                       }
                     }
                     flushProc();
+                    if (turnOpen && s.status !== "WORKING") pushTurnHeader("end", true); // W2-4：终态末回合收口（WORKING 活回合不收——dock 走秒已表）
                     // W-PORT-A R-4：发送乐观回显气泡（时间线权威流之后、wait-card 之前；惰性超时清理同拍）
                     echoSweep(s.session_id);
                     const eqs = S.echo.get(s.session_id) || [];
@@ -5573,6 +5603,20 @@
                       if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
                       const g = procTgl.closest(".procgrp");
                       if (g) { g.classList.toggle("open", expanded.has(key)); procHeadUpdate(g); }
+                      return;
+                    }
+                    // W2-4 回合耗时头开合（proc 组同款：expanded Set + "turn:" 前缀；原生 button 免键盘补线）
+                    const turnTgl = ev.target.closest("[data-turn-toggle]");
+                    if (turnTgl) {
+                      ev.stopPropagation();
+                      const key = "turn:" + turnTgl.dataset.turnToggle;
+                      const on = !expanded.has(key);
+                      if (on) expanded.add(key); else expanded.delete(key);
+                      const g = turnTgl.closest(".turngrp");
+                      if (g) g.classList.toggle("open", on);
+                      turnTgl.setAttribute("aria-expanded", on ? "true" : "false");
+                      const caret = turnTgl.querySelector(".turn-caret");
+                      if (caret) caret.textContent = on ? "▾" : "▸";
                       return;
                     }
                     const mc = ev.target.closest(".msg-copy"); // #B3-12 AI 消息复制（先于 .copy-btn 通用分支）
