@@ -11,7 +11,8 @@ import { applyBoardFrame, applyProjectsFrame, isExperienceEntry, isRuleEntry, me
 import { currentVersion } from "./updates";
 import { devId, generateKeyPair, seal, unseal, setRandomBytes, type BoxKeyPair, type SealedBox } from "./e2e";
 import nacl from "tweetnacl";
-import { fgSupported, notifyAlert, startForegroundService, stopForegroundService } from "./notify";
+import { fgSupported, notifyAlert, startForegroundService, stopForegroundService, attachSelfHeal } from "./notify";
+import { wakePlanFor, type HealConnView, type WakeReason } from "./selfheal";
 import { parseBridgeAlert } from "./bridge-alert";
 import { httpBaseOf } from "./slash";
 import { artPoolItemsOf, artPoolListUrl, artPoolUrl, poolNameOk, type ArtPoolItem } from "./artpool";
@@ -600,6 +601,15 @@ class RelayStore {
         if (conn.state === "connecting" && conn.connectStartedAt && Date.now() - conn.connectStartedAt > 20_000) this.connConnect(conn);
       }
     }, 5000);
+    // DEV-78（S2-A3）被杀保底自愈：FGS onStartCommand 重启路径（onFgsRestart 事件）
+    // → 即连；15min WorkManager 心跳（onHeartbeatWake 事件，原生侧已过「全源死」
+    // 门）→ 探测。事件订阅与 60s 报位在 notify.attachSelfHeal，决策纯函数在
+    // selfheal.ts（node 直测面）。store 触点仅此一处＋下方分诊执行器——S2-A1
+    // 并行单动 ctor/conn* 连接域，本件不碰（合入序 A1 先、本件 rebase 让路）
+    attachSelfHeal({
+      states: () => this.healView(),
+      wake: (reason) => this.onExternalWake(reason),
+    });
   }
 
   // 回前台体检（#114）：清全部退避 + 按态分诊——假在线（>30s 无下行）立即断开、
@@ -701,6 +711,74 @@ class RelayStore {
       if (conn.awaitWake) continue;
       if (conn.state === "reconnecting" || conn.state === "offline" || conn.state === "idle" || conn.state === "connecting") {
         this.connConnect(conn);
+      }
+    }
+  }
+
+  // DEV-78（S2-A3）外部唤醒视图：在域源（聚合=全部、单源=活动源，口径同
+  // onForeground）压成 selfheal 决策视图——connectable 与 connConnect 门控同口径
+  //（cfg 且 token/cloud 至少其一）
+  private healView(): HealConnView[] {
+    const views: HealConnView[] = [];
+    for (const conn of this.conns.values()) {
+      if (!this.aggregate && conn.id !== this.activeId) continue;
+      views.push({
+        state: conn.state,
+        connectable: !!(conn.cfg && (conn.cfg.token || conn.cloudCfg)),
+        awaitWake: !!conn.awaitWake,
+      });
+    }
+    return views;
+  }
+
+  // DEV-78（S2-A3）外部唤醒分诊：wakePlanFor 出单源动作，执行复用既有原语
+  //（connConnect/connResumeProbe）——不新建连接域路径，S2-A1 冲突面最小
+  private onExternalWake(reason: WakeReason) {
+    for (const conn of this.conns.values()) {
+      if (!this.aggregate && conn.id !== this.activeId) continue;
+      const plan = wakePlanFor(
+        {
+          state: conn.state,
+          connectable: !!(conn.cfg && (conn.cfg.token || conn.cloudCfg)),
+          awaitWake: !!conn.awaitWake,
+        },
+        reason,
+      );
+      switch (plan) {
+        case "probe-online":
+          this.connResumeProbe(conn); // 复核不拆链（>30s 无下行判死才重连）
+          break;
+        case "reconnect-now":
+          this.connConnect(conn); // connConnect 开头自带清退避 timer
+          break;
+        case "reverify-pair":
+          // 镜像 onForeground 的 unpaired 重验（上方 :649 分支）：清 10min 静默
+          // timer → offline → connConnect；真被踢只再吃一次幂等 pair_nack 回本态
+          if (conn.reconnectTimer) {
+            clearTimeout(conn.reconnectTimer);
+            conn.reconnectTimer = null;
+          }
+          conn.state = "offline";
+          this.connConnect(conn);
+          break;
+        case "wake-ping":
+          // 镜像 onForeground 的 awaitWake 补 hello（上方 :660 分支）：桥 ws 还
+          // 活着——不拆链补发一拍 hello 问 relay 在不在，问早了只再吃一条
+          // ROUTE_MISS 原路回待唤醒
+          {
+            const ws = conn.ws;
+            const cloud = conn.cloudCfg;
+            const keys = this.devKeys;
+            conn.wakePings = 0;
+            if (ws && cloud && keys && ws.readyState === WebSocket.OPEN) {
+              try {
+                ws.send(JSON.stringify({ to: cloud.relayDev, data: seal({ t: "hello", last_seq: conn.lastSeq }, cloud.relayPubkey, keys.secretKey) }));
+              } catch {}
+            }
+          }
+          break;
+        default:
+          break; // leave：online(心跳不该到)/connecting(在飞周期)/idle 无凭据
       }
     }
   }

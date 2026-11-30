@@ -6,6 +6,12 @@ plugins {
 group = 'expo.modules.relaynotify'
 version = '0.1.0'
 
+// DEV-78（S2-A3·②）：15min 周期自愈心跳（进程被杀后 JobScheduler 仍会把进程拉起
+// 跑 worker——JS 定时器做不到）。2.10 稳定线随补丁走
+dependencies {
+  implementation 'androidx.work:work-runtime-ktx:2.10.+'
+}
+
 android {
   namespace "expo.modules.relaynotify"
   defaultConfig {
