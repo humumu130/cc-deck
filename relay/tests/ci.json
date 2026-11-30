@@ -30,6 +30,7 @@
     "test:cardlifer2",
     "test:cloud",
     "test:s2b-devwatchdog",
+    "test:s2b-resume-yield",
     "test:codex",
     "test:deliver-session",
     "test:dispatch",

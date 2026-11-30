@@ -22,6 +22,7 @@
     "test:waiting-deadlock": "tsx tests/test-waiting-deadlock.ts",
     "test:cloud": "tsx tests/test-cloud.ts",
     "test:s2b-devwatchdog": "tsx tests/test-s2b-devwatchdog.ts",
+    "test:s2b-resume-yield": "tsx tests/test-s2b-resume-yield.ts",
     "test:cloud-reflux": "tsx tests/test-cloud-reflux.ts",
     "test:xmsg": "tsx tests/test-xmsg.ts",
     "test:xmsg-e2e": "tsx tests/test-xmsg-e2e.ts",

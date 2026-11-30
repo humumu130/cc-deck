@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import { homedir } from "node:os";
+import { monitorEventLoopDelay } from "node:perf_hooks"; // B2③（DEV-107）：事件循环滞胀实测直方图
 import { appendLinkEvent } from "./link-quality.js"; // [W-LINKQUALITY] 段②遥测（家 Mac↔CF 桥生命周期记账）
 import { REPLAY_FAST_MAX, type EventBus } from "./event-bus.js";
 import type { SessionManager } from "./session-manager.js";
@@ -30,6 +31,19 @@ export function deviceStaleMs(): number {
   const v = Number(process.env.CCR_DEV_STALE_MS);
   return Number.isFinite(v) && v > 0 ? Math.floor(v) : 90_000;
 }
+
+/** B2①（DEV-107 W2/P1·R4 缓解面）resume replay 分块让路——每块帧数。快路径同步整段
+ * send 在 460 帧上界下是持续事件循环滞胀源（重连风暴窗 resume×N 同拍叠加自放大）；
+ * 客户端按 seq 幂等应用（store.ts 只 Math.max 推进 lastSeq，无乱序丢弃守卫），
+ * 分块间隙插入的实时推送不致丢帧。导出供测试直测。 */
+export const REPLAY_YIELD_EVERY = 25;
+
+/** B2① 让路泵启用下限：≤100 帧的 replay 全同步直发（不进泵）。百帧内的同步 send
+ * 滞胀 ~几十 ms（<100ms 滞胀段阈值），而让路拍在重载机上每拍摊 ~百毫秒级调度延迟
+ *（2026-11-30 压测 load-140 实测）——中小 resume（miss 腿回退 20 帧窗口的典型 20-40
+ * 帧）进泵反而劣化重连 downtime（验收锚 2）。只有大 drain（冷启动风暴 100-460 帧）
+ * 才值得用拍换喘息。 */
+export const REPLAY_SYNC_MAX = 100;
 
 /** W-SRC2 #134：云通道 SNAPSHOT 会话自报 relay_source（与 ws-server LAN 快照同源同构，
  * #117 教训——两出口必须同键）。空名零注入原样；s.relay_source 已带（理论不发生）不覆盖 */
@@ -151,6 +165,14 @@ export class CloudClient {
   private wanWatches = new Map<string, { lastSeq: number; active: boolean }>();
   // W-CLOUD①：route miss 后的单次补发 resume 定时器（防环：补发成功→active→不再叠加）
   private routeRetryTimers = new Map<string, NodeJS.Timeout>();
+  // B2①（DEV-107）：per-dev replay 分块让路泵在飞表——值=本次 drain 的泵函数（身份
+  // 锚）：同设备重入 resume 时 set 新泵，旧泵下一拍发现身份失配自然失效（宁多勿漏，
+  // 客户端 seq 去重兜底）。phone 密封面与 wan 明文面共用（dev 全型唯一）
+  private replayDrains = new Map<string, () => void>();
+  // B2③（DEV-107）：事件循环滞胀实测探针（60s 一拍直方图行进 stdout=embedded-relay.log
+  // 捕获面）——滞胀此前只能从桥断连日志间接推断（DL-P1-6 pong-miss 扩窗即其产物），
+  // 本探针把自放大环剪断后的「剩余滞胀」变成可回放的实测账
+  private lagTimer: ReturnType<typeof setInterval> | null = null;
   private unpairedNotice = new Map<string, number>();
   // 0.4.4 跨网回传的出码端在线判定：未配对网页端不发 hello（phones 无记录），但
   // 连接 onopen 必发一帧 pair_req（空码=在场信标）。TTL 取 180s：覆盖合并码浮层的
@@ -243,6 +265,96 @@ export class CloudClient {
     this.connect();
     this.startHeartbeat();
     this.ensureAcctDiscTimer();
+    this.startLoopLagProbe();
+  }
+
+  // B2③（DEV-107 R4 记账面）：monitorEventLoopDelay 直方图 60s 一拍出账。>100ms 段
+  // 计数由分位数反推（histogram 不暴露段计数——取「最小超阈分位数」以上占比 ×样本数，
+  // ≈ 号入账；分位网格 50/75/90/95/99 拐点以下低估不掩盖量级）。R4 卡点披露：单进程
+  // 滞胀无法根治（relay 与用户桌面同机），本探针只负责把剩余滞胀变成实测账。
+  private startLoopLagProbe(): void {
+    if (this.lagTimer) return;
+    const h = monitorEventLoopDelay({ resolution: 20 });
+    h.enable();
+    const windowMs = (() => {
+      // CCR_LOOP_LAG_MS 可收紧（测试用）；0/负/非法回落 60s 缺省
+      const v = Number(process.env.CCR_LOOP_LAG_MS);
+      return Number.isFinite(v) && v >= 1_000 ? Math.floor(v) : 60_000;
+    })();
+    this.lagTimer = setInterval(() => {
+      const ms = (ns: number): number => Math.round((ns / 1e6) * 10) / 10;
+      let overPct = -1; // 最大超阈分位数（-1=p99 仍 ≤100ms，超阈样本 ≤1%，按 0 入账）
+      for (const pct of [50, 75, 90, 95, 99]) {
+        if (h.percentile(pct) > 100e6) overPct = pct;
+        else break; // 分位单调递增，首个未超阈即停
+      }
+      const over100ms = overPct < 0 ? 0 : Math.round(((100 - overPct) / 100) * h.count);
+      console.log(
+        `[loop-lag] window=60s count=${h.count} p50=${ms(h.percentile(50))}ms p95=${ms(h.percentile(95))}ms p99=${ms(h.percentile(99))}ms max=${ms(h.max)}ms over100ms≈${over100ms}`,
+      );
+      h.reset();
+    }, windowMs);
+    this.lagTimer.unref?.();
+  }
+
+  // B2①（DEV-107）：replay 分块让路泵。快路径同步整段 send 在 460 帧上界下把事件循环
+  // 压出百毫秒级滞胀（重连风暴窗 resume×N 同拍叠加自放大——R4 缓解面剪此环）；每
+  // REPLAY_YIELD_EVERY 帧 setImmediate 让路一拍。≤1 块的小批量走原同步直发（常见小
+  // resume 零延迟回归）。sendTail 在全部 replay 帧之后执行（RECONCILE/板摘要的对账
+  // 语义依赖「补发在前」顺序）。phone 密封面（sendSealed）与 wan 明文面（sendWan）
+  // 共用，两通道对账尾巴各自传入。
+  private startReplayDrain(dev: string, frames: Envelope[], sendFrame: (f: Envelope) => void, sendTail: () => void): void {
+    if (frames.length <= REPLAY_SYNC_MAX) {
+      for (const env of frames) sendFrame(env);
+      sendTail();
+      return;
+    }
+    const pump = (): void => {
+      if (this.replayDrains.get(dev) !== pump) return; // 重入 resume 已换泵：旧泵残拍失效
+      let sent = 0;
+      while (sent < REPLAY_YIELD_EVERY && frames.length > 0) {
+        sendFrame(frames.shift() as Envelope);
+        sent++;
+      }
+      if (frames.length === 0) {
+        this.replayDrains.delete(dev);
+        sendTail();
+        return;
+      }
+      setImmediate(pump);
+    };
+    // 首块同步直发（resume 调用拍内）——中批 resume（26..50 帧）只剩 1 个让路拍：
+    // 让路拍在重载机上每拍摊 ~百毫秒级调度延迟（2026-11-30 压测 load-140 实测），
+    // 首块不占拍直接砍掉常见 resume 的一半 downtime 开销
+    let sent = 0;
+    while (sent < REPLAY_YIELD_EVERY && frames.length > 0) {
+      sendFrame(frames.shift() as Envelope);
+      sent++;
+    }
+    this.replayDrains.set(dev, pump);
+    setImmediate(pump);
+  }
+
+  // B2②（DEV-107）：快照预算三级夹紧（phone/wan 两面共用）——sessions 引用由调用方
+  // 传入（与实发同一次构建），只对 sessions+logs 两大键实测（原口径）。夹紧语义原样：
+  // >700KB 先砍半日志预算重装；仍超则裸快照（会话状态必达，logs_truncated 全量标记，
+  // 客户端本就接受截断语义）。
+  private clampSnapshotLogs(
+    snapSessions: ReturnType<SessionManager["snapshot"]>,
+    full: ReturnType<SessionManager["buildSnapshotLogs"]>,
+  ): ReturnType<SessionManager["buildSnapshotLogs"]> {
+    const probeSize = (l: ReturnType<SessionManager["buildSnapshotLogs"]>): number =>
+      Buffer.byteLength(
+        JSON.stringify({
+          sessions: snapSessions,
+          logs: l.logs,
+          ...(Object.keys(l.logs_truncated).length ? { logs_truncated: l.logs_truncated } : {}),
+        }),
+      );
+    if (probeSize(full) <= 700 * 1024) return full;
+    const tight = this.mgr.buildSnapshotLogs(256 * 1024, 25);
+    if (probeSize(tight) <= 700 * 1024) return tight;
+    return { logs: {}, logs_truncated: { "*": -1 } };
   }
   // W-ACCOUNT：30min 周期重发现（对端后上线/桥 DO 休眠唤醒丢内存账后自愈——事件驱动
   // relay-online 之外的新鲜度兜底）。审查修（P3①）：运行时经 /api/account-set 登录走
@@ -663,12 +775,20 @@ export class CloudClient {
     // 落后太多 = 设备冷启动（内存空但持久化了旧 seq）：增量事件只能更新已知会话、
     // 建不出列表，且上千帧补发挤占桥带宽——超过阈值直接 SNAPSHOT 全量重建
     if (replay && replay.length <= REPLAY_FAST_MAX) {
-      for (const env of replay) this.sendSealed(dev, env);
-      // #265 增量续传对账：快路径无 SNAPSHOT，补发 SESSIONS_RECONCILE 清集合外陈旧卡
-      this.sendSealed(dev, buildSessionsReconcile(this.mgr, this.extra?.relayName?.()));
-      // boardfresh 治本：板摘要对账（云桥腿断窗板变更/relay 重启直写兜底路零帧补不到）
-      const bd = buildBoardsDigest();
-      if (bd) this.sendSealed(dev, bd as unknown as Parameters<typeof this.sendSealed>[1]);
+      // B2①：分块让路泵——RECONCILE/板摘要对账尾巴在全部 replay 帧之后（补发在前的
+      // 对账语义依赖此顺序，泵内 sendTail 承接）
+      this.startReplayDrain(
+        dev,
+        replay,
+        (env) => this.sendSealed(dev, env),
+        () => {
+          // #265 增量续传对账：快路径无 SNAPSHOT，补发 SESSIONS_RECONCILE 清集合外陈旧卡
+          this.sendSealed(dev, buildSessionsReconcile(this.mgr, this.extra?.relayName?.()));
+          // boardfresh 治本：板摘要对账（云桥腿断窗板变更/relay 重启直写兜底路零帧补不到）
+          const bd = buildBoardsDigest();
+          if (bd) this.sendSealed(dev, bd as unknown as Parameters<typeof this.sendSealed>[1]);
+        },
+      );
       return;
     }
     // W-CLOUD③：快照总量自适应夹紧。#408 只给日志上了预算（512KB），快照其余载荷
@@ -679,27 +799,14 @@ export class CloudClient {
     // 全量标记——客户端本就接受截断语义）。串行化成本 ~400KB×至多 2 次，恢复是
     // 低频动作，可接受
     const snapSeq = this.bus.lastSeq();
-    let snapLogs = this.mgr.buildSnapshotLogs();
-    let snapPayload: Record<string, unknown> | null = null;
-    const payloadSize = (p: Record<string, unknown>): number => Buffer.byteLength(JSON.stringify(p));
-    {
-      const probe: Record<string, unknown> = {
-        sessions: (() => { const arr = withRelaySource(this.mgr.snapshot(), this.extra?.relayName?.()); (this as any).__lastSnapSessions = arr; return arr; })(),
-        logs: snapLogs.logs,
-        ...(Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {}),
-      };
-      if (payloadSize(probe) > 700 * 1024) {
-        snapLogs = this.mgr.buildSnapshotLogs(256 * 1024, 25);
-        const probe2: Record<string, unknown> = {
-          sessions: (() => { const arr = withRelaySource(this.mgr.snapshot(), this.extra?.relayName?.()); (this as any).__lastSnapSessions = arr; return arr; })(),
-          logs: snapLogs.logs,
-          ...(Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {}),
-        };
-        if (payloadSize(probe2) > 700 * 1024) {
-          snapLogs = { logs: {}, logs_truncated: { "*": -1 } };
-        }
-      }
-    }
+    // B2②（DEV-107）：sessions 单次构建、探测/实发同引用——此前 probe/probe2/实发
+    // payload 各自 withRelaySource(mgr.snapshot()) 重算重序列化同内容（#408 注「至多
+    // 2 次」实为 ×3）；快照路径在恢复链上是热路径，三遍全量序列化本身就把事件循环
+    // 压出滞胀（B2① 剪 replay 环，本件剪快照环）。夹紧语义不变，探测口径不变
+    //（sessions+logs 两大键实测）
+    const snapSessions = withRelaySource(this.mgr.snapshot(), this.extra?.relayName?.());
+    (this as any).__lastSnapSessions = snapSessions; // boot.loaded 计数源（原 IIFE 同款）
+    const snapLogs = this.clampSnapshotLogs(snapSessions, this.mgr.buildSnapshotLogs());
     const snapshot: Envelope = {
       seq: snapSeq,
       session_id: "",
@@ -711,12 +818,12 @@ export class CloudClient {
       // 旧客户端忽略多余字段，向前兼容
       payload: {
         // W-SRC2 #134：per-session relay_source 根修（与 ws-server LAN 快照同源，#117 教训）
-        sessions: (() => { const arr = withRelaySource(this.mgr.snapshot(), this.extra?.relayName?.()); (this as any).__lastSnapSessions = arr; return arr; })(),
+        sessions: snapSessions, // B2②：与探测同一次构建（原三遍重算收口）
         logs: snapLogs.logs,
         ...(Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {}),
         server_time: Date.now(),
         schema_version: SNAPSHOT_SCHEMA_VERSION,
-        boot: { phase: this.mgr.bootDataReady ? "ready" : "loading", loaded: ((this as any).__lastSnapSessions as unknown[] | undefined)?.length ?? 0 }, // bootfast2-r1 P2-3
+        boot: { phase: this.mgr.bootDataReady ? "ready" : "loading", loaded: snapSessions.length }, // bootfast2-r1 P2-3
         review_seat: reviewSeatSnapshotPayload(), // W-REVIEWSEAT：云通道快照同键（#117 教训——云桥手机同享评审池配置面）：云通道快照补 boot 相位（#117 同步教训——云桥手机/网页同享 loading 可感）
         relay_dev: this.identity.relayDev,
         wan_dev: this.identity.wanDev,
@@ -1338,12 +1445,19 @@ export class CloudClient {
     if (!known) console.log(`[cloud] watch ${dev} online via wan`);
     const replay = lastSeq > 0 && !this.bus.isBeyondBuffer(lastSeq) ? this.bus.replayAfter(lastSeq) : null;
     if (replay && replay.length <= REPLAY_FAST_MAX) {
-      for (const env of replay) this.sendWan(dev, env);
-      // #265 增量续传对账：快路径无 SNAPSHOT，补发 SESSIONS_RECONCILE 清集合外陈旧卡
-      this.sendWan(dev, buildSessionsReconcile(this.mgr, this.extra?.relayName?.()));
-      // boardfresh 治本：板摘要对账（wan 路同 seal 路——瞬态板变更断连窗补不到）
-      const bdw = buildBoardsDigest();
-      if (bdw) this.sendWan(dev, bdw as unknown as Parameters<typeof this.sendWan>[1]);
+      // B2①：wan 明文面同泵（sendWan 通道；对账尾巴同序依赖补发在前）
+      this.startReplayDrain(
+        dev,
+        replay,
+        (env) => this.sendWan(dev, env),
+        () => {
+          // #265 增量续传对账：快路径无 SNAPSHOT，补发 SESSIONS_RECONCILE 清集合外陈旧卡
+          this.sendWan(dev, buildSessionsReconcile(this.mgr, this.extra?.relayName?.()));
+          // boardfresh 治本：板摘要对账（wan 路同 seal 路——瞬态板变更断连窗补不到）
+          const bdw = buildBoardsDigest();
+          if (bdw) this.sendWan(dev, bdw as unknown as Parameters<typeof this.sendWan>[1]);
+        },
+      );
       return;
     }
     // W-CLOUD③：快照总量自适应夹紧。#408 只给日志上了预算（512KB），快照其余载荷
@@ -1354,29 +1468,14 @@ export class CloudClient {
     // 全量标记——客户端本就接受截断语义）。串行化成本 ~400KB×至多 2 次，恢复是
     // 低频动作，可接受
     const snapSeq = this.bus.lastSeq();
-    let snapLogs = this.mgr.buildSnapshotLogs();
-    let snapPayload: Record<string, unknown> | null = null;
-    const payloadSize = (p: Record<string, unknown>): number => Buffer.byteLength(JSON.stringify(p));
-    {
-      // W-SRC2 #134（本批②③）：wan resume 面补 per-session relay_source——与 phone 密封面
-      //（:542 起）同源同键；探测与实发同形（size probe 不包会低估注入后的真实体积）
-      const probe: Record<string, unknown> = {
-        sessions: (() => { const arr = withRelaySource(this.mgr.snapshot(), this.extra?.relayName?.()); (this as any).__lastSnapSessions = arr; return arr; })(),
-        logs: snapLogs.logs,
-        ...(Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {}),
-      };
-      if (payloadSize(probe) > 700 * 1024) {
-        snapLogs = this.mgr.buildSnapshotLogs(256 * 1024, 25);
-        const probe2: Record<string, unknown> = {
-          sessions: (() => { const arr = withRelaySource(this.mgr.snapshot(), this.extra?.relayName?.()); (this as any).__lastSnapSessions = arr; return arr; })(),
-          logs: snapLogs.logs,
-          ...(Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {}),
-        };
-        if (payloadSize(probe2) > 700 * 1024) {
-          snapLogs = { logs: {}, logs_truncated: { "*": -1 } };
-        }
-      }
-    }
+    // B2②（DEV-107）：sessions 单次构建、探测/实发同引用——此前 probe/probe2/实发
+    // payload 各自 withRelaySource(mgr.snapshot()) 重算重序列化同内容（#408 注「至多
+    // 2 次」实为 ×3）；快照路径在恢复链上是热路径，三遍全量序列化本身就把事件循环
+    // 压出滞胀（B2① 剪 replay 环，本件剪快照环）。夹紧语义不变，探测口径不变
+    //（sessions+logs 两大键实测）
+    const snapSessions = withRelaySource(this.mgr.snapshot(), this.extra?.relayName?.());
+    (this as any).__lastSnapSessions = snapSessions; // boot.loaded 计数源（原 IIFE 同款）
+    const snapLogs = this.clampSnapshotLogs(snapSessions, this.mgr.buildSnapshotLogs());
     const snapshot: Envelope = {
       seq: snapSeq,
       session_id: "",
@@ -1386,12 +1485,12 @@ export class CloudClient {
         // W-SRC2 #134（本批②③）：wan resume 快照与 phone 密封面同键——per-session
         // relay_source + relay_name/lan_hint（#117 两键此前只挂密封面，wan 直连端
         // 收不到=源标链在此面全断）；旧客户端忽略未知键，向前兼容
-        sessions: (() => { const arr = withRelaySource(this.mgr.snapshot(), this.extra?.relayName?.()); (this as any).__lastSnapSessions = arr; return arr; })(),
+        sessions: snapSessions, // B2②：与探测同一次构建（原三遍重算收口）
         logs: snapLogs.logs,
         ...(Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {}),
         server_time: Date.now(),
         schema_version: SNAPSHOT_SCHEMA_VERSION,
-        boot: { phase: this.mgr.bootDataReady ? "ready" : "loading", loaded: ((this as any).__lastSnapSessions as unknown[] | undefined)?.length ?? 0 }, // bootfast2-r1 P2-3
+        boot: { phase: this.mgr.bootDataReady ? "ready" : "loading", loaded: snapSessions.length }, // bootfast2-r1 P2-3
         review_seat: reviewSeatSnapshotPayload(), // W-REVIEWSEAT：云通道快照同键（#117 教训——云桥手机同享评审池配置面）：云通道快照补 boot 相位（#117 同步教训——云桥手机/网页同享 loading 可感）
         models: listModels(this.mgr.cfg.model),
         ...(this.extra?.lanHint?.() ? { lan_hint: this.extra.lanHint() } : {}),
@@ -1407,8 +1506,10 @@ export class CloudClient {
     if (this.timer) clearTimeout(this.timer);
     if (this.hbTimer) clearInterval(this.hbTimer);
     if (this.acctDiscTimer) clearInterval(this.acctDiscTimer);
+    if (this.lagTimer) clearInterval(this.lagTimer); // B2③：滞胀探针随实例收口
     for (const t of this.routeRetryTimers.values()) clearTimeout(t);
     this.routeRetryTimers.clear();
+    this.replayDrains.clear(); // B2①：在飞 drain 泵残拍失配自然失效
     this.ws?.close();
   }
 }
