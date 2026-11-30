@@ -22,6 +22,10 @@
    4-9px 不受限）；chip 盒高与字号正挂（盒越大字越大）——存量
    倒挂档随触随修（批三密度批清账）。
    违约检查：test-fc「UIB2 色预算」断言（grep 级）+审查闸目检。
+   W2-2（DEV-89，2026-11-30）亮档对比度标定入库：亮档全 token × 底面对比度机算审计
+   （正文 ≥4.5/辅助 ≥3，线档豁免留痕）——台账 docs/design/light-contrast-audit.md，
+   守卫 test:lightcal（116 对 + 全 token 覆盖闸 + 标定值防回退锚）；衍生色 lint
+   test:colorlint（color-mix 自语义 token 机器化）；跨端同相锚 test:coloranchor。
    ═══════════════════════════════════════════════════════════════════ */
     :root {
       color-scheme: dark; /* DEV-29 P1-2：暗色档补 color-scheme（light 档 :198 早已声明=单向缺角）——原生控件（select/滚动条/日期）随主题渲染，修「空闲置灰」等下拉在暗色下白底刺眼 */
@@ -209,15 +213,16 @@
       --dim: #696969; /* W-GRAYSCALE（1109 沉淀）：#7F7F7F 对 surface1 #EDEDED 仅 3.42 差 AA 正文线 →#696969=4.69（白 5.49/余量 0.19；微信次级灰同明度微调，蓝灰 #3D5271 退役史不变）；层级序 text 10.79>dim 4.69>faint 3.37(dev)/3.88(#71 收割版) 全保 */
       --card-sub: #808080; /* 微信摘要灰（#198 件②：#999 对浅底对比不足，提到 4.0:1 档） */
       --faint: #767676; /* W-PATROLFIX P2-11→R1 收窄：6F6F6F（5.02:1）越 dim（4.00）倒挂→767676 4.54:1（AA 线上最小档，倒挂幅度 1.02→0.54 减半；vs 旧值 808080 3.95 仍 +0.6 可见性不倒退；「≥4.5 且 <dim」物理不可兼得（4.5>4.0）——层级序根治留 dim 联动批（PM 拍板不动 dim 勿扇出）） */
-      --progress-fill: #B2B2B2;
-      --brand: #D9A88F; /* #201 二轮：选中色再降深度——浅灰橙（#C97B58→#D9A88F，向中性靠一档；选中态仍可辨但轻） */
+      --progress-fill: #808080; /* W2-2 亮档标定：#B2B2B2 对 surface1 1.81 破非文本 3:1（进度态=状态可感件）→#808080=3.37（复用 card-sub 同值零新色） */
+      --brand: #9A6F52; /* W2-2 亮档标定：#D9A88F（#201 二轮浅灰橙）对 rail #DEDEDE 实测 1.57 破非文本 3:1——选中态唯信号通道且比未选中 dim（4.08）更弱=「可辨」未达成；#9A6F52=3.27（chrome）/4.40（白），保灰橙低饱和「轻」族仅压深度（hue 23° 不变） */
       --brand-hover: #C96442;
       --brand-strong: #96391A;
       --brand-soft: #FBE7DE;
       --done: #168D60;
-      --working: #A56D00;
+      --working: #8F5F00; /* W2-2 亮档标定：文字安全档再压深一档——#A56D00 白底 4.39/琥珀 tint 卡面（wait-card strong）3.73 双破正文 4.5（黄相物理天花板：亮底琥珀不压深到本档则正文线不可达）→#8F5F00=5.52（白）/4.69（tint 卡）/4.71（surface1）；hue 40° 不变，两档制不变（灯黄/文字档仍各一值），tint 族字面量随动同步（wait-bg/wait-line/connection-warn-bg） */
       --error: #C84C51;
-      --st-working: #FFB020; /* 1019 用户拍板：浅色工作灯提亮提饱和（#B8860B 深琥珀偏闷废弃；与手机端 theme.ts 浅色 working 同源） */
+      --st-working: #FFB020; /* 1019 用户拍板：浅色工作灯提亮提饱和（#B8860B 深琥珀偏闷废弃；与手机端 theme.ts 浅色 working 同源）。灯相恒此值；浅底「文字相」按两档制军规走 --working（base.css 亮档 scoped 覆写——W2-2：#FFB020 白底文字 1.83 不可读） */
+      --st-blocked: #C05B33; /* W2-2 亮档标定：补缺失的亮档覆写——:root #E5895B 亮底实测 2.61 破 3:1（.tag.st-waiting/quota warn/live-hot 全族浅色弱根因）→#C05B33=4.39（白）/3.75（surface1）；与 --p-submitted/expo waiting 同值（橙深档同族不新色），hue 相位不变（词表纪律①） */
       /* W-BOARDCOLOR 看板五态·浅色（语义族同暗色组：进行中黄/完成绿/待动作橙两档/未开始灰） */
       --p-backlog: #74879E; /* 未开始=灰蓝（原 #C3CEDD 浅面对比度 1.4-1.6 不达 3:1，加深过线——语义不变） */
       --p-planned: #74879E; /* planlane：规划中=未开始族灰（与 backlog 同值——同族不新色，区分靠泳道位/计数/卡面排产钮） */
@@ -230,9 +235,9 @@
       --ctx-attention: var(--working); /* UIB2 视觉路 P2-①：字面量→文字安全档 token 引用（同值 #A56D00，零视觉变化——法条「token 引用零字面量」落地） */
       --ctx-critical: #C84C51;
       --ctx-safe-fill: #168D60;
-      --ctx-attention-fill: #A56D00;
+      --ctx-attention-fill: var(--working); /* W2-2：字面量→token 引用归一（UIB2 复审 P2-1「同一黄不许二值」彻底落地——working 加深时填充恒随动，零字面量漂移面） */
       --ctx-critical-fill: #C84C51;
-      --ctx-track: #C6D3DF;
+      --ctx-track: #D8E2EB; /* W2-2 亮档标定：#C6D3DF 对三档 fill 2.75-2.99 破非文本 3:1（fill vs 轨道=水位读数主通道）→#D8E2EB 提亮拉差（safe 3.19/attention 4.0+/critical 3.47）；对白卡 1.31 保持轨道弱存在感（暗档 track 亦 1.5 档同语言） */
       --source: #6E8194;
       --chrome: #DEDEDE; /* #201⑤：三列梯度——rail/chrome 最深档（微信第一列） */
       --rail: #DEDEDE;
@@ -254,7 +259,7 @@
       --card-border: #E0E0E0;
       --card-veil: #FFFFFF;
       --border-strong: #D5D5D5;
-      --selected-line: #07C160; /* #201⑥：同 selected-bg 绿 */
+      --selected-line: #0B8B4F; /* W2-2 亮档标定：#07C160（#201⑥ 微信绿）对 surface1 2.04/对选中底合成 2.96 破非文本 3:1（active 选项描边=选中态识别通道）→#0B8B4F=3.72/3.12；hue 143° 绿相不变（原注「同 selected-bg 绿」已失真——#201 三轮 selected-bg 已改灰） */
       --selected-bg: rgba(0,0,0,.08); /* #201 三轮：选中灰（任务书亮色档；绿/橙两代均被嫌） */
       --shadow-hover: 0 8px 20px rgba(50,74,96,.14);
       --selected-shadow: 0 8px 20px rgba(50,74,96,.12);
@@ -272,12 +277,12 @@
       --info-bg: rgba(57,120,184,.11);
       --me-bg: #E5E7EB; /* #201 二轮：己方气泡换中性浅灰（WorkBuddy 实证 #F1F1F1 系+深字——与微信同语言；橙气泡退役） */
       --bubble-me-bg: #E5E7EB; /* #201 二轮：同 --me-bg 中性灰底 */
-      --me-line: #E08A63;
+      --me-line: #BC5735; /* W2-2 亮档标定：#E08A63 对气泡底 #E5E7EB 2.12 破非文本 3:1→#BC5735=3.73（对消息面板 #FAFAFA 4.42）；brand-hover 族深一档，橙相描边语义不变（#198 件③） */
       --action-ink: #3C2600;
-      --done-ink: #073C27;
+      --done-ink: #FFFFFF; /* W2-2 亮档标定：绿实底钮墨字换白——done #168D60 上任何深墨字物理不达 4.5（L=0.196 黑字上限 4.92 实测 #073C27=2.98）；白字需底加深走 base.css 亮档 color-mix(var(--done) 82%, black) 覆写（此 token 唯一消费点=wait-card allow 钮）；暗档 #082116 不动 */
       --badge-ink: #FFFFFF;
-      --wait-bg: rgba(165,109,0,.1);
-      --wait-line: rgba(165,109,0,.42);
+      --wait-bg: rgba(143,95,0,.1); /* W2-2：随 --working 加深同族同步（wait-bg/wait-line/connection-warn-bg 三处 tint 字面量一并随动） */
+      --wait-line: rgba(143,95,0,.42);
       --allowed-bg: rgba(22,141,96,.09);
       --allowed-line: rgba(22,141,96,.34);
       --lane-bg: #EDF3F7;
@@ -303,7 +308,7 @@
       --source-home-bg: rgba(45,113,139,.14);
       --source-home-ink: #245D73;
       --engine-claude: #B85232;
-      --engine-glm: #5B9BFF;
+      --engine-glm: #3D77E8; /* W2-2 亮档标定：#5B9BFF 对 identity-bg 2.55 破 3:1（引擎标识色=身份识别通道）→#3D77E8=3.87；hue 217° 不变，七引擎亮档族唯一破线者 */
       --engine-codex: #4B6FCA;
       --engine-trae: #168C78;
       --engine-qwen: #7652C4;
@@ -324,7 +329,7 @@
       --danger-bg: rgba(200,76,81,.1);
       --frame-shadow: rgba(50,74,96,.2);
       --notch-shadow: rgba(18,35,52,.28);
-      --connection-warn-bg: rgba(165,109,0,.11);
+      --connection-warn-bg: rgba(143,95,0,.11);
       --connection-error-bg: rgba(200,76,81,.1);
       --toast-line: #C6D3DF;
       --toast-bg-top: #FFFFFF;

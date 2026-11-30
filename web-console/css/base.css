@@ -796,6 +796,19 @@
     @supports (color: color-mix(in srgb, red, blue)) { .tag.st-error { background: color-mix(in srgb, var(--st-error) 12%, transparent); border-color: color-mix(in srgb, var(--st-error) 32%, transparent); } }
     .tag.st-standby { background: transparent; border-color: var(--tag-border); color: var(--dim); } /* 待命/离席共用灰相（S2/S6 同灰族，词表 §三）；文字用 dim 保可读 */
     @supports (color: color-mix(in srgb, red, blue)) { .tag.st-standby { background: color-mix(in srgb, var(--st-closed) 12%, transparent); border-color: color-mix(in srgb, var(--st-closed) 32%, transparent); } }
+    /* W2-2 亮档标定（DEV-89）：浅底「工作黄文字相」法定两档制落地——tokens.css 头注黄两档军规
+       （灯黄 --st-working 只司状态点/条纹 fill/暗底文字；浅底文字必须走文字安全档 --working）。
+       亮档 #FFB020 白底文字实测 1.83 不可读，下列文字位 scoped 重定义 --st-working→--working
+       （同 .task-card[data-stripe] 既有先例形态）：本规则自身零属性，只换 var 解析源，基础配方的
+       color 与 @supports 软底/描边 color-mix 全部随动（12%/32% 混自深琥珀=亮档更可见，hue 恒等
+       词表纪律①）。灯位点（.status-dot/.lamp-dot/条纹 fill）不在此列——灯相恒 #FFB020。 */
+    html[data-theme="light"] .tag.st-working,
+    html[data-theme="light"] #d-team .member-state.state-working,
+    html[data-theme="light"] .task-title .tchip.prio-p1,
+    html[data-theme="light"] .sub-toggle.sub-running,
+    html[data-theme="light"] #d-team .activity-row.activity-running .act-glyph,
+    html[data-theme="light"] #d-team .activity-row.activity-running .act-st,
+    html[data-theme="light"] .cc-badge.is-live { --st-working: var(--working); }
     /* #172-F1 高度链：workspace 是 column flex 容器（grid 子项），缺 min-height:0 时内容撑开会把
        footer(composer) 推出视口——补 min-height:0 放行收缩（与 #162 同族，162 修 desktop-screen 级） */
     .workspace { display: flex; min-width: 0; min-height: 0; flex-direction: column; background: linear-gradient(180deg, var(--workspace-top), var(--bg1)); }
@@ -1171,6 +1184,12 @@
     .primary-btn { background: linear-gradient(180deg, var(--brand-hover), var(--brand-strong)); color: var(--on-brand); box-shadow: inset 0 1px 0 var(--brand-highlight), 0 4px 12px var(--brand-shadow); transition: filter .18s ease, transform .18s ease, box-shadow .18s ease; } /* W-TEAMPOPOLISH P3（1105 A6）：渐变端点 brand-hover/brand-strong——起点不再发灰（浅桃 --brand 被选中态 token 沿用），一处改全线 */
     .primary-btn:hover { filter: brightness(1.05); transform: translateY(-1px); box-shadow: inset 0 1px 0 var(--brand-highlight), 0 7px 16px var(--brand-shadow); }
     .primary-btn.composer-secondary-action { border-color: var(--line); background: var(--surface2); color: var(--text); box-shadow: none; }
+    /* W2-2 亮档标定（DEV-89）：主钮渐变浅端白字——亮档 brand-hover #C96442 上 3.90 破正文 4.5
+       （钮面文字跨整梯度取最浅端计）→ 浅端压深为 brand-hover 65%+brand-strong 35% 合成 #B75534
+       （白字 4.81）；静态行在前＋color-mix 在后（B1② 双写军规）。暗档浅端 #EC9A42 族深底白字
+       余量足，不动（暗档浅端实测另记台账未尽项——#EC9A73 白字 2.1 属暗档全域课题）。 */
+    html[data-theme="light"] .primary-btn { background: linear-gradient(180deg, #B75534, var(--brand-strong)); }
+    @supports (color: color-mix(in srgb, red, blue)) { html[data-theme="light"] .primary-btn { background: linear-gradient(180deg, color-mix(in srgb, var(--brand-hover) 65%, var(--brand-strong)), var(--brand-strong)); } }
     .primary-btn.composer-secondary-action:hover { background: var(--hover); filter: none; box-shadow: none; }
     /* #79 输入栏补全：附件暂存架（composer 内 wrap 换行承载；空架不渲染）+ 拖入高亮 + 生成中点动波 + 已停止标记——全走既有 token，暗亮双主题自动。
        #169 起停止钮改独立 .composer-stopbtn（发送不再 morph），旧 .primary-btn.composer-stop 规则随之退役 */
@@ -1505,7 +1524,7 @@
     /* 过程组：连续工具/结果行合并为一条可折叠组（组头步数，默认收起）；总开关关 = 整组隐藏 */
     .procgrp { padding-left: 37px; margin: 2px 0 10px; }
     .proc-head {display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; color: var(--faint); font: var(--fs-B) var(--mono); cursor: pointer; user-select: none; border: 1px solid transparent;}
-    .proc-head:hover { color: var(--dim); border-color: var(--tag-border); background: var(--tag-bg); }
+    .proc-head:hover { color: var(--text); border-color: var(--tag-border); background: var(--tag-bg); } /* W2-2 亮档标定：hover 墨 dim→text——dim 对 tag-bg 合成底 4.10 破 4.5，且 hover 比基态 faint 仅深半档=悬停感弱；text=8.6（暗档原值 8.72 同档不回退） */
     .proc-body { display: none; }
     .procgrp.open .proc-body { display: block; }
     .conversation-pane.proc-off .procgrp, .proc-off .procgrp { display: none; }
@@ -1513,7 +1532,7 @@
        语言对齐 .proc-head 胶囊族（原生 button 重置默认样式；tabular-nums 防走秒/计数抖动） */
     .turngrp { margin: 2px 0 10px; }
     .turn-head { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--faint); font: var(--fs-B) var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
-    .turn-head:hover { color: var(--dim); border-color: var(--tag-border); background: var(--tag-bg); }
+    .turn-head:hover { color: var(--text); border-color: var(--tag-border); background: var(--tag-bg); } /* W2-2 亮档标定：同 .proc-head:hover——dim 4.10 破线 →text（两态 hover 感同升） */
     .turn-caret { flex: none; }
     .turn-body { display: none; padding: 3px 9px 0; color: var(--faint); font: var(--fs-E) var(--mono); font-variant-numeric: tabular-nums; }
     .turngrp.open .turn-body { display: block; }
@@ -1572,6 +1591,11 @@
     .wait-actions button.remember:hover { border-color: var(--brand); background: transparent; color: var(--brand); }
     @supports (color: color-mix(in srgb, red, blue)) { .wait-actions button.remember:hover { background: color-mix(in srgb, var(--brand) 10%, transparent); } }
     .wait-card.allowed .wait-actions button.allow { background: var(--done); color: var(--done-ink); }
+    /* W2-2 亮档标定（DEV-89）：绿实底钮——亮档 done #168D60 上深墨字物理不达 4.5（黑字上限 4.92、
+       实测旧配 #073C27 仅 2.98）→ 底加深 done 82%+black=#12744F 配白墨（--done-ink 亮档已转白，
+       白字 5.77）；静态行在前＋color-mix 在后（B1② 双写军规）。暗档高亮底深墨字 8.1 余量足不动。 */
+    html[data-theme="light"] .wait-card.allowed .wait-actions button.allow { background: #12744F; }
+    @supports (color: color-mix(in srgb, red, blue)) { html[data-theme="light"] .wait-card.allowed .wait-actions button.allow { background: color-mix(in srgb, var(--done) 82%, black); } }
     /* remember 范围两选：展开后的选项行 */
     .remember-scope { display: flex; gap: 8px; margin-top: 8px; padding: 10px; border-radius: 8px; background: var(--surface2); }
     .remember-scope button {flex: 1; min-height: 36px; padding: 0 12px; border: 1.5px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); cursor: pointer; font-size: var(--fs-E); transition: all .18s ease;}
@@ -2523,7 +2547,7 @@
     .v8-sethead .t { color: var(--text-strong); font-size: var(--fs-page); font-weight: 600; }
     .v8-sethead .s { margin-top: 4px; color: var(--faint); font-size: var(--fs-C); }
     .v8-setcard { margin: 0 0 12px; padding: 3px 14px 7px; border: 1px solid var(--line-soft); border-radius: 13px; background: var(--surface2); }
-    .v8-setcard > h5 { margin: 6px 0 2px; color: var(--dim); font-size: var(--fs-E); font-weight: 600; letter-spacing: .3px; } /* DEV-30 P2-8：卡标题 C→E——与页头（sethead .t）层级拉开（台账：区分不足）；色保持 dim 不抢正文 */
+    .v8-setcard > h5 { margin: 7px 0 3px; color: var(--dim); font-size: var(--fs-C); font-weight: 650; letter-spacing: .5px; } /* DEV-30 P2-8→W2-2 亮档观感收口（ui-ledger §7.1 s0-general 待后续批）：E 档 12px/600 与行标签 A-item 13px/550 仅 1px 差=层级观感弱；降 C 档 11px+加宽字距 .5px=明确 caption 层（iOS/微信分组头语言，与 mobile-settings ::before 头同族），与行标签拉开 2px 差——层级靠「字号台阶+字距」不靠加深（dim 5.49 白底达标，色不变） */
     .v8-setcard .settings-list { gap: 4px; }
     .v8-relaystat { display: flex; align-items: flex-start; gap: 10px; }
     .v8-relaystat .st { color: var(--text-strong); font-size: var(--fs-A-item); font-weight: 600; }

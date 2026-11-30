@@ -171,7 +171,10 @@
     "test:planlane",
     "test:account",
     "test:boardtruth7",
-    "test:quota"
+    "test:quota",
+    "test:lightcal",
+    "test:colorlint",
+    "test:coloranchor"
   ],
   "quarantine": {
     "test:retired-live": "时限性·长周期设计态｜依赖 30min 巡检周期的真 relay 观测件（1200s 预算仍心跳等待；矩阵本不含）｜出处 docs/night-audit/red-baseline-verdicts-2026-11-28.md §戊",
