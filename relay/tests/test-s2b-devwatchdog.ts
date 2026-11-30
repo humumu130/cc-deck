@@ -123,7 +123,7 @@ assert(seen0 > 0, "lastSeenAt 活性锚随 hello 记账");
 // ---------- W1 前半：active 窗内事件正常推（对照组） ----------
 bus.emit("sess-b1", "SESSION_LOG", { kind: "system", text: "b1-active-e1" });
 assert(
-  await waitFor(() => inbox.some((m) => (m as Envelope).type === "SESSION_LOG"), 6_000),
+  await waitFor(() => inbox.some((m) => (m as unknown as Envelope).type === "SESSION_LOG"), 6_000),
   "active 窗内 SESSION_LOG 正常下发（对照）",
 );
 const seqAtActive = phonesMap().get(phoneDev)?.lastSeq ?? 0;
@@ -166,14 +166,23 @@ sendSealed({ t: "ping", last_seq: 0 });
 assert(await waitFor(() => cloud.hasActiveDev(phoneDev), 8_000), "ping 到达即复活（active 置真）");
 await waitFor(() => !cloud.hasActiveDev(phoneDev), 10_000); // 复静默（测试窗效应）→ resume 路径武装
 sendSealed({ t: "ping", last_seq: seqAtActive });
-const replayPath = await waitFor(() => {
-  if (countType("SESSION_LOG") > logsBeforePing) return "replay";
-  if (countType("SNAPSHOT") > snapsBeforePing) {
-    const snap = [...inbox].reverse().find((m) => (m as Envelope).type === "SNAPSHOT") as Record<string, unknown> | undefined;
-    const logsJson = JSON.stringify((snap?.payload as { logs?: unknown } | undefined)?.logs ?? {});
-    return logsJson.includes("b1-hole-e2") ? "snapshot-logs" : "";
+// waitFor 只回 boolean（真值即退出、返回 true）——路径判定用外置变量承接，
+// 不能把 string 回调的返回值当路径名比（前任 W4 假红根因：replayPath 恒为 true）
+let replayPath = "";
+await waitFor(() => {
+  if (countType("SESSION_LOG") > logsBeforePing) {
+    replayPath = "replay";
+    return true;
   }
-  return "";
+  if (countType("SNAPSHOT") > snapsBeforePing) {
+    const snap = [...inbox].reverse().find((m) => (m as unknown as Envelope).type === "SNAPSHOT") as Record<string, unknown> | undefined;
+    const logsJson = JSON.stringify((snap?.payload as { logs?: unknown } | undefined)?.logs ?? {});
+    if (logsJson.includes("b1-hole-e2")) {
+      replayPath = "snapshot-logs";
+      return true;
+    }
+  }
+  return false;
 }, 12_000);
 assert(replayPath === "replay" || replayPath === "snapshot-logs", "复活后黑洞窗事件经补发链回放到达（replay 或 SNAPSHOT 日志内）");
 assert((phonesMap().get(phoneDev)?.lastSeenAt ?? 0) > seen0, "活性锚随 ping 刷新");
