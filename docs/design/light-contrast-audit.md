@@ -178,3 +178,18 @@
 | `--card-border` | `--surface2` | 线·豁免 | 1.32 | — | ✅ | 卡描边（装饰：卡由底色差+投影成形） |
 | `--window-dot` | `--chrome` | 线·豁免 | 1.56 | — | ✅ | 窗控三点 mockup（纯装饰） |
 | `--focus-ring` | `--surface1` | 线·豁免 | 1.16 | — | ✅ | 焦点软环（装饰透明环：焦点态另由 brand-hover 描边变化承载——.create-field:focus 双通道） |
+
+## 附 B：亮档真链路截图对照（12 面）
+
+采集口径：playwright + Chrome headless 亮档真壳，生产 relay 只读连态注入（SNAPSHOT 喂帧总线，
+零命令上行）；before = base `cc0644b6`、after = 本批 `1e5e6c78`，同 harness 同视口（1440×900，
+截图已缩至 1100 宽）。落盘本目录 `light-contrast-audit-shots/`（PR #191 files 页可直接对照）：
+
+| 面 | 改前 | 改后 | 看点 |
+|---|---|---|---|
+| 侧栏 rail（选中态） | before-04-rail.png | after-04-rail.png | 「会话」选中钮 1.57→3.27：改前近不可见 → 改后清晰 |
+| 设置→通用 s0-general | before-08-s0-general.png | after-08-s0-general.png | 区块标题 caption 化，层级台阶分明 |
+| 会话卡 | before-02-session-card.png | after-02-session-card.png | 标题/摘要/状态行无回归 |
+| 看板 | before-05-board.png | after-05-board.png | 五态列头/p-* 色轴无回归 |
+| composer | before-03-composer.png | after-03-composer.png | 输入框底/文字无回归（未改动面） |
+| 全屏会话 | before-01-session-full.png | after-01-session-full.png | 整体观感无回归 |
