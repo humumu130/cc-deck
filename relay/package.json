@@ -220,6 +220,7 @@
     "test:animfast": "env -u CCR_ORG_DIR node --import tsx/esm tests/test-animfast.ts",
     "test:visualfix": "tsx tests/test-visualfix.ts",
     "test:session-slim": "tsx tests/test-session-slim.ts",
+    "test:reviewfindings": "tsx tests/test-reviewfindings.ts",
     "test:w2batcha": "tsx tests/test-w2-batcha.ts"
   },
   "dependencies": {
