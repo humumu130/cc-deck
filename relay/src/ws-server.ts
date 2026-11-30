@@ -33,7 +33,8 @@ import { listModels } from "./models.js";
 // #26 M2 组织项目组：快照字段同源（索引 + 待决确认单）
 import { listBoards, listGroups, listPendingConfirms, loadBoard } from "./projects.js";
 import { getWakeupService, armWakeupFromHttp } from "./wakeup-api.js"; // T1 条件唤醒（DEV-43）：/api/wakeup 规则表 CRUD 口
-import { appendDispatch, readDispatchLog } from "./org.js"; // W-CMDIMPL T1-STAGE：阶段事件入台账
+import { appendDispatch, readDispatchLog, orgDir } from "./org.js"; // W-CMDIMPL T1-STAGE：阶段事件入台账（orgDir：F6 体检扫描面）
+import { runFirstbootCheck } from "./firstboot-check.js"; // F6 首启自检（DEV-115）：/api/firstboot-check 数据源（只读扫描）
 import { projectBoard } from "./board-projection.js"; // W-BOARDV2：看板读时投影（/api/board-projection 数据源）
 import { subFanTarget } from "./subfanout.js"; // W-SUBFANOUT：订阅直通判定单点（架构升级期一①）
 import { harvestCheck } from "./harvest.js";
@@ -1028,6 +1029,22 @@ export function startServer(
           abi: buildRuntimeMatch(),
         }),
       );
+      return;
+    }
+    // F6 首启自检＋存量只读扫描（DEV-115）：桌面 web-console 首启/升级后自动拉一次体检
+    // 报告（设置→通用卡展示；异常退出项另出会话列表横幅）。只读铁律：runFirstbootCheck
+    // 对存量数据零写（文件头/逐行 JSON 只读，不开库不调导入器不落缓存），报告现算现回
+    // （/health 同款口径）。token 闸同 /api/lan-peers 款——报告含文件基名级存储实况，
+    // 不做无鉴权 /health 同款裸奔。
+    if (req.method === "GET" && url.pathname === "/api/firstboot-check") {
+      if ((url.searchParams.get("token") ?? "") !== cfg.token) { res.writeHead(401).end(); return; }
+      try {
+        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(
+          JSON.stringify({ ok: true, report: runFirstbootCheck({ dataDir: cfg.dataDir, orgDir: orgDir() }) }),
+        );
+      } catch (e) {
+        res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+      }
       return;
     }
     // 同机零配置直连：本机浏览器打开 CC Deck 网页时探测本机 relay，直接拿连接参数。

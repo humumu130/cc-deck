@@ -31,6 +31,7 @@ import { WatchFeedModule, preloadPatrolOverrides } from "./watch-feed.js";
 import { warmEngineAuthCacheAsync } from "./engine-auth.js";
 import { readDispatchLog } from "./org.js"; // M4：SIGTERM 退出诊断（活派单留档，graceful-restart 屏障的 relay 侧对称面）
 import { gracefulExitLines } from "./graceful-exit.js"; // W-RELDEATH：SIGTERM/SIGINT 告别行（治静默死排障盲区）
+import { rotateBootMarkers, writeCleanExit } from "./exit-marker.js"; // F6 首启自检（DEV-115）：上次退出证据链（写面仅生命周期钩子）
 import { readPluginConfig, readQuotaThresholds } from "./plugin-config.js";
 import { QuotaWatchModule } from "./quota-watch.js"; // W2-1 用量额度哨兵（DEV-71）
 import { bootReplayFile, compactEvents, compactEventsFile, loadEvents, reduceHistory, rewriteFile, rewriteFileArchiving } from "./history.js";
@@ -115,6 +116,9 @@ process.on("unhandledRejection", (reason) => {
     } catch {}
   };
   process.on("exit", wipe);
+  // F6 首启自检（DEV-115）：上次退出证据链轮换——cur（上次 boot）→ prev + 写新 cur。
+  // 放单实例锁接管之后（让位退出路径不轮换，不污染真 owner 的证据链）；写失败不阻断 boot。
+  try { rotateBootMarkers(cfg.dataDir); } catch { /* 证据链是体检增强不是门槛 */ }
   // M4 claim barrier（multica T3「未确认是显式状态而非沉默」）：SIGTERM/SIGINT 退出前
   // 打印在跑派单清单——graceful-restart.ts 的等待窗保证正常路径下此刻无活单；若此处
   // 仍见活单=竞速窗漏网（等待判定与 kickstart 间隙新单进入）或人肉强杀，日志留档供
@@ -126,6 +130,7 @@ process.on("unhandledRejection", (reason) => {
     let ledger: ReturnType<typeof readDispatchLog> | null;
     try { ledger = readDispatchLog(); } catch { ledger = null; /* 账不可读降级，告别行照打 */ }
     for (const l of gracefulExitLines(sig, process.pid, ledger)) console.warn(l);
+    try { writeCleanExit(cfg.dataDir); } catch { /* F6 证据写失败不阻断退出主链 */ }
     wipe();
     process.exit(0);
   };

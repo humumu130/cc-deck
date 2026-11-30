@@ -40,6 +40,7 @@
     "test:engwarm",
     "test:ghrepo",
     "test:graceful-exit",
+    "test:firstboot-check",
     "test:dutywire",
     "test:engsec",
     "test:history",

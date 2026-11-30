@@ -55,6 +55,7 @@
     "smoke:engines": "tsx scripts/engine-smoke.ts",
     "test:ghrepo": "tsx tests/test-ghrepo.ts",
     "test:graceful-exit": "tsx tests/test-graceful-exit.ts",
+    "test:firstboot-check": "tsx tests/test-firstboot-check.ts",
     "test:watchdog": "tsx tests/test-watchdog.ts",
     "test:hookfail": "tsx tests/test-hookfail.ts",
     "test:acceptance": "tsx tests/test-acceptance.ts",
