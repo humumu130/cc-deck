@@ -1840,6 +1840,11 @@ fn spawn_retention_keepalive(app: tauri::AppHandle) {
             Ok(_) => println!("[exit-retention] service enabled, relay survives exit"),
             Err(e) => println!("[exit-retention] service enable failed: {e}（按现状退出，手机将离线）"),
         }
+        // P1-α（审查返修）：在途闸自锁——handle_exit_retention 的在途分支拦的是所有
+        // 在途期 ExitRequested，包括本线程的收尾退出（wry RequestExit 被 prevent 后
+        // 不设 ControlFlow::Exit＝壳永不退，且闸不清则此后一切 app.exit 型退出永久被
+        // 吞）。收尾退出前清闸放行：RESOLVED 已 true，本次经 RESOLVED 早退分支自然通过
+        RETENTION_HANDOVER.store(false, Ordering::SeqCst);
         app.exit(0);
     });
 }
@@ -1865,6 +1870,10 @@ fn handle_exit_retention(app: &tauri::AppHandle, api: &tauri::ExitRequestApi, co
     // 重启流程（updater 等）不挽留（P2-7 潜伏面）：RESTART_EXIT_CODE 下 prevent_exit
     // 是 no-op，弹了也白弹还会卡重启
     if code == Some(tauri::RESTART_EXIT_CODE) {
+        // P2-γ（审查返修）：置 RESOLVED——否则放行后 Exit 站对同一次生命周期复活挽留
+        //（重启中途弹模态/同步注册服务）。RESOLVED 语义＝本生命周期不再挽留，与
+        // restart 自洽
+        EXIT_RETENTION_RESOLVED.store(true, Ordering::SeqCst);
         return false;
     }
     if EXIT_RETENTION_RESOLVED.load(Ordering::SeqCst) {
@@ -1970,6 +1979,29 @@ fn retention_handover_sync(app: &tauri::AppHandle) {
         Ok(_) => println!("[exit-retention] service enabled, relay survives exit"),
         Err(e) => println!("[exit-retention] service enable failed: {e}（按现状退出，手机将离线）"),
     }
+}
+
+/// P2-β（审查返修）：Exit 站 kill 前等交接在途收尾。场景：ExitRequested 起点 keep →
+/// prevent＋交接线程在途（≤8s，app 仍活着可交互）→ 用户再 Cmd+Q 直达 Exit 站 →
+/// last_chance 因 RESOLVED 早退 → kill 不查在途会半途杀进程（内嵌已停、bootstrap
+/// 未落＝手机离线，恰在刚选完「保持在线」之后）。交接线程收尾＝toggle 完→清闸→自己
+/// app.exit，本站只是兜底等。上限 10s（8s 等端口＋余量）防悬挂退出卡死；超时照常
+/// kill（回到现状行为，如实记日志）。
+#[cfg(target_os = "macos")]
+fn wait_retention_handover() {
+    if !RETENTION_HANDOVER.load(Ordering::SeqCst) {
+        return;
+    }
+    let t0 = std::time::Instant::now();
+    println!("[exit-retention] exit reached while handover in-flight - waiting…");
+    while RETENTION_HANDOVER.load(Ordering::SeqCst) {
+        if t0.elapsed().as_secs() >= 10 {
+            println!("[exit-retention] handover wait timed out (10s) - proceed to kill（回退现状行为）");
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    println!("[exit-retention] handover finished before exit-kill ({:?})", t0.elapsed());
 }
 
 /// 构建器按构建类型分流：单实例插件只在正式构建注册——dev 壳要与已装的正式版
@@ -2170,6 +2202,10 @@ fn main() {
                 // 必须排在 kill 之前
                 #[cfg(target_os = "macos")]
                 exit_retention_last_chance(app_handle);
+                // P2-β（审查返修）：交接线程在途时 kill 前同步等收尾——否则半途杀
+                // 进程会落在「内嵌已停、服务未挂」窗口＝手机离线
+                #[cfg(target_os = "macos")]
+                wait_retention_handover();
                 kill_embedded_relay();
                 let _ = app_handle;
             }
