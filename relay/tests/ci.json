@@ -28,7 +28,7 @@
     "test:cardlife",
     "test:subagent",
     "test:cardlifer2",
-    "test:cloud",
+    "test:cloud", "test:s2b-devwatchdog",
     "test:codex",
     "test:deliver-session",
     "test:dispatch",

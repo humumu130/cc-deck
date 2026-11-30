@@ -22,6 +22,15 @@ export function routeRetryDelayMs(parkCount: number): number {
   return Math.min(base * 2 ** Math.min(Math.max(parkCount, 0), 4), 128_000);
 }
 
+/** B1（DEV-107 S2-B·R5 根修）设备活性看门狗：per-dev 上行静默判定窗——缺省 90s
+ *（手机 15s PING、网页 20s 密封 ping，后台浏览器节流 1/min 最坏 ~65s 间隔仍留窗内；
+ * 桥重连 p95 6.5s 低一个量级，闪断窗不误伤）。CCR_DEV_STALE_MS 可收紧（测试用）。
+ * 纯函数导出供测试直测（test-cloud-hbthrottle 同范式）。 */
+export function deviceStaleMs(): number {
+  const v = Number(process.env.CCR_DEV_STALE_MS);
+  return Number.isFinite(v) && v > 0 ? Math.floor(v) : 90_000;
+}
+
 /** W-SRC2 #134：云通道 SNAPSHOT 会话自报 relay_source（与 ws-server LAN 快照同源同构，
  * #117 教训——两出口必须同键）。空名零注入原样；s.relay_source 已带（理论不发生）不覆盖 */
 function withRelaySource(sessions: ReturnType<SessionManager["snapshot"]>, relayName: string | undefined): ReturnType<SessionManager["snapshot"]> {
@@ -48,6 +57,7 @@ import { SNAPSHOT_SCHEMA_VERSION, type Command, type CommandAckPayload, type Env
 interface PhoneState {
   lastSeq: number; // hello 时上报，用于补发
   active: boolean; // 桥连接期间是否已 hello（断线后置 false 等重新 hello）
+  lastSeenAt: number; // B1（DEV-107）：最近一次上行帧到达时刻（活性看门狗静默判定的证据锚）
 }
 
 interface CloudFrame {
@@ -464,6 +474,9 @@ export class CloudClient {
           return;
         }
       }
+      // B1：桥链路健康时才扫设备活性——断线窗 active 已被 close 处理置 false、
+      // resumeOnOpen 接管（90s 窗远大于桥重连 p95 6.5s，闪断不误伤）；探测对死桥无意义
+      this.scanDeviceLiveness();
     }, 5_000);
     this.hbTimer.unref?.();
   }
@@ -495,6 +508,35 @@ export class CloudClient {
     if (!peer) return false;
     this.send({ to: dev, data: seal(obj, peer.pubkey, this.identity.keypair.secretKey) });
     return true;
+  }
+
+  // B1（DEV-107）：任何上行密封帧（hello/ping/命令三形）到达即刷新设备活性证据锚。
+  // 解封失败/未配对帧不刷——「密钥对不上」的设备不算到达（看门狗应尽快停推）
+  private touchDev(dev: string): void {
+    const st = this.phones.get(dev);
+    if (st) st.lastSeenAt = Date.now();
+  }
+
+  // B1（DEV-107 S2-B·R5 根修）：设备活性看门狗。R5 形态：手机 TCP 被边缘静默回收/
+  // ROM 杀进程后桥路由位仍在，relay 下行 ws.send 入黑洞**不回 ROUTE_MISS**——
+  // active 恒 true、lastSeq 照推（诊断报告 ph-6b8774 断联 50 天的静默丢失面）。
+  // 判定：仅凭「上行帧静默」——hello/ping/命令任何密封帧到达即 touchDev 刷新。
+  // 动作：置 inactive（onEnv 停推=停止向黑洞推进 lastSeq）+ 复用 miss 补发器按
+  // routeRetryDelayMs 退避补发一发 silent 探测（resumePhone silent=true：不置
+  // active 不 touchPeer——防「探测已发」表象把推送重新灌回黑洞；设备真活着靠
+  // 下一拍 hello/ping 走正常恢复链复活）。
+  // park 账零触碰（本路径不经 miss 计数——风暴窗 parks 计数不涨的验收锚）。
+  private scanDeviceLiveness(): void {
+    const staleMs = deviceStaleMs();
+    const now = Date.now();
+    for (const [dev, st] of this.phones) {
+      if (!st.active || this.parkedDevices.has(dev)) continue;
+      if (now - st.lastSeenAt <= staleMs) continue;
+      st.active = false;
+      console.log(`[cloud] device stale (${Math.round((now - st.lastSeenAt) / 1000)}s no upstream), mark inactive: ${dev}`);
+      // 补发起点与 miss 腿同口径：账本回退 20 帧覆盖在飞窗，客户端按 last_seq 去重
+      this.scheduleRouteRetry(dev, Math.max(1, st.lastSeq - 20), "liveness stall", true);
+    }
   }
 
   // S4（relfix-s）：桥连接是否开放——send() 对非 OPEN 是静默 no-op，sendSealed 在
@@ -607,9 +649,15 @@ export class CloudClient {
   // 密文流式补发，历史涨到数千条时恢复即洪峰——CF 桥限流器把 relay 连接踢掉 → 重连 →
   // auto-resume 再补 → 自喂养死循环；更早版本全量内联单帧则撞 CF Workers ws 1MiB 单帧
   // 硬限。预算单帧两头都封死：无洪峰、帧有界（明文 ≤512KB → 密文 ~700KB < 900KB）。
-  private resumePhone(dev: string, lastSeq: number): void {
-    this.phones.set(dev, { lastSeq, active: true });
-    this.identity.touchPeer(dev); // 议题①：last_seen 内存态更新（设备清单在线点）
+  private resumePhone(dev: string, lastSeq: number, opts?: { silent?: boolean }): void {
+    // B1：silent=true = 看门狗探测腿（R5 静默黑洞形态无任何反馈）。补发后**不置
+    // active**：置真会把 onEnv 推送重新灌回黑洞，90s 一轮永远停不下来（验收锚
+    // 「真机杀 App 后 ≤2min 停止向黑洞推进 lastSeq」会被自证伪）。设备真活着会在
+    // 下一拍 hello/ping 走正常恢复链复活；touchPeer 同理跳过——探测≠设备到达，
+    // 设备清单 last_seen 证据链不失真
+    const silent = opts?.silent === true;
+    this.phones.set(dev, { lastSeq, active: !silent, lastSeenAt: Date.now() });
+    if (!silent) this.identity.touchPeer(dev); // 议题①：last_seen 内存态更新（设备清单在线点）
     this.flushUncertainAcks(dev); // S4（relfix-s）：恢复链先重投待确认回执（成功未知收敛）
     const replay = lastSeq > 0 && !this.bus.isBeyondBuffer(lastSeq) ? this.bus.replayAfter(lastSeq) : null;
     // 落后太多 = 设备冷启动（内存空但持久化了旧 seq）：增量事件只能更新已知会话、
@@ -740,6 +788,29 @@ export class CloudClient {
     this.sendSealed(dev, snapshot);
   }
 
+  // 单次补发 resume 定时器（B1 抽出共用）：W-CLOUD① 的 miss 反馈路径与 B1 看门狗
+  // 主动探测路径同机——退避史/park 账/防环守卫（补发成功→active→不再叠加）单源。
+  // reason 仅供日志对表（"miss"=桥回 ROUTE_MISS；"liveness stall"=B1 看门狗）。
+  private scheduleRouteRetry(to: string, retryFrom: number, reason: string, silent = false): void {
+    const prev = this.routeRetryTimers.get(to);
+    if (prev) clearTimeout(prev);
+    // DL-P1-6：三振史厚退避（30min 滑窗内 park 次数）——首犯 8s 照旧，反复
+    // 出局设备 16s/32s/64s/128s 封顶：立即补发喂出的 miss→park→unpark→miss
+    // 乒乓（wb-c896f2f3699b9e94 全天 ≥6 轮）降温
+    const parks = (this.deviceParkAt.get(to) ?? []).filter((ts) => Date.now() - ts < 30 * 60_000);
+    const delay = routeRetryDelayMs(parks.length);
+    const t = setTimeout(() => {
+      this.routeRetryTimers.delete(to);
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      const s2 = this.phones.get(to);
+      if (!s2 || s2.active) return; // hello/ping 已激活：无事可做
+      console.log(`[cloud] route retry after ${reason} (${Math.round(delay / 1000)}s backoff, parks=${parks.length}): resume ${to} from_seq=${retryFrom}${silent ? " (silent probe)" : ""}`);
+      this.resumePhone(to, retryFrom, silent ? { silent: true } : undefined);
+    }, delay);
+    t.unref?.();
+    this.routeRetryTimers.set(to, t);
+  }
+
   private onFrame(text: string): void {
     let f: CloudFrame;
     try {
@@ -828,25 +899,7 @@ export class CloudClient {
         // 走 replay 路径（整段缓冲 ≤500 帧有界）——缓冲为空的极端由 replay 空集
         // 自然无害（无历史可补即无可丢）
         const retryFrom = Math.max(1, st.lastSeq - 20);
-        if (this.phones.has(to)) {
-          const prev = this.routeRetryTimers.get(to);
-          if (prev) clearTimeout(prev);
-          // DL-P1-6：三振史厚退避（30min 滑窗内 park 次数）——首犯 8s 照旧，反复
-          // 出局设备 16s/32s/64s/128s 封顶：立即补发喂出的 miss→park→unpark→miss
-          // 乒乓（wb-c896f2f3699b9e94 全天 ≥6 轮）降温
-          const parks = (this.deviceParkAt.get(to) ?? []).filter((ts) => nowMs - ts < 30 * 60_000);
-          const delay = routeRetryDelayMs(parks.length);
-          const t = setTimeout(() => {
-            this.routeRetryTimers.delete(to);
-            if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-            const s2 = this.phones.get(to);
-            if (!s2 || s2.active) return; // hello/ping 已激活：无事可做
-            console.log(`[cloud] route retry after miss (${Math.round(delay / 1000)}s backoff, parks=${parks.length}): resume ${to} from_seq=${retryFrom}`);
-            this.resumePhone(to, retryFrom);
-          }, delay);
-          t.unref?.();
-          this.routeRetryTimers.set(to, t);
-        }
+        if (this.phones.has(to)) this.scheduleRouteRetry(to, retryFrom, "miss");
       }
       // 0.4.4：sighting 也一并作废——目标已不在线，别让 180s 窗口内的推送假成功
       //（页面 pending 期会重发信标，误删可快速自愈）
@@ -1081,6 +1134,7 @@ export class CloudClient {
       this.notifyUnpaired(f.from, "设备密钥对不上（浏览器或 relay 已换密钥），请重新打开配对链接");
       return;
     }
+    this.touchDev(f.from); // B1：上行帧活性证据锚（hello/ping/命令三形统一刷新）
     if (inner.t === "hello") {
       this.routeMissStreak = 0; // W-CLOUDFIX：手机→relay 方向活——miss 风暴计数清零
       // P0 云桥三号：parked 设备 hello 到达即复活（正常恢复链——真回网的旧身份
