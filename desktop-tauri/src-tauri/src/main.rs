@@ -1979,6 +1979,10 @@ fn retention_handover_sync(app: &tauri::AppHandle) {
         Ok(_) => println!("[exit-retention] service enabled, relay survives exit"),
         Err(e) => println!("[exit-retention] service enable failed: {e}（按现状退出，手机将离线）"),
     }
+    // 交接完毕即清闸（与 P1-α 线程版对称）：同步版跑在 Exit 站回调内，紧随其后的
+    // wait_retention_handover 见闸不清会白等 10s 并误报「timed out 回退现状」
+    //（返修演示 Leg C 实测复现）；清后 wait 直通，supervisor 在进程残活期也不误判在途
+    RETENTION_HANDOVER.store(false, Ordering::SeqCst);
 }
 
 /// P2-β（审查返修）：Exit 站 kill 前等交接在途收尾。场景：ExitRequested 起点 keep →
