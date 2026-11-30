@@ -32,7 +32,13 @@
     const tok = tokenOf();
     if (!tok) throw new Error("token 未就绪");
     const url = `${httpOrigin()}/api/firstboot-check?token=${encodeURIComponent(tok)}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined });
+    // 老视图无 AbortSignal.timeout（Safari<16）：AbortController+定时器兜底，防悬挂死「体检中」
+    const ac = new AbortController();
+    const timer = setTimeout(() => { try { ac.abort(); } catch (_) {} }, 15000);
+    let res;
+    try {
+      res = await fetch(url, { signal: ac.signal });
+    } finally { clearTimeout(timer); }
     const j = await res.json().catch(() => null);
     if (!res.ok || !j || !j.ok || !j.report) throw new Error("http " + res.status);
     return j.report;
@@ -80,7 +86,7 @@
       ? '<div class="v8-swd">新装环境——以下为基线体检（无存量数据可扫）</div>'
       : "";
     host.innerHTML =
-      `<div class="v8-swrow"><div class="v8-swtxt">${ok} 绿 · ${warn} 黄 · ${red} 红${lead}<div class="v8-swd">扫描于 ${fmtTime(report.generatedAt)} · 只读体检：扫描过程零写入，坏状态只报告不修改</div></div>${sumBadge}</div>`
+      `<div class="v8-swrow"><div class="v8-swtxt">${esc(ok)} 绿 · ${esc(warn)} 黄 · ${esc(red)} 红${lead}<div class="v8-swd">扫描于 ${fmtTime(report.generatedAt)} · 只读体检：扫描过程零写入，坏状态只报告不修改</div></div>${sumBadge}</div>`
       + reportRows(report);
   }
 
@@ -100,30 +106,42 @@
     document.head.appendChild(st);
   }
 
-  function maybeExitBanner(report) {
+  function syncExitBanner() {
+    const report = lastReport;
     injectBannerStyle();
     const anchor = report && report.lastExit && report.lastExit.abnormal
       ? String(report.lastExit.prevBootAt ?? "")
       : null;
-    if (!anchor) { bannerEl()?.remove(); return; } // 状态消失（新扫描转正常）→ 横幅撤
-    if (lsGet(DISMISS_KEY) === anchor) { bannerEl()?.remove(); return; } // 本次异常已关
+    if (!anchor || lsGet(DISMISS_KEY) === anchor) { bannerEl()?.remove(); return; } // 状态消失/已关 → 撤
     const list = document.querySelector("[data-session-list]");
     if (!list) return;
     let bn = bannerEl();
-    if (!bn) {
+    // 审查 P1-2：renderMyList 首建 replaceChildren 会整清列表子节点（offlineui 横幅同款
+    // 被清先例，其以哨值重评自救）——本横幅以 2s 幂等重挂守恒：被清/换锚即重插，已显式
+    // 关闭（DISMISS_KEY=anchor）不再出现
+    if (!bn || bn.dataset.anchor !== anchor || bn.closest("[data-session-list]") !== list) {
+      if (bn) bn.remove();
       bn = document.createElement("div");
       bn.className = "health-exit-banner";
       bn.setAttribute("role", "status");
+      bn.dataset.anchor = anchor;
+      bn.innerHTML =
+        `<span>上次 relay 退出异常（未正常关闭）· 已随本次重启恢复，如反复出现请查日志或体检报告</span>`
+        + `<button type="button" data-health-exit-close title="关闭本次提示" aria-label="关闭异常退出提示">×</button>`;
+      bn.querySelector("[data-health-exit-close]")?.addEventListener("click", () => {
+        lsSet(DISMISS_KEY, anchor);
+        bn.remove();
+      });
       list.insertBefore(bn, list.firstChild);
     }
-    bn.innerHTML =
-      `<span>上次 relay 退出异常（未正常关闭）· 已随本次重启恢复，如反复出现请查日志或体检报告</span>`
-      + `<button type="button" data-health-exit-close title="关闭本次提示" aria-label="关闭异常退出提示">×</button>`;
-    bn.querySelector("[data-health-exit-close]")?.addEventListener("click", () => {
-      lsSet(DISMISS_KEY, anchor);
-      bn.remove();
-    });
   }
+
+  function maybeExitBanner(report) {
+    lastReport = report || lastReport;
+    syncExitBanner();
+  }
+  // 幂等守恒 tick：首帧渲染/源切换重建等一切清容器路径 2s 内自动补挂（有报告才动 DOM）
+  setInterval(() => { if (lastReport) syncExitBanner(); }, 2000);
 
   // ---------- 拉取入口 ----------
 
@@ -143,7 +161,15 @@
       maybeExitBanner(report);
       return report;
     } catch (_) {
-      renderSettingsCard(null);
+      // 审查 P2：拉取失败优先回显最近缓存（摘要行自带「扫描于」时刻，不假新）——
+      // 无缓存才落降级文案
+      if (cached) {
+        lastReport = cached.report;
+        renderSettingsCard(lastReport);
+        syncExitBanner();
+      } else {
+        renderSettingsCard(null);
+      }
       return null;
     }
   }

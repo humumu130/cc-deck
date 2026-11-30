@@ -116,9 +116,6 @@ process.on("unhandledRejection", (reason) => {
     } catch {}
   };
   process.on("exit", wipe);
-  // F6 首启自检（DEV-115）：上次退出证据链轮换——cur（上次 boot）→ prev + 写新 cur。
-  // 放单实例锁接管之后（让位退出路径不轮换，不污染真 owner 的证据链）；写失败不阻断 boot。
-  try { rotateBootMarkers(cfg.dataDir); } catch { /* 证据链是体检增强不是门槛 */ }
   // M4 claim barrier（multica T3「未确认是显式状态而非沉默」）：SIGTERM/SIGINT 退出前
   // 打印在跑派单清单——graceful-restart.ts 的等待窗保证正常路径下此刻无活单；若此处
   // 仍见活单=竞速窗漏网（等待判定与 kickstart 间隙新单进入）或人肉强杀，日志留档供
@@ -136,6 +133,8 @@ process.on("unhandledRejection", (reason) => {
   };
   process.on("SIGINT", () => shutdownDiag("SIGINT"));
   process.on("SIGTERM", () => shutdownDiag("SIGTERM"));
+  // F6 审查 P2：dev 终端关闭（SIGHUP）同属可捕获退出——落 clean 证据，不误报异常
+  process.on("SIGHUP", () => shutdownDiag("SIGHUP"));
 }
 
 // #324 选装生命周期：被桌面壳拉起（CCR_PARENT_PID 注入）时随壳退出——壳被强杀
@@ -289,6 +288,13 @@ if (cliArgs.has("--stop")) {
   process.exit(0);
 }
 
+
+// F6 首启自检（DEV-115）：上次退出证据链轮换——cur（上次 boot）→ prev + 写新 cur。
+// 位置两道闸：①单实例锁接管之后（让位退出路径不轮换，不污染真 owner 的证据链）；
+// ②CLI 辅助分发（--pair/--qr/--daemon/--stop，均已早期 exit）之后——审查 P1-1 实锤：
+// launcher 瞬态 boot 若轮换（拿锁→轮换→exit(0) 无 clean），插件每次冷启都制造
+// 「clean<prev」假阳性。只有真正走到服务 boot 的进程才轮换。写失败不阻断 boot。
+try { rotateBootMarkers(cfg.dataDir); } catch { /* 证据链是体检增强不是门槛 */ }
 
 // #17 第二批：产品层设置合成覆盖——env 显式设置（部署面）> settings.json（用户面，
 // 三端设置项读写）> 默认值（新装开/存量关）。loadConfig 只解析 env，此处合成最终值。

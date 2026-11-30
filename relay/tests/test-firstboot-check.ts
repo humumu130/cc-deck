@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { runFirstbootCheck, type FirstbootReport, type FirstbootCheckItem } from "../src/firstboot-check.js";
 import { rotateBootMarkers, writeCleanExit, readRunExitEvidence } from "../src/exit-marker.js";
 import type { StorageStatus } from "../src/storage/status.js";
@@ -208,7 +209,76 @@ section("org 账损坏：红 + 建议在");
   const it = item(r, "org-store");
   assert(it?.level === "red", "org-store 红");
   assert((it?.detail ?? "").includes("confirms.json"), "detail 点名坏文件");
+  assert(!!it?.advice && it.advice.includes("备份"), "org-store 红例 advice 在位（二审 P2-3 补钉）");
   rmSync(dir, { recursive: true, force: true });
+}
+
+section("审查 P2 补钉：shadow 健康档/空事件流/空白令牌");
+{
+  // shadow 健康档：ok 且标题点名影子比对期
+  {
+    const dir = sandbox("shadow-ok");
+    greenFixture(dir);
+    const shadowStorage: StorageStatus = { ...OK_STORAGE, readMode: "shadow", effectiveReadMode: "shadow" };
+    const r = runFirstbootCheck({ dataDir: dir, orgDir: join(dir, "org"), storage: shadowStorage });
+    const it = item(r, "storage-mode");
+    assert(it?.level === "ok" && (it?.title ?? "").includes("影子比对期"), "shadow 健康档=ok（标题含影子比对期）");
+    assert(item(r, "sqlite-file")?.level === "ok", "shadow 档照常做库文件检查");
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // 0 字节 events.ndjson：存在且合法（不是新装——token 在）
+  {
+    const dir = sandbox("empty-events");
+    greenFixture(dir);
+    writeFileSync(join(dir, "events.ndjson"), "");
+    const r = runFirstbootCheck({ dataDir: dir, orgDir: join(dir, "org"), storage: OK_STORAGE });
+    assert(item(r, "events-ndjson")?.level === "ok", "0 字节事件流=ok（存在+零坏行）");
+    assert(r.freshInstall === false, "token 在位→非新装（0 字节事件流不误判新装）");
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // 全空行事件流：容忍 ok（尾部换行/空行合法）
+  {
+    const dir = sandbox("blank-events");
+    greenFixture(dir);
+    writeFileSync(join(dir, "events.ndjson"), "\n\n\n");
+    const r = runFirstbootCheck({ dataDir: dir, orgDir: join(dir, "org"), storage: OK_STORAGE });
+    assert(item(r, "events-ndjson")?.level === "ok", "全空行事件流=ok（空行不判损坏）");
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // 纯空白 token：trim 判缺失 → 红（与文件缺席同径）
+  {
+    const dir = sandbox("blank-token");
+    greenFixture(dir);
+    writeFileSync(join(dir, "token"), "   \n");
+    const r = runFirstbootCheck({ dataDir: dir, orgDir: join(dir, "org"), storage: OK_STORAGE });
+    assert(item(r, "config-keys")?.level === "red", "空白 token=缺失判红");
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // 密钥纪律：损坏 JSON 的错误串不得携带绝对路径/原始 e.message
+  {
+    const dir = sandbox("sanitize");
+    greenFixture(dir);
+    writeFileSync(join(dir, "notifications.json"), '{"x":"');
+    const r = runFirstbootCheck({ dataDir: dir, orgDir: join(dir, "org"), storage: OK_STORAGE });
+    const it = item(r, "session-stores");
+    assert(it?.level === "red", "损坏 JSON 判红");
+    assert(!(it?.detail ?? "").includes("Unexpected"), "detail 不含原始 V8 错误串（密钥纪律）");
+    assert(!(it?.detail ?? "").includes(dir), "detail 不含绝对路径（密钥纪律）");
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+section("审查 P1-1 静态锚：证据链轮换必须在 CLI 辅助分发之后");
+{
+  // 防回归：rotateBootMarkers 若回到 CLI 分发（--daemon/--qr/--pair/--stop）之前，
+  // launcher 瞬态 boot 会系统性制造「上次退出异常」假阳性（二审沙盒实锤）
+  const indexSrc = readFileSync(join(fileURLToPath(import.meta.url), "..", "..", "src", "index.ts"), "utf-8");
+  const rotAt = indexSrc.indexOf("rotateBootMarkers(cfg.dataDir)");
+  const daemonAt = indexSrc.indexOf('cliArgs.has("--daemon")');
+  const stopAt = indexSrc.indexOf('cliArgs.has("--stop")');
+  assert(rotAt > 0, "index.ts 存在轮换调用");
+  assert(rotAt > daemonAt && rotAt > stopAt, "轮换位于 --daemon/--stop 分发之后（真 boot 路径才轮换）");
+  assert(rotAt > indexSrc.indexOf('process.on("SIGHUP"'), "轮换位于锁块（信号注册）之后的模块流程");
 }
 
 // ═══ ② exit-marker 证据链语义 ═══
@@ -252,9 +322,11 @@ section("只读铁律：扫描前后目录树逐字节一致");
   writeCleanExit(dir, 2000);
   rotateBootMarkers(dir, 3000);
   const before = treeSnapshot(dir);
-  // 连扫两遍（幂等性+只读性双证）
+  // 连扫三遍（幂等性+只读性双证；第三遍不带注入=真 storageStatus()/loadSqliteDriver
+  // 实调路径——审查 P2：驱动探测若将来引入盘写，此遍即红）
   runFirstbootCheck({ dataDir: dir, orgDir: org, storage: OK_STORAGE, now: 4000 });
   runFirstbootCheck({ dataDir: dir, orgDir: org, storage: OK_STORAGE, now: 4001 });
+  runFirstbootCheck({ dataDir: dir, orgDir: org, now: 4002 });
   const after = treeSnapshot(dir);
   assert(before.size === after.size, `快照条目数一致（${before.size} vs ${after.size}）`);
   let diff = 0;

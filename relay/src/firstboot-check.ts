@@ -59,7 +59,7 @@ function verdictOf(path: string, maxBytes: number): ParseVerdict {
   let size = 0;
   try { size = statSync(path).size; } catch { return { state: "missing" }; }
   if (size > maxBytes) return { state: "skipped", size };
-  try { JSON.parse(readFileSync(path, "utf8")); return { state: "ok" }; } catch (e) { return { state: "bad", size, error: e instanceof Error ? e.message : String(e) }; }
+  try { JSON.parse(readFileSync(path, "utf8")); return { state: "ok" }; } catch { return { state: "bad", size, error: "解析失败或不可读" }; }
 }
 
 /** 定位读文件头 N 字节（O_RDONLY fd 位置读——不整读、不开写、WAL 活库零触碰）。 */
@@ -96,8 +96,10 @@ function scanNdjson(path: string, maxBytes: number): NdjsonVerdict {
       if (!t) continue;
       try { JSON.parse(t); } catch { badLines++; if (!firstBadLine) firstBadLine = lineNo; }
     }
-  } catch (e) {
-    return { state: "bad", size, error: e instanceof Error ? e.message : String(e) };
+  } catch {
+    // 读取面失败（EACCES/EISDIR 等）：只报基名+定性，不落原始错误串——审查 P2：
+    // e.message 可能携带绝对路径/内容摘录，违反「报告只引基名」密钥纪律
+    return { state: "bad", size, error: "读取失败（损坏或不可读）" };
   }
   return badLines > 0 ? { state: "bad", size, error: `${badLines} 行损坏（首个：第 ${firstBadLine} 行）` } : { state: "ok", size };
 }
@@ -138,11 +140,15 @@ export function runFirstbootCheck(input: FirstbootScanInput): FirstbootReport {
     const kv = `读档 ${storage.readMode} · 实效 ${storage.effectiveReadMode} · 驱动 ${storage.driver} · 写档 ${storage.writeMode} · 导入 ${storage.sessionImport} · boot 读源 ${storage.bootFrom}` +
       (storage.envFile.file ? ` · env 文件 ${storage.envFile.file}（${storage.envFile.keys.length} 键）` : " · 无 env 文件");
     if (storage.effectiveReadMode === "json" && storage.readMode !== "json") {
+      // 审查 P2（密钥纪律）：降级原因串可能带绝对路径——嵌套路径形一律塌缩为 <path>
+      const reason = storage.degraded ? storage.degraded.reason.replace(/\/(?:[\w.\-]+\/)+[\w.\-]*/g, "<path>") : "";
       checks.push({
         id: "storage-mode", level: "red",
         title: "存储已降级：SQLite 不可用，读写实效落 json 档",
-        detail: kv + (storage.degraded ? ` · 降级原因：${storage.degraded.reason}` : ""),
-        advice: "建议重启 relay 尝试恢复 SQLite；反复出现查 embedded-relay.log 的 [read-mode]/[storage-boot] 行（常见：sqlite 驱动与 node 档位错配）",
+        detail: kv + (reason ? ` · 降级原因：${reason}` : ""),
+        advice: storage.readMode === "shadow"
+          ? "shadow 档读值本就以 json 为准（行为不受降级影响）；SQLite 恢复需查驱动/ABI 错配，重启不必然修复"
+          : "建议重启 relay 尝试恢复 SQLite；反复出现查 embedded-relay.log 的 [read-mode]/[storage-boot] 行（常见：sqlite 驱动与 node 档位错配）",
       });
     } else if (storage.readMode === "json") {
       checks.push({
@@ -219,7 +225,7 @@ export function runFirstbootCheck(input: FirstbootScanInput): FirstbootReport {
     if (bad.length) {
       checks.push({
         id: "session-stores", level: "red",
-        title: "会话/通知域存储存在损坏文件",
+        title: "会话/通知域存储存在损坏或不可读文件",
         detail: bad.join("；"),
         advice: "先整目录备份；单文件损坏可把该文件改名挪走（报告哪坏挪哪），让 relay 按缺文件路径重建——数据不可恢复部分以备份为准",
       });
@@ -241,7 +247,7 @@ export function runFirstbootCheck(input: FirstbootScanInput): FirstbootReport {
     if (bad.length) {
       checks.push({
         id: "org-store", level: "red",
-        title: "组织账存储存在损坏文件",
+        title: "组织账存储存在损坏或不可读文件",
         detail: bad.join("；"),
         advice: "先整目录备份；boards-journal/dispatch-log 损坏影响派单恢复——连同本报告交维护会话处置，不要手工修剪",
       });
@@ -283,7 +289,7 @@ export function runFirstbootCheck(input: FirstbootScanInput): FirstbootReport {
     checks.push({
       id: "last-exit", level: "warn",
       title: "上次 relay 退出异常（未正常关闭）",
-      detail: `上次启动 ${fmtAt(evidence.prevBootAt)} · 最近一次正常关闭 ${fmtAt(evidence.lastCleanExitAt)}——崩溃/被强杀/断电形态`,
+      detail: `上次启动 ${fmtAt(evidence.prevBootAt)} · 最近一次正常关闭 ${fmtAt(evidence.lastCleanExitAt)}——崩溃/被强杀/断电/启动失败形态`,
       advice: "已随本次重启恢复；如反复出现，查 embedded-relay.log 尾部定位退出原因（会话列表横幅可关闭）",
     });
   } else {
