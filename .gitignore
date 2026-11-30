@@ -55,6 +55,7 @@ docs-internal/
 # deliver-* 、.claude-plugin/plugin.json（版本落点，version.mjs 七落点之一）、README。
 cc-plugins/plugins/cc-deck/scripts/relay.mjs
 cc-plugins/plugins/cc-deck/scripts/hook.mjs
+cc-plugins/plugins/cc-deck/scripts/doctor.mjs
 cc-plugins/plugins/cc-deck/scripts/node_modules/
 cc-plugins/plugins/cc-deck/web-console/
 cc-plugins/plugins/cc-deck/mobile/
