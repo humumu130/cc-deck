@@ -6,7 +6,7 @@
 //   3) 同账号 wb- 空码 pair_req → 免码 addPeer（meta.via=account）+ 密封 pair_ack（E2E 不省）
 //   4) 反例：异账号 wb- / 无账号 wb- 空码 pair_req → 零登记零 ack（#29 空码信标口径不破）
 // data 目录隔离在临时目录，不污染 relay/data 真实云身份。
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
@@ -39,13 +39,19 @@ async function waitFor(fn: () => boolean, ms = 5000, every = 50): Promise<boolea
 }
 
 // ---------- 环境（三 dataDir 隔离） ----------
-const BRIDGE_PORT = 8799;
+const BRIDGE_PORT = 8851; // 端口分配表（docs/test-port-allocation.md，DEV-130）：原 8799 与 test-ws/approve-card/clidead/fb14 五家互撞
 const BRIDGE_TOKEN = "cloud-token-acct";
 const mkData = () => mkdtempSync(join(tmpdir(), "cc-account-test-"));
 const dataA = mkData(), dataB = mkData(), dataC = mkData();
 const oldCwd = process.cwd();
 process.chdir(dataA);
 process.env.CCR_DATA_DIR = dataA;
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+mkdirSync(join(dataA, "org"), { recursive: true });
+mkdirSync(join(dataA, "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(dataA, "org");
+process.env.CCR_TASKS_DIR = join(dataA, "tasks");
 process.env.CCR_CLOUD_URL = `ws://127.0.0.1:${BRIDGE_PORT}/cloud`;
 process.env.CCR_CLOUD_TOKEN = BRIDGE_TOKEN;
 process.env.CCR_NO_TITLE_GEN = "1";
@@ -60,6 +66,12 @@ const bridge = startCloudServer(BRIDGE_PORT, BRIDGE_TOKEN);
 
 function makeRelay(dataDir: string, accountToken: string, name: string) {
   process.env.CCR_DATA_DIR = dataDir;
+  // org/tasks 随各 relay 的 dataDir 重钉（DEV-130）：与 org.ts「CCR_DATA_DIR 隔离→org
+  // 随 data 走」联动同值，read-mode 源不再回真实家目录
+  mkdirSync(join(dataDir, "org"), { recursive: true });
+  mkdirSync(join(dataDir, "tasks"), { recursive: true });
+  process.env.CCR_ORG_DIR = join(dataDir, "org");
+  process.env.CCR_TASKS_DIR = join(dataDir, "tasks");
   const cfg = loadConfig();
   cfg.accountToken = accountToken; // W-ACCOUNT：账号 token（生产=env/文件三级回退；测试直赋）
   const bus = new EventBus();

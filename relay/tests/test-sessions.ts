@@ -23,6 +23,12 @@ const bus = new EventBus();
 // 沙盒铁律：真 CLI 会话测试更必须钉死数据目录——create() 写 last-cwd、CLI 子进程
 // 进 child-sessions.json，落点被继承的生产 env 劫持即污染生产（2026-09-28 事故实证）
 process.env.CCR_DATA_DIR = mkdtempSync(join(tmpdir(), "ccr-sessions-"));
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源（实测 2.5s 级）打断断言窗
+mkdirSync(join(process.env.CCR_DATA_DIR, "org"), { recursive: true });
+mkdirSync(join(process.env.CCR_DATA_DIR, "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(process.env.CCR_DATA_DIR, "org");
+process.env.CCR_TASKS_DIR = join(process.env.CCR_DATA_DIR, "tasks");
 delete process.env.CC_DECK_PLUGIN;
 delete process.env.CCR_EMPLOYEE_CONFIG_DIR;
 process.env.CCR_NO_TITLE_GEN = "1"; // 起名子进程会另落一份全局 transcript，测试不需要

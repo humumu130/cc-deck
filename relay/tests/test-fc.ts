@@ -173,7 +173,7 @@ console.log("§A 静态锚（relay/web/expo 四面）：");
 
   // relay
   ok(sm.includes('if (next === "DONE" || next === "ERROR") s.state.turn_started_at = undefined;'), "A1 transition 终态清算（turn_started_at——relay 状态机「WORKING⟔活跃 turn」半边）");
-  ok(sm.includes('kind === "tool_use" || kind === "tool_result") s.state.last_tool_use_at = meta?.occurred_at ?? entry.ts;'), "A2 external 咽喉（pushExternalLog）工具帧写入·occurred_at 优先（审查 A-P2①：与端上同口径，scan 回灌不虚胖）");
+  ok(sm.includes('kind === "tool_use" || kind === "tool_result") s.state.last_tool_use_at = meta?.occurred_at ?? stored.ts;'), "A2 external 咽喉（pushExternalLog）工具帧写入·occurred_at 优先（审查 A-P2①：与端上同口径，scan 回灌不虚胖——DEV-133 锚面随迁：回退值 entry.ts→stored.ts 保真条）");
   ok(sm.includes("managed.state.last_tool_use_at = metaOccurredAt ?? entry.ts;"), "A2b managed 咽喉（onLog）工具帧写入·同口径");
   ok(/last_tool_use_at: 0, \/\/ #291[^\n]*\n(\s*)updated_at: Date\.now\(\),/.test(sm), "A3 managed create 初始 0（0=从未有工具的负空间）");
   ok(sm.includes("last_tool_use_at: 0, // #291：0=从未有工具活动——hook 心跳"), "A3b ensureExternal 建卡初始 0");

@@ -8,6 +8,7 @@
 // 取证背景：实测外部转录 58 行 assistant 仅 19 个唯一 message.id（同 id 行=同一条
 // 消息的流式增长快照，个别尾行文本为空/变短是分块 flush 伪影）。
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../src/config.js";
@@ -16,6 +17,10 @@ import { SessionManager } from "../src/session-manager.js";
 import { Bridge } from "../src/bridge.js";
 import { reduceHistory } from "../src/history.js";
 import type { BridgeEvent, Envelope, LogEntry } from "../src/types.js";
+
+// 夹具 cwd：业务型非沙盒路径（isSandboxCwd 只模式匹配不查存在性）——homedir()
+// 派生去机器绑定，形态贴近真实项目路径（dev/<fixture>）
+const FIXTURE_CWD = join(homedir(), "dev", "frag-fixture");
 
 const ROOT = fileURLToPath(new URL("../data/test-fragment/", import.meta.url));
 rmSync(ROOT, { recursive: true, force: true });
@@ -46,7 +51,7 @@ bus.subscribe((env) => {
 
 // ---------- S1 pushExternalLog 同 id 原地替换 ----------
 {
-  mgr.ensureExternal("ext-frag-a", "/tmp/proj-frag", "碎片测试A");
+  mgr.ensureExternal("ext-frag-a", FIXTURE_CWD, "碎片测试A");
   mgr.pushExternalLog("ext-frag-a", "assistant_text", "部分文本", undefined, { full: "部分文本", id: "xstream-t1" });
   mgr.pushExternalLog("ext-frag-a", "assistant_text", "部分文本已补全", undefined, { full: "部分文本已补全", id: "xstream-t1" });
   const logs = mgr.snapshotLogs()["ext-frag-a"];
@@ -66,7 +71,7 @@ const aLine = (msgId: string, text: string, extraBlocks: unknown[] = []) =>
 const uLine = (p: string) => JSON.stringify({ type: "user", message: { role: "user", content: p }, timestamp: new Date().toISOString() });
 
 const hook = (ev: Partial<BridgeEvent> & { event: string }) =>
-  bridge.handleEvent({ session_id: CLI, cwd: "/tmp/proj-frag", ...ev } as BridgeEvent);
+  bridge.handleEvent({ session_id: CLI, cwd: FIXTURE_CWD, ...ev } as BridgeEvent);
 
 // 建会话 + 首读锚点（此时转录只有 user 行）
 writeFileSync(T, uLine("回答测试问题") + "\n");

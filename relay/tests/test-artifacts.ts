@@ -21,6 +21,12 @@ const ROOT = fileURLToPath(new URL("../data/test-artifacts/", import.meta.url));
 rmSync(ROOT, { recursive: true, force: true });
 mkdirSync(ROOT, { recursive: true });
 process.env.CCR_DATA_DIR = join(ROOT, "datadir");
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+mkdirSync(join(ROOT, "datadir", "org"), { recursive: true });
+mkdirSync(join(ROOT, "datadir", "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(ROOT, "datadir", "org");
+process.env.CCR_TASKS_DIR = join(ROOT, "datadir", "tasks");
 process.env.CCR_PROJECTS_ROOT = join(ROOT, "projects");
 process.env.CCR_PORT = "8893";
 process.env.CCR_CWD = join(ROOT, "work"); // 会话默认目录 = 伪 cwd（回放相对路径补全基准）

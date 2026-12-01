@@ -91,8 +91,34 @@ const ROOT = pinSandbox("data-guard");
 
 // ---------- ⑥ pinSandbox 标准入口 ----------
 {
-  assert(existsSync(join(ROOT, "data")) && existsSync(join(ROOT, "org")), "⑥ pinSandbox 建 data/org 双沙盒目录");
-  assert(process.env.CCR_DATA_DIR === join(ROOT, "data") && process.env.CCR_ORG_DIR === join(ROOT, "org"), "⑥ 双变量钉档到位");
+  assert(existsSync(join(ROOT, "data")) && existsSync(join(ROOT, "org")) && existsSync(join(ROOT, "tasks")), "⑥ pinSandbox 建 data/org/tasks 三沙盒目录");
+  assert(process.env.CCR_DATA_DIR === join(ROOT, "data") && process.env.CCR_ORG_DIR === join(ROOT, "org") && process.env.CCR_TASKS_DIR === join(ROOT, "tasks"), "⑥ 三变量钉档到位（tasks 钉＝DEV-130 P2-3）");
+  // 无条件覆盖（DEV-130 P2-3）：外层残留的生产指向值必须被沙盒重钉，而非「显式优先」放行
+  const savedData = process.env.CCR_DATA_DIR, savedOrg = process.env.CCR_ORG_DIR, savedTasks = process.env.CCR_TASKS_DIR;
+  process.env.CCR_DATA_DIR = "/nonexistent/prod-data";
+  process.env.CCR_ORG_DIR = "/nonexistent/prod-org";
+  process.env.CCR_TASKS_DIR = "/nonexistent/prod-tasks";
+  const ROOT2 = pinSandbox("data-guard-override");
+  assert(process.env.CCR_DATA_DIR === join(ROOT2, "data") && process.env.CCR_ORG_DIR === join(ROOT2, "org") && process.env.CCR_TASKS_DIR === join(ROOT2, "tasks"), "⑥ 无条件覆盖：残留生产指向 env 被沙盒重钉（P2-3）");
+  rmSync(ROOT2, { recursive: true, force: true });
+  process.env.CCR_DATA_DIR = savedData; process.env.CCR_ORG_DIR = savedOrg; process.env.CCR_TASKS_DIR = savedTasks;
+}
+
+// ---------- ⑦ read-mode 存储入口闸（DEV-127 审查 P2-1 补位，DEV-136） ----------
+{
+  const rm = (await import("node:fs")).readFileSync(join(process.cwd(), "src", "storage", "read-mode.ts"), "utf8");
+  assert(rm.includes('assertTestNotTouchingProd("dataDir", dirs.dataDir)'), "⑦ ensureStore 家族入口挂闸（第三个解析消费面——read-mode 导入通道）");
+  const prodHasData2 = productionDataPresent();
+  if (prodHasData2) {
+    // 本机真闸面：直调 ensureStore 带生产 orgDir → 抛错拒跑（闸在 open 建库之前，无落库副作用）
+    const { ensureStore, ensureStoreQuiet } = await import("../src/storage/read-mode.js");
+    assert(throws(() => ensureStore({ dataDir: join(ROOT, "data"), orgDir: join(productionHome(), "org"), tasksDir: join(ROOT, "tasks") })), "⑦ 测试进程 ensureStore 解析生产 orgDir → 抛错拒跑（导入通道封口）");
+    assert(throws(() => ensureStoreQuiet({ dataDir: join(productionHome(), "data"), orgDir: join(ROOT, "org"), tasksDir: join(ROOT, "tasks") })), "⑦ ensureStoreQuiet 生产 dataDir 同拦（1122 污染面）");
+    // 沙盒 dirs 直调零波及（钉档存储测试照常——test-c4/test-storage 族形态）
+    assert(!throws(() => ensureStoreQuiet({ dataDir: join(ROOT, "data"), orgDir: join(ROOT, "org"), tasksDir: join(ROOT, "tasks") })), "⑦ 沙盒 dirs 三值全隔离 → 闸静默（存储测试零波及）");
+  } else {
+    console.log("  ok - ⑦ CI 形态（无生产数据）闸静默——沙盒面由 ②/⑥ 覆盖");
+  }
 }
 
 rmSync(ROOT, { recursive: true, force: true });

@@ -4,7 +4,7 @@
 // 窗脚本——验证 resolveTmuxTarget→send-keys→capture 验证→emitWaitingResolved 全链；
 // 无 tmux 环境自动 skip）。跑法：cd relay && npx tsx tests/test-approve-card.ts
 import { execSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,12 +30,18 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 // ---------- 沙盒隔离（test-bridge 同款全参数） ----------
 const root = mkdtempSync(join(tmpdir(), "ccdeck-approve-"));
-process.env.CCR_PORT = "8799";
+process.env.CCR_PORT = "8843"; // 端口分配表（docs/test-port-allocation.md，DEV-130）：原 8799 与 test-ws 等五家互撞
 process.env.CCR_TOKEN = "approve-token";
 process.env.CCR_BRIDGE_TOKEN = "approve-bridge-token";
 process.env.CCR_NO_TITLE_GEN = "1";
 process.env.CCR_DATA_DIR = join(root, "data");
+// org/tasks 源沙盒补钉（DEV-134 顺手项，同 DEV-127 `23c6cacf` 式）：org 原钉在未
+// mkdir 的路径上（空源等效但落盘缺目录），tasks 完全未钉——startServer 腿经
+// viaReadMode 继承环境源即全量导入（DEV-130 金丝雀 1 命中实锤），钉双 env 拔除
+mkdirSync(join(root, "org"), { recursive: true });
+mkdirSync(join(root, "tasks"), { recursive: true });
 process.env.CCR_ORG_DIR = join(root, "org");
+process.env.CCR_TASKS_DIR = join(root, "tasks");
 process.env.CCR_PROJECTS_ROOT = join(root, "projects");
 process.env.CLAUDE_CONFIG_DIR = join(root, "claude-cfg");
 process.env.CCR_NO_LEADER = "1";
