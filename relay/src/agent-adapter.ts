@@ -297,6 +297,59 @@ interface PendingPermission {
   input: Record<string, unknown>;
   resolve: (r: PermissionResult) => void;
   created_at: number;
+  toolUseId: string; // DEV-134 清扫守卫：canUseTool 的 tool_use 块 id（superseded 误清扫识别用）
+}
+
+// DEV-134：SDK 双 lane 竞态下「同代尾随消息」误清扫的守卫参数与纯函数（导出供
+// test-sweepguard 单测，sweepStalePending 消费）。
+//
+// 竞态机理（test-273-askuser-e2e 复现帧序实证）：SDK 侧 control_request 不 await
+//（sdk.mjs `this.handleControlRequest(e); continue`），消息泵是独立异步 lane——CLI
+// 对同一次工具调用先发 assistant 快照/stream_event、再发 can_use_tool 控制请求，
+// 上膛（pending.set）后泵才消费到这些尾随消息，被 sweepStalePending 误读成
+// 「CLI 已越过权限门」把活 pending 清成 superseded（模型收「请求已失效」错误后
+// 重问/放弃，远程作答变 no such pending request）。两道守卫：
+// ①消息身份：assistant/stream_event 携带本 pending 的 tool_use 块 = 该消息正是
+//   被门禁的调用本身（同代生成产物），永远证明不了 CLI 越门，跳过；
+// ②上膛宽限：同代尾随消息与上膛同属一个微任务级联（µs~ms 级抵达，先于任何
+//   宏任务），刚上膛 SWEEP_GRACE_MS 内的 pending 不定罪；真孤儿（用户打断等）
+//   的后续消息仍会再触发清扫，只晚不漏。result 触发不豁免：回合终点时 CLI 不可能
+//   仍阻塞在 canUseTool，不存在同代尾随歧义。
+export const SWEEP_GRACE_MS = 1_500;
+
+/** 消息里出现的 tool_use 块 id 集：assistant 完整消息的 content 块 + stream_event
+ * content_block_start（tool_use 块的起点帧，wire 序恒先于 can_use_tool 控制请求——
+ * 上膛后才被泵消费到的只可能是队列滞后，正是 ①要识别的同代产物）。 */
+export function toolUseIdsInMessage(msg: SDKMessage | undefined): Set<string> {
+  const ids = new Set<string>();
+  if (!msg) return ids;
+  if (msg.type === "assistant") {
+    const content = (msg.message as { content?: unknown }).content;
+    if (Array.isArray(content)) {
+      for (const b of content) {
+        if ((b as { type?: string }).type !== "tool_use") continue;
+        const id = (b as { id?: unknown }).id;
+        if (typeof id === "string") ids.add(id);
+      }
+    }
+  } else if (msg.type === "stream_event") {
+    const ev = (msg as unknown as { event?: { type?: string; content_block?: { type?: string; id?: unknown } } }).event;
+    if (ev?.type === "content_block_start" && ev.content_block?.type === "tool_use" && typeof ev.content_block.id === "string") {
+      ids.add(ev.content_block.id);
+    }
+  }
+  return ids;
+}
+
+/** 清扫豁免判定（纯函数）：true = 本次触发不定罪该 pending（①身份命中或②宽限窗内）。 */
+export function sweepExempts(
+  p: { toolUseId: string; created_at: number },
+  trigger: SDKMessage | undefined,
+  now: number,
+): boolean {
+  if (!trigger || trigger.type === "result") return false;
+  if (toolUseIdsInMessage(trigger).has(p.toolUseId)) return true;
+  return now - p.created_at < SWEEP_GRACE_MS;
 }
 
 // #72 水位数据源（2026-09-19 生产探针取证，probes/probe-assistant-usage.ts）：
@@ -664,14 +717,17 @@ export class AgentSession {
     // 只在"能证明 CLI 没阻塞在 canUseTool"的消息上清扫：assistant/stream_event/result；
     // user 消息仅在含 tool_result 时算证明（纯文本回显不能——CLI 可能仍阻塞，排队
     // 消息恰在此时到达）；子代理消息（parent_tool_use_id 非空）不算——主流程的
-    // pending 与子代理生成可并存，误清会把活请求 deny 掉
+    // pending 与子代理生成可并存，误清会把活请求 deny 掉。
+    // DEV-134：该「证明」对同代尾随消息不成立（SDK 双 lane 下 can_use_tool 控制请求
+    // 与消息泵消费乱序，被门禁调用自己的 assistant/stream_event 会在上膛后才到泵）——
+    // sweepStalePending 内 sweepExempts 守卫豁免之，此处触发面不变
     const parent = (msg as { parent_tool_use_id?: string | null }).parent_tool_use_id;
     if (
       !parent &&
       (msg.type === "assistant" || msg.type === "stream_event" || msg.type === "result" ||
         (msg.type === "user" && this.msgHasToolResult(msg)))
     ) {
-      this.sweepStalePending();
+      this.sweepStalePending(msg);
     }
     // #112 子 Agent 活性：parent 消息 = 该子 Agent 自己的流（其工具调用刷 #103
     // act 摘要）。放在 switch 前——parent 消息不走主流程日志路径的部分也照刷
@@ -1115,6 +1171,7 @@ export class AgentSession {
         tool: toolName,
         input,
         created_at: Date.now(),
+        toolUseId: opts.toolUseID,
         resolve: (r) => {
           this.pending.delete(requestId);
           resolve(r);
@@ -1221,9 +1278,13 @@ export class AgentSession {
 
   // 根治②清扫体：pending 里未被 allow/deny/answer 决议过的条目 = CLI 已越过的孤儿
   // （正常决议路径当场删条目，走到这里的只剩被 CLI 抛弃的）。补 resolve 落地无害
-  //（CLI 侧早已不等待该控制请求），决策标 superseded 供端上显示"请求已失效"
-  private sweepStalePending(): void {
+  //（CLI 侧早已不等待该控制请求），决策标 superseded 供端上显示"请求已失效"。
+  // DEV-134 守卫：触发消息先过 sweepExempts（同代尾随消息竞态识别，见其
+  // 头注释）——豁免的不清，等下一枚真证明 CLI 推进的消息再收口。
+  private sweepStalePending(trigger?: SDKMessage): void {
+    const now = Date.now();
     for (const [id, p] of [...this.pending]) {
+      if (sweepExempts(p, trigger, now)) continue;
       this.pending.delete(id);
       this.askHold.settle(id); // #273 CLI 已越过该门：挂起窗与迟到窗一并收口
       p.resolve({ behavior: "deny", message: "请求已失效（CLI 已继续）", interrupt: false });

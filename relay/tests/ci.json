@@ -163,6 +163,7 @@
     "test:session-title",
     "test:alivereclaim",
     "test:273-askuser",
+    "test:sweepguard",
     "test:ui-askrender",
     "test:reclaim",
     "test:orgagg",
@@ -224,7 +225,7 @@
     "test:version-sentinel": "DEV-42 迁出（锚刷新批，2026-11-28）｜乙类锚刷新：P2-3b 真回退锚从绝对版本对改相对锻造（版本序判定漂移修复）｜注：macOS 面键（version-sentinel.sh 依赖 PlistBuddy+/Applications App），CI Linux 不可跑——本地 sweep 盯守，晋矩阵需平台分线后｜出处 docs/night-audit/red-baseline-verdicts-2026-11-28.md §乙（乙族锚刷新处置总账）",
     "test:approve-card": "DEV-42 迁出（锚刷新批，2026-11-28）｜乙类锚刷新：expo 豁免锚随 approval-timeout 批升级为「审批卡永不过期」总锚（1029 铁令①——stale 置灰机制退役）｜注：③段 tmux E2E 环境性（无 tmux 自动 skip；装有 tmux 的环境即真跑——本地 sweep 与 CI ubuntu 皆然，3 断言红为预存环境性、基线同红，非批次回归）——本地 sweep 盯守｜出处 docs/night-audit/red-baseline-verdicts-2026-11-28.md §乙（乙族锚刷新处置总账）",
     "test:sessions": "DEV-55 补位（80 键审计，2026-11-28）｜真 CLI 会话测试（拉真 claude CLI 等真模型回合）｜本机绿 47.5s；剥净 HOME 复跑红（Not logged in · Please run /login）＝凭据依赖实证｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §五＋DEV-38 丁族行",
-    "test:273-askuser-e2e": "DEV-55 补位（80 键审计，2026-11-28）｜真 CLI 双端 e2e 验收件（#273 作答续跑/超时放行/迟到注入）｜本机绿 75.5s；设计态手动跑件，CI 无 CLI 必挂｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §五",
+    "test:273-askuser-e2e": "DEV-55 补位（80 键审计，2026-11-28）｜真 CLI 双端 e2e 验收件（#273 作答续跑/超时放行/迟到注入）｜DEV-134 根修 sweepStalePending 同代尾随消息误清扫（SDK 双 lane 竞态）＋org/tasks 源沙盒补钉后双形态复绿（无外层源本地绿＋外层金丝雀压测绿）；设计态手动跑件，CI 无 CLI 必挂｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §五",
     "test:worker-plugins-e2e": "DEV-55 补位（80 键审计，2026-11-28）｜SDK query options.plugins→真 CLI 加载插件→skill 触发 e2e｜本机绿 26.4s；剥净 HOME 复跑降级 1/4 且挂起＝真 CLI 依赖实证（marker 扫描漏网、二次审计捕获）｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §五"
   },
   "minMatrix": 160

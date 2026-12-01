@@ -18,8 +18,9 @@ const EVID = "/tmp/w273-e2e";
 mkdirSync(EVID, { recursive: true });
 const dataDir = mkdtempSync(join(tmpdir(), "ccr-273e2e-"));
 process.env.CCR_DATA_DIR = dataDir;
-// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
-// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+// org/tasks 源沙盒补钉（DEV-134，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源（实测 1977-2493ms 事件
+// 循环阻塞）＋外部写者触发 checkpoint 失配全域重灌，打断断言窗（有外层源形态必串扰）
 mkdirSync(join(dataDir, "org"), { recursive: true });
 mkdirSync(join(dataDir, "tasks"), { recursive: true });
 process.env.CCR_ORG_DIR = join(dataDir, "org");
