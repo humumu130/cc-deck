@@ -3,9 +3,9 @@
 # 表测：ver_cmp 函数组 + 指针版本提取函数，awk 抽取自 check-release-supply.sh 正本
 #（锚定函数区——源改测试随动，对齐 test-deploygate.sh 先例）。
 # 集成测：假 git repo（tag 择最大）+ 假 KV server（python3 动态读状态目录）跑正本
-# 八态：全绿 / test-kv 断供 / apk-kv 断供（DEV-67 手机闸）/ 快照指针漂移 / apk 指针
+# 九态：全绿 / test-kv 断供 / apk-kv 断供（DEV-67 手机闸）/ 快照指针漂移 / apk 指针
 # 回落稳定名 / KV 不可达 fail-closed / ECS 文件面停摆（DEV-73 ④闸）/ ECS 清单双源
-# 漂移（DEV-73 ④闸）。
+# 漂移（DEV-73 ④闸）/ ECS 清单 >4095B 截断 fail-closed（DEV-124 ④闸补态）。
 # bash 3.2（macOS）语义下绿（#253 军规：禁 `$name<多字节>` 邻接）。
 set -uo pipefail
 RS="$(cd "$(dirname "$0")/.." && pwd)"
@@ -80,6 +80,35 @@ import http.server, os
 STATE = "$STATE"
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+    def _rng(self, size):
+        # ④闸 ECS 面仿真（DEV-124）：与 deploy/ecs-cc-apk/serve.py 的 _range 同款语义
+        #（正本改动时随动）——语法坏/last<first 忽略头 200 全量；起点越界/后缀 0 出
+        # 416；单区间 206。此前恒 200 全量，④闸的 206 接受分支与截断态零覆盖。
+        spec = self.headers.get("Range")
+        if not spec or not spec.startswith("bytes="):
+            return None
+        parts = spec[6:].split(",")
+        if len(parts) != 1:
+            return None
+        r = parts[0].strip()
+        if r.count("-") != 1:
+            return None
+        first, last = r.split("-", 1)
+        try:
+            if first == "":
+                n = int(last)
+                if n <= 0 or size == 0:
+                    return "bad"
+                return (max(0, size - n), size - 1)
+            start = int(first)
+            if start < 0 or start >= size:
+                return "bad"
+            end = size - 1 if last == "" else int(last)
+        except ValueError:
+            return None
+        if end < start:
+            return None
+        return (start, min(end, size - 1))
     def _snap_exe(self):
         ver = open(os.path.join(STATE, "snap-exe-ver.txt")).read().strip()
         fn = ("CC Deck_%s_x64-setup.exe" % ver).replace(" ", "%20")
@@ -94,7 +123,15 @@ class H(http.server.BaseHTTPRequestHandler):
             return 200, [("content-type", "application/json")], body
         if p == "/latest-test.json":
             body = open(os.path.join(STATE, "ecs-manifest.json"), "rb").read()
-            return 200, [("content-type", "application/json")], body
+            rng = self._rng(len(body))
+            if rng == "bad":
+                return 416, [("content-type", "application/json"),
+                             ("content-range", "bytes */%d" % len(body))], b""
+            if rng is None:
+                return 200, [("content-type", "application/json")], body
+            s, e = rng
+            return 206, [("content-type", "application/json"),
+                         ("content-range", "bytes %d-%d/%d" % (s, e, len(body)))], body[s:e + 1]
         if p == "/dl/cc-deck-snap-latest-setup.exe":
             return 200, [("content-disposition", self._snap_exe())], b""
         if p == "/dl/cc-deck-snap-latest.apk":
@@ -138,6 +175,11 @@ echo "$OUT" | grep -q "ECS :8888 文件面存活（latest-test.json=0.7.0-test.7
   && ok "集成·态1 ecs-file 绿行（DEV-73 ④闸）" 0 0 || ok "集成·态1 ecs-file 绿行（DEV-73 ④闸）" 1 0
 grep -q "supply: test-kv=0.7.0-test.70-nova apk-kv=0.7.0-test.70 ecs=0.7.0-test.70 snap=0.6.0-snap.9/0.6.0-snap.9" "$REPORT" \
   && ok "集成·态1 patrol-report 行格式" 0 0 || { ok "集成·态1 patrol-report 行格式" 1 0; tail -2 "$REPORT"; }
+# ④闸 206 分支断言（DEV-124 件3）：假 server 已对齐真 serve.py 的 Range 语义，探针
+# 形态 -r 0-1023 应答 206（此前假 server 恒 200，④闸的 206 接受分支零覆盖——真 ECS
+# 上 serve.py 对探针恒答 206，此处按真面口径断言）
+PROBE="$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -r 0-1023 "http://127.0.0.1:$PORT/latest-test.json")"
+ok "集成·④闸探针 206 分支（假 server Range 对齐真 serve.py）" "$PROBE" "206"
 
 # 态2 test-kv 断供（KV 停旧版；手机清单保持一致证明两闸互不串扰）
 printf '{"version":"0.7.0-test.67-nova","pub_date":"t","platforms":{}}' > "$STATE/manifest.json"
@@ -214,5 +256,19 @@ echo "$OUT" | grep -q "ECS 清单面停 0.7.0-test.67，KV 面 0.7.0-test.70（�
   && ok "集成·态8 漂移文案含两版本" 0 0 || ok "集成·态8 漂移文案含两版本" 1 0
 echo "$OUT" | grep -q "行动：重跑 scripts/publish-test-apk.sh 0.7.0-test.70（双源覆写）" \
   && ok "集成·态8 行动出口=publish 双源覆写" 0 0 || ok "集成·态8 行动出口=publish 双源覆写" 1 0
+
+# 态9 ECS 清单 >4095B 截断 fail-closed（DEV-124 件3：④闸探针 -r 0-4095 对超窗清单
+# 只带回前 4096B——截断 JSON 解析必须红，宁可误红不可漏绿；事故面=publish 侧 notes
+# 自束闸失守、清单涨过探针窗口后每轮巡检红面逼人收口）
+PAD="$(printf 'p%.0s' {1..4300})"
+printf '{"version":"0.7.0-test.70","channel":"test","url":"x","url_cf":"y","notes":"%s"}' "$PAD" > "$STATE/ecs-manifest.json"
+[ "$(wc -c < "$STATE/ecs-manifest.json" | tr -d ' ')" -gt 4096 ] \
+  && ok "集成·态9 夹具清单 >4095B" 0 0 || ok "集成·态9 夹具清单 >4095B" 1 0
+run_check
+ok "集成·态9 清单>4095B 截断 rc=1（fail-closed）" "$RC" 1
+echo "$OUT" | grep -q "ECS latest-test.json 可达（HTTP=206）但解析不出 version（清单被写坏/被截断？）" \
+  && ok "集成·态9 截断红文案（206 可达+解析失败）" 0 0 || ok "集成·态9 截断红文案（206 可达+解析失败）" 1 0
+echo "$OUT" | grep -q "行动：重跑 scripts/publish-test-apk.sh 覆写双源清单" \
+  && ok "集成·态9 行动出口=publish 覆写" 0 0 || ok "集成·态9 行动出口=publish 覆写" 1 0
 
 echo; echo "RELEASE-SUPPLY 测试: $pass passed, $fail failed"; [ "$fail" = 0 ]

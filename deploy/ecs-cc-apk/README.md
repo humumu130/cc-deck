@@ -60,7 +60,18 @@ curl -s --noproxy '*' -r 0-1023 -o /dev/null -w '%{http_code}\n' \
 - **Range/206 必须**：expo-app updates.ts 的 `.part` 断点续传认 206 才续；
   `publish-test-apk.sh` / `update-snap-dist.sh` / `release-publish.sh` 的探针都是
   `-r 0-0` / `-r 0-1023`。416 需带 `Content-Range: bytes */<size>`。
+- **Range 语义（DEV-124，RFC 9110）**：`last<first`（如 `bytes=50-10`）属语法非法
+  ——忽略整个 Range 头回 200 全量；416 只留给语法正确但不可满足的区间（起点越界/
+  后缀 0）。多区间/语法坏同样降级 200 全量。
+- **ETag/If-Range（DEV-124）**：每响应带强形式 ETag（size+mtime 复合，覆写换代必变
+  ——弱验证口径，不发 Last-Modified）；If-Range 按强比较：不匹配（含弱标签/日期
+  形态）则忽略 Range 回 200 全量，增量续传不拼接已换代的文件。
+- **访问日志限流（DEV-124）**：每请求一行 stderr 在进程内过 60 行/30s 滑动窗
+  （与 unit 的 journald 侧 LogRateLimit 同刻度），窗口恢复放行时补报被丢行数；
+  ERR 行（`_guard` 直写）不走闸、预算独立。
 - 仅根层普通文件：无目录列表、无子目录、无遍历（realpath 限制在 ROOT 内）。
 - 线程模型：`ThreadingMixIn`（ECS 是 Python 3.6.8，没有 3.7+ 的
   `ThreadingHTTPServer` 类——升级 Python 前别改 import）。
-- 本机自测：`python3 deploy/ecs-cc-apk/serve.py <port> <root>`（root 指向夹具目录）。
+- 本机自测：`python3 deploy/ecs-cc-apk/serve.py <port> <root>`（root 指向夹具目录）；
+  单测 `python3 deploy/ecs-cc-apk/test_serve.py`（本地探针，无 CI 引用——同
+  scripts/test-release-supply.sh 惯例）。
