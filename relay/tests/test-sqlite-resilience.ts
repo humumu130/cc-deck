@@ -42,6 +42,12 @@ const orgDir = join(root, "org");
 mkdirSync(dataDir, { recursive: true });
 mkdirSync(orgDir, { recursive: true });
 process.env.CCR_DATA_DIR = dataDir;
+// DEV-136（read-mode 存储入口闸落地后补钉，同 DEV-130 15 真竞态补钉式）：auditStore 内部
+// resolveDirs({dataDir}) 的 orgDir 缺省原指生产 ~/.cc-deck/org——本套件只钉 data 时静默把
+// 生产 org 灌进沙盒库；闸落地后即拒跑。tasks 同钉空沙盒（防 ~/.claude/tasks 3562 文件导入）。
+process.env.CCR_ORG_DIR = orgDir;
+mkdirSync(join(root, "tasks"), { recursive: true });
+process.env.CCR_TASKS_DIR = join(root, "tasks");
 const T = 1760000000000;
 const g1 = { id: "g-1", name: "serious", anchor_dir: "/fx/serious", status: "active", tier: "正经立项", headcount: [], role_defaults: {}, single_card: false, created_at: T + 1, updated_at: T + 2 };
 writeFileSync(join(orgDir, "projects.json"), JSON.stringify({ trust_light: false, groups: [g1] }, null, 2) + "\n");

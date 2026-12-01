@@ -104,6 +104,23 @@ const ROOT = pinSandbox("data-guard");
   process.env.CCR_DATA_DIR = savedData; process.env.CCR_ORG_DIR = savedOrg; process.env.CCR_TASKS_DIR = savedTasks;
 }
 
+// ---------- ⑦ read-mode 存储入口闸（DEV-127 审查 P2-1 补位，DEV-136） ----------
+{
+  const rm = (await import("node:fs")).readFileSync(join(process.cwd(), "src", "storage", "read-mode.ts"), "utf8");
+  assert(rm.includes('assertTestNotTouchingProd("dataDir", dirs.dataDir)'), "⑦ ensureStore 家族入口挂闸（第三个解析消费面——read-mode 导入通道）");
+  const prodHasData2 = productionDataPresent();
+  if (prodHasData2) {
+    // 本机真闸面：直调 ensureStore 带生产 orgDir → 抛错拒跑（闸在 open 建库之前，无落库副作用）
+    const { ensureStore, ensureStoreQuiet } = await import("../src/storage/read-mode.js");
+    assert(throws(() => ensureStore({ dataDir: join(ROOT, "data"), orgDir: join(productionHome(), "org"), tasksDir: join(ROOT, "tasks") })), "⑦ 测试进程 ensureStore 解析生产 orgDir → 抛错拒跑（导入通道封口）");
+    assert(throws(() => ensureStoreQuiet({ dataDir: join(productionHome(), "data"), orgDir: join(ROOT, "org"), tasksDir: join(ROOT, "tasks") })), "⑦ ensureStoreQuiet 生产 dataDir 同拦（1122 污染面）");
+    // 沙盒 dirs 直调零波及（钉档存储测试照常——test-c4/test-storage 族形态）
+    assert(!throws(() => ensureStoreQuiet({ dataDir: join(ROOT, "data"), orgDir: join(ROOT, "org"), tasksDir: join(ROOT, "tasks") })), "⑦ 沙盒 dirs 三值全隔离 → 闸静默（存储测试零波及）");
+  } else {
+    console.log("  ok - ⑦ CI 形态（无生产数据）闸静默——沙盒面由 ②/⑥ 覆盖");
+  }
+}
+
 rmSync(ROOT, { recursive: true, force: true });
 console.log(`\n== test-data-guard 汇总：${pass} ok / ${fail} FAIL ==`);
 if (fail > 0) process.exit(1);

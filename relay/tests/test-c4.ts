@@ -1,6 +1,8 @@
 // #292-B4 终批断言套件（B4a 影子面；B4b/c 随灰度步扩展）：
 //   §W 帧写透传：emitUpdated 触发 session 直写（shadow 模式），行落库+可比列与内存零差异
-//   §S 影子 20 轮：写→投影重灌→直写→再比对（投影覆盖直写→直写再覆盖，终态=内存态）循环零差异
+//   §S 影子 20 轮：写→投影重灌（flush 栅栏真落库）→直写→再比对（投影覆盖直写→直写再
+//   覆盖，终态=内存态）循环零差异——DEV-131 新发现①：无栅栏时投影腿在 setImmediate 队列
+//   未落库即被直写覆盖，S1 平凡真；DEV-136 补栅栏恢复实义
 //   §P 性能预算（R4）：100 帧单帧事务计时 P95<5ms（沙盒口径）
 //   §O off 旁路：CCR_SESSION_WRITE_MODE=off 零写（行数不变）
 //   §D 降级：json 档=旁路；库不可用=warn 一次+帧链不炸
@@ -41,7 +43,7 @@ cfg.token = "t";
 cfg.dataDir = process.env.CCR_DATA_DIR!;
 const bus = new EventBus({ persistPath: join(process.env.CCR_DATA_DIR!, "events.ndjson") });
 const sm = new SessionManager(bus, cfg);
-const { ensureStore, resolveDirs } = await import("../src/storage/read-mode.js");
+const { ensureStore, resolveDirs, flushShadowImportForTest } = await import("../src/storage/read-mode.js");
 const port = ensureStore(resolveDirs());
 const sw = await import("../src/storage/session-write.js");
 
@@ -78,6 +80,9 @@ console.log("§S 影子 20 轮（投影重灌↔直写互覆盖，终态=内存�
     (sm as unknown as { emitUpdated: (s: unknown, force: boolean) => void }).emitUpdated(cards.get(sid) as never, true);
     // 投影重灌（ensureStore 全量导入——session 域 checkpoint 失效时重灌覆盖直写行）
     ensureStore(resolveDirs());
+    // DEV-131 新发现①／DEV-136：bootfast3 后台导入栅栏——不 flush 时投影腿从未真正
+    // 落库即被直写覆盖（S1 平凡真）；栅栏让每轮重灌真发生，断言恢复实义
+    await flushShadowImportForTest(process.env.CCR_DATA_DIR);
     // 再帧写（直写覆盖回内存态）
     (sm as unknown as { emitUpdated: (s: unknown, force: boolean) => void }).emitUpdated(cards.get(sid) as never, true);
     const diffs = sw.shadowSessionDiff(port, st as never);
