@@ -29,7 +29,8 @@
 | 8795/8796 | test-relfix-s4 | 无脚本直跑 | 桥 8795＋LAN relay 8796 |
 | 8797 | test-cloud | matrix | 桥；17+ 套件 cfg 字面量 8797 但**不绑定**（ folklore，见约定 4） |
 | 8798 | test-005-cloud | watch | 桥；test-bridge 在开发机经 relay-env.json 落此口（非仓库内绑定） |
-| 8799 | test-ws | matrix | `CCR_PORT` 口；原 8799 五家互撞（account/approve-card/clidead/fb14/snapshot-parity），DEV-130 已迁出四家 |
+| 8799 | test-ws | matrix | `CCR_PORT` 口；原 8799 五家互撞（account/approve-card/clidead/fb14/snapshot-parity），DEV-130 已迁出五家 |
+| 8803 | test-readonlykill | 无脚本直跑 | `CCR_PORT` 口（`tests/test-readonlykill.ts:98`）；:106 `startServer` 真绑定 |
 | 8813 | test-s2b-devwatchdog | matrix | 桥 |
 | 8814 | test-delidem | 无脚本直跑 | |
 | 8816 | test-s2b-resume-yield | watch | 桥 |
