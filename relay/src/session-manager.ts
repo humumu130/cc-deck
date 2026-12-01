@@ -3439,20 +3439,31 @@ export class SessionManager {
     const s = this.sessions.get(id);
     if (!s) return;
     const entry: LogEntry = { ts: Date.now(), kind, text, tool, ...meta };
-    // #291 帧分类判活：external 咽喉口同口径——工具帧刷新、心跳帧（system 回显/
-    // user_message 注入）不刷。与 managed onLog 写点成对，别处裸 push logs 不存在
-    //（bridge 全部日志帧都过此口；扫描活动帧 bridge.ts:624 亦然）
-    if (kind === "tool_use" || kind === "tool_result") s.state.last_tool_use_at = meta?.occurred_at ?? entry.ts; // #291 审查 A-P2①：occurred_at（引擎真实活动时刻）优先，与端上本地刷新同口径——scan 回灌旧活动不虚胖窗口
     // #73 同 id 原地替换（与托管 onLog 同语义）：外部 CLI 转录把同一条消息的流式
     // 增长快照逐行落盘，bridge 按 message.id 识别增长链后复用稳定 id——中间快照
     // 替换既有条目而非新增，时间线不再增量刷屏。替换不占 500 条帽（新条目才计）
     const i = meta?.id ? s.logs.findIndex((e) => e.id === meta.id) : -1;
+    let stored: LogEntry; // 落表条目（顶替/追加两径的最终形态——帧与表同源）
     if (i >= 0) {
-      s.logs[i] = entry;
+      // DEV-133（#73 债转正）顶替时刻口径：顶替=同一逻辑条目的内容刷新，不是新
+      // 事件——ts 与 occurred_at 全套取被顶替条原值（无则保持无，不采纳重推携带
+      // 值：旧条原值是活录时刻的严格更优真值，重推的扫描窗 lastTs 只是近似）。
+      // 重推携带的 occurred_at 仅在无旧条可顶的追加路径生效（DEV-128 语义原样）。
+      // 否则跨 boot 重推（id 已收敛为稳定 id）把旧条 ts 洗成 boot 时刻——「并存」
+      // 由 id 收敛修，「洗时刻」由本口径修，两者合齐才是「重推顶替旧条」完整语义
+      const prev = s.logs[i];
+      stored = { ...entry, ts: prev.ts, occurred_at: prev.occurred_at };
+      s.logs[i] = stored;
     } else {
+      stored = entry;
       s.logs.push(entry);
       if (s.logs.length > 1500) s.logs.splice(0, s.logs.length - 1500); // W-INJECT④：500→1500 对齐重放/文件窗
     }
+    // #291 帧分类判活：external 咽喉口同口径——工具帧刷新、心跳帧（system 回显/
+    // user_message 注入）不刷。与 managed onLog 写点成对，别处裸 push logs 不存在
+    //（bridge 全部日志帧都过此口；扫描活动帧 bridge.ts:624 亦然）。取 stored.ts：
+    // 顶替径=被顶替条原值（工具帧被顶替不虚推活动时刻到当下）
+    if (kind === "tool_use" || kind === "tool_result") s.state.last_tool_use_at = meta?.occurred_at ?? stored.ts; // #291 审查 A-P2①：occurred_at（引擎真实活动时刻）优先，与端上本地刷新同口径——scan 回灌旧活动不虚胖窗口
     // W-DUTYBACKOFF-R2（t-059c971a test.4 实锤）：消费单点吃**全文**——external 链
     // pushExternalLog 的 text 恒 truncate 400（emitTranscriptEntry），DUTY_RECEIPT 行头
     // 在窗内而 JSON 尾出窗=parse 恒败→尾帧守卫（!endsWith("}")）跳过等下一帧→external
@@ -3465,7 +3476,7 @@ export class SessionManager {
       ? (entry as { full: string }).full
       : typeof (entry as { text?: unknown }).text === "string" ? (entry as { text: string }).text : "";
     this.maybeConsumeDutyReceipt(id, dutyText);
-    this.bus.emit(id, "SESSION_LOG", entry);
+    this.bus.emit(id, "SESSION_LOG", stored); // DEV-133：帧发落表形态（顶替径携带保真 ts/occurred_at——回放与端上同源）
   }
 
   /** W-DUTYBACKOFF 刀3（D2 收尾）：DUTY_RECEIPT 协议消费单点——值守回合产出的末行

@@ -44,6 +44,8 @@
 
 - Fix A：`relay/src/index.ts`（-28/+1 行）、`relay/src/storage/session-write.ts`（+~35 行含函数搬运，逻辑零改只修 :407 字段引用）、新增测试文件。不触 cloud-client.ts（DEV-107 红线）、不触 web 设置页（W2-2 错峰件）。
 - Fix B：`relay/src/bridge.ts`（±10 行）+ `web-console/js/session-domain.js` 显示取值两处（±4 行，web 面改动走 `scripts/deploy-web.sh` 同步纪律）。
+
+> **DEV-133 落地注记（2026-12-01）**：上文「#73 同 id 替换语义收敛可另立 P2 备案」已转正交付——重推 id 从 `xstream-<BOOT>-n`（boot 戳＋计数）改为内容寻址纯函数 `xstreamLogId(sid, msgId, kind)`（sha256 前 16 hex），跨 boot 确定性稳定；配 `pushExternalLog` 顶替时刻口径（顶替条 ts/occurred_at 全套取被顶替条原值）＋回放层 payload ts 优先，重推顶替旧条且不被洗成 boot 时刻。回归件 `relay/tests/test-xstream-boot-id.ts`（28 断言，A-E 五节）。
 - 数据面：**无需迁移**——events.ndjson（及 `CCR_EVENTS_ARCHIVE=on` 的归档段）本就是 timeline 权威，Fix A 只是让 boot 重新读到它；历史「塌陷」显示不可逆但源数据未损失。
 
 ## 成本与收益
