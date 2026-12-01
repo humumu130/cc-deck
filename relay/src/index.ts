@@ -913,6 +913,8 @@ if (process.env.CCR_WATCH_FEED !== "0" && process.env.CCR_PATROL !== "0" && read
 // CCR_QUOTA_MS（缺省 5min）。云推腿与 patrol 升级腿同通道（pushCloudAlertAll），
 // 但不受 patrol 闸连坐（独立能力域——巡查关≠额度哨兵哑）。SNAPSHOT.usage_quota
 // 经 __ccQuotaPayload 挂口（ws-server/cloud-client 同源读，#117 教训）。
+// DEV-126②：usageQuota 闸语义=拦拍不拦定时器（闸开热启/闸关重开即恢复，均无需
+// 重启）；CCR_QUOTA=0 才是「不 start」的应急停。
 {
   const quotaWatch = new QuotaWatchModule(mgr, {
     dataDir: cfg.dataDir,
@@ -936,8 +938,15 @@ if (process.env.CCR_WATCH_FEED !== "0" && process.env.CCR_PATROL !== "0" && read
       : {}),
   });
   (globalThis as unknown as { __ccQuotaPayload?: () => unknown }).__ccQuotaPayload = () => quotaWatch.payload();
-  if (process.env.CCR_QUOTA !== "0" && readPluginConfig().usageQuota) quotaWatch.start();
-  else console.log("[quota] usageQuota 关或 CCR_QUOTA=0——用量额度哨兵禁用");
+  // DEV-126② 开关不对称修复：usageQuota 闸只拦拍不拦 start（cycleOnce 首行 enabled()
+  // 整拍 no-op、payload=null），闸关启动也建定时器——运行时重开即恢复，设置卡「重开
+  // 即恢复，无需重启 relay」的既有承诺对「启动时闸关」形态也成立（旧形态此处不
+  // start，重开无唤醒路径，须重启）。仅 CCR_QUOTA=0 应急停不 start（kill-switch
+  // 语义：连采集拍都不跑）。
+  if (process.env.CCR_QUOTA !== "0") {
+    quotaWatch.start();
+    if (!readPluginConfig().usageQuota) console.log("[quota] usageQuota 闸关——定时器待命（设置页重开即恢复，无需重启 relay）");
+  } else console.log("[quota] CCR_QUOTA=0——用量额度哨兵应急停（不建采集定时器）");
 }
 // DEV-23 暖读配套：spawn 系引擎登录态探针异步预热一次（此后暖读见过期自续探）——
 // 冷缓存同步 spawnSync 是 SNAPSHOT 首连 5s 冻结根因（settings-ws 本地红实锤）
