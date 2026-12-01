@@ -126,14 +126,16 @@ const BIG = REPLAY_SYNC_MAX + REPLAY_YIELD_EVERY + 7; // 132 帧：首块同步 
 for (let i = 0; i < BIG; i++) bus.emit(`sess-b2-${i % 3}`, "SESSION_LOG", { kind: "system", text: `b2-bulk-${i}` });
 phonesMap().get(phoneDev)!.active = false; // 直拨状态（单元口径）：下一拍 ping 走 resume 补发
 await wait(50);
-const logBefore = countType("SESSION_LOG");
-sendSealed({ t: "ping", last_seq: 1 }); // replayAfter(1) = BIG 帧 → 快路径分块泵
-assert(
-  await waitFor(() => countType("SESSION_LOG") >= logBefore + BIG, 15_000),
-  `大 replay（${BIG} 帧）分块让路下全部到达（不丢帧）`,
-);
-// 灌 BIG 帧占 seq 1..BIG；ping last_seq=1 → replayAfter(1) = seq 2..BIG（BIG-1 帧跨 4 块）
+// 计数锚＝replayable 精确值（BIG-1）：灌 BIG 帧占 seq 1..BIG，replayAfter(1) 只含
+// seq 2..BIG——CI 返修教训（#196 首红）：按 BIG 计的锚在本地被 read-mode 重灌的
+// 额外 SESSION_LOG 噪声喂出假绿（重载机重灌与 W1 窗重叠），干净 runner 上差一即露
 const REPLAYABLE = BIG - 1;
+const logBefore = countType("SESSION_LOG");
+sendSealed({ t: "ping", last_seq: 1 }); // replayAfter(1) = REPLAYABLE 帧 → 快路径分块泵
+assert(
+  await waitFor(() => countType("SESSION_LOG") >= logBefore + REPLAYABLE, 15_000),
+  `大 replay（${REPLAYABLE} 帧）分块让路下全部到达（不丢帧）`,
+);
 assert(await waitFor(() => countType("SESSIONS_RECONCILE") > 0, 8_000), "对账尾巴在补发末块后到达（泵 sendTail）");
 const reconcileIdx = inbox.findIndex((m) => m.type === "SESSIONS_RECONCILE");
 const lastBulkIdx = inbox.map((m) => m.seq ?? 0).lastIndexOf(BIG); // 补发段最末帧 seq
