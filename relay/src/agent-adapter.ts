@@ -504,7 +504,7 @@ export class AgentSession {
   // 重建 adapter（看门狗恢复/auto-revive/消息复活都是热路径）时 blockSeq 归零，
   // 同会话新旧回合撞 id，被中断回合的条目被新回合流式块顶掉（真链路实锤：同一
   // relay 先后两个 CLI 的 id 共享前缀）。改实例级 + 随机尾段，跨重建永不相撞；
-  // bridge.ts XSTREAM_BOOT 为单例+会话级计数（进程内不重置）无此险，不动
+  // bridge.ts 增长链 id 已内容寻址化（DEV-133，旧 XSTREAM_BOOT 戳退役）无此险，不动
   private readonly adapterBoot = mintAdapterBoot();
   private blockSeq = 0;
   private streamIdx = new Map<number, string>();
