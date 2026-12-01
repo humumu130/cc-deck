@@ -2,7 +2,7 @@
 // 覆盖：LAN 信道配对 → 云通道 hello/SNAPSHOT → 命令+ACK 密文往返 → 实时事件
 // 加密下发 → 断线后 last_seq 补发 → 未配对设备静默拒收。
 // data 目录隔离在临时目录，不污染 relay/data 的真实云身份。
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -50,6 +50,18 @@ process.chdir(dataDir);
 // 沙盒铁律：chdir 兜底挡不住被继承的 CCR_DATA_DIR（env 优先级更高，2026-09-28 事故
 // 实证）——显式钉 env 才是真隔离
 process.env.CCR_DATA_DIR = dataDir;
+// org/tasks 源沙盒补钉（DEV-127）：read-mode 的 resolveDirs 缺省与 org.ts orgDir() 的
+// 「CCR_DATA_DIR 隔离→org 随 data 走」联动（W-SANDBOXFIX P1-1）不同步——不钉 env 时
+// 存储层恒指真实 ~/.cc-deck/org + ~/.claude/tasks：首读把生产 org/任务全量灌进测试
+// 库（实测 3.4-8s 霸占事件循环），且本机生产 relay 并发写 org 源即触发「checkpoint
+// 失配→十表全清+全域重灌」，打断 hello→SNAPSHOT/wan/USER_NOTE 等 4s waitFor 断言窗
+// （重载机假红／静窗假绿，同根两症）。钉进 dataDir 子目录＝随尾 rmSync 一并清理，
+// 两源恒空＝导入 ms 级、外部写者彻底绝缘（同 test-watchdog org 沙盒 + test-c2~c5
+// CCR_TASKS_DIR 空目录隔离先例）。
+mkdirSync(join(dataDir, "org"));
+mkdirSync(join(dataDir, "tasks"));
+process.env.CCR_ORG_DIR = join(dataDir, "org");
+process.env.CCR_TASKS_DIR = join(dataDir, "tasks");
 delete process.env.CC_DECK_PLUGIN;
 delete process.env.CCR_EMPLOYEE_CONFIG_DIR;
 process.env.CCR_CLOUD_URL = `ws://127.0.0.1:${BRIDGE_PORT}/cloud`;
