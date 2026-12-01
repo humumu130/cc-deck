@@ -56,6 +56,7 @@ import {
 import type { SeatGateContext } from "./projects.js"; // W-SMIMPL ①：席位门单源判据
 import { autoTierOf, recordWouldDo } from "./auto-tiers.js"; // observe3：自主动作三档（boot converge 挂档点）
 import { fetchPrCommentsViaGh, runPrCommentCycle, type PrComment, type PrCommentCycleResult } from "./pr-comment-trigger.js"; // W-PRBACKFLOW：PR 评论回流（纯函数面在彼，消费面在此——无环：trigger 只依赖 org/auto-tiers/subfanout）
+import { parseReviewFindings, buildReviewReworkMessage, buildDegradedReworkMessage, resolveReviewReworkTarget, readReviewReworkCursor, appendReviewReworkCursor } from "./review-findings.js"; // W2-6（DEV-104）：审查回执结构化四段式（纯函数面在彼；org/subfanout 依赖无环）
 import { EFFECTIVE_TO_MANAGED, engineCapabilityState, evaluatePermission, normalizeLegacyPermissionMode, permDenyMessage, permissionPolicyEnabled } from "./permission-policy.js";
 import type { PermissionAuditRow } from "./permission-audit.js";
 import { catalogReadyEngines } from "./engine-catalog.js";
@@ -7105,6 +7106,55 @@ ${lines.join("\n")}
       }
       appendDutyFeedLog({ ts: Date.now(), kind: "flush", text: `补投 ${items.length} 条空窗期积压事件`, target, routed: "delivered" });
     } catch { /* 尽力而为 */ }
+  }
+
+  // ---------- W2-6（DEV-104）：审查回执结构化四段式 → 机械返修单注入 ----------
+  // 落盘边（ws-server /api/deliver 的 review-*.md 登记）调本方法：cc-review 块解析
+  // → 两键寻址交付会话 → notifyConfirm 既有通道注入（PR 评论回流同款，不新建通道）。
+  // 全模式尽力而为不阻断（deliver 主路径零依赖本方法成功）；全模式 chain-audit 一行
+  // 留痕（含降级路径——卡面红线「审查者不按格式写→原文注入不阻断」的可观测面）。
+  // 幂等（I2）：review-rework-cursor 按回执绝对路径记一行——deliver 重放只投一次。
+  injectReviewRework(receiptPath: string): { mode: "structured" | "degraded" | "pm-fallback" | "dup" | "skip" | "fail"; detail: string; findings: number } {
+    const name = receiptPath.split(/[\\/]/).pop() ?? receiptPath;
+    try {
+      if (readReviewReworkCursor()[receiptPath]) {
+        return { mode: "dup", detail: "幂等跳过（cursor 在册——deliver 重放同回执不重投）", findings: 0 };
+      }
+      let text = "";
+      try { text = readFileSync(receiptPath, "utf-8"); } catch {
+        return { mode: "skip", detail: "回执不可读（登记边竞态/路径已变）——不阻断", findings: 0 };
+      }
+      const parsed = parseReviewFindings(text);
+      const msg = parsed.structured
+        ? buildReviewReworkMessage(name, parsed.findings)
+        : buildDegradedReworkMessage(name, text);
+      const target = resolveReviewReworkTarget(text);
+      if (target && this.notifyConfirm(target.sessionId, msg)) {
+        const mode = parsed.structured ? "structured" : "degraded";
+        this.emitChainAudit("review-rework-inject", `${mode}｜${name} → 交付会话 ${target.sessionId.slice(0, 12)}（via ${target.via}，单 ${target.dispatchId.slice(0, 8)}${parsed.structured ? `，条目 ${parsed.findings.length}（${parsed.blocks} 块）` : "，原文降级注入"}）`);
+        appendReviewReworkCursor(receiptPath, { ts: Date.now(), mode, via: target.via, ...(parsed.structured ? { findings: parsed.findings.length } : {}) });
+        console.log(`[review-rework] ${mode} 注入 ${target.sessionId.slice(0, 12)}（${name}，via ${target.via}${parsed.structured ? `，${parsed.findings.length} 条` : "，降级原文"}）`);
+        return { mode, detail: `已注入交付会话 ${target.sessionId.slice(0, 12)}（via ${target.via}）`, findings: parsed.structured ? parsed.findings.length : 0 };
+      }
+      // 无归属/在册但不在册（断档窗）→ PM 回落（现行为保底：值守 PM 人读回执分诊）——
+      // 不算故障，照记审计（PM 回落同样进 cursor：同回执重放不再二次打扰 PM）
+      const pmTxt = `审查回执 PM 回落｜${name}（${parsed.structured ? `结构化 ${parsed.findings.length} 条` : "降级：无结构化块，原文人读"}）——交付会话机械寻址未命中（${target ? "承接会话不在册" : "两键未命中/单不在途"}），返修映射转 PM 分诊`;
+      if (this.leaderId && this.notifyConfirm(this.leaderId, pmTxt)) {
+        this.emitChainAudit("review-rework-inject", `pm-fallback｜${name} → leader 定向（${target ? "承接会话不在册" : "寻址未命中"}）`);
+      } else {
+        this.upsertNotification("system", `review-rework-${name}`, this.leaderId ?? "leaderless", {
+          title: "审查回执 PM 回落", body: pmTxt.slice(0, 300), severity: "waiting", group: "attention", actionable: true, domain: "dispatch", returnPath: "/",
+        });
+        this.emitChainAudit("review-rework-inject", `pm-fallback｜${name} → 通知账兜底（leader 不在岗）`);
+      }
+      appendReviewReworkCursor(receiptPath, { ts: Date.now(), mode: "pm-fallback", ...(parsed.structured ? { findings: parsed.findings.length } : {}) });
+      console.log(`[review-rework] pm-fallback（${name}，${target ? "承接会话不在册" : "寻址未命中"}）`);
+      return { mode: "pm-fallback", detail: target ? "承接会话不在册，回落 PM" : "交付会话寻址未命中，回落 PM", findings: parsed.structured ? parsed.findings.length : 0 };
+    } catch (e) {
+      // 注入链任何异常不向上抛（deliver 主路径零依赖）——留痕后吞
+      try { this.emitChainAudit("review-rework-inject", `fail｜${name}：${e instanceof Error ? e.message : String(e)}`); } catch { /* 留痕尽力而为 */ }
+      return { mode: "fail", detail: `异常不阻断：${e instanceof Error ? e.message : String(e)}`, findings: 0 };
+    }
   }
 
   private dutyLostTimer: ReturnType<typeof setInterval> | null = null;

@@ -1673,5 +1673,7 @@ export const CHAIN_AUDIT_ACTIONS = [
   "headless-spawn-failed", // 验收②：拉起失败升级（/api/notify 语义告警 PM——单留队列退避重试，绝不静默）
   "headless-reattach", // 返修 fix1（P1-1）：重启窗 headless 孤儿重挂——pid 活跳过清扫/在途计数回填/pid 退按 rc 落盘还原 exit 语义收口
   "dispatch-lock-gc", // 验收⑤：终态单锁 GC/弃单哨兵锁清（119min 死等形态退役——收口边清锁漏网兜底）
+  // ---- W2-6（DEV-104）：审查回执结构化四段式——返修指令注入链（全模式一行留痕） ----
+  "review-rework-inject", // cc-review 结构化块→机械返修单注入交付会话（notifyConfirm 既有通道）；degraded=降级原文注入；pm-fallback=无归属/不在册回落 PM
 ] as const;
 export type ChainAuditAction = (typeof CHAIN_AUDIT_ACTIONS)[number];

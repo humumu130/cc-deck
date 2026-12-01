@@ -1412,6 +1412,10 @@ export function startServer(
           // =PM 该动了）；空位入 pending。尽力而为不阻断登记响应。
           if (r.ok && /(^|\/)review-[^/]+\.md$/i.test(validated.path.replace(/\\/g, "/"))) {
             try { mgr.emitDutyFeedEvent("review-receipt", `审查回执落盘：${validated.path.split("/").pop()}`); } catch { /* 尽力而为 */ }
+            // W2-6（DEV-104）：结构化四段式解析→机械返修单注入交付会话（notifyConfirm
+            // 既有通道）；审查者不按格式写→降级原文注入不阻断，全模式 chain-audit 留痕。
+            // 尽力而为：注入链任何结果不影响登记响应。
+            try { mgr.injectReviewRework(validated.path); } catch { /* 尽力而为 */ }
           }
           res.writeHead(r.ok ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(respBody));
         } catch {

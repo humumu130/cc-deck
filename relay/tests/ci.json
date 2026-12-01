@@ -41,6 +41,7 @@
     "test:ghrepo",
     "test:graceful-exit",
     "test:dutywire",
+    "test:reviewfindings",
     "test:engsec",
     "test:history",
     "test:inboxv1",
