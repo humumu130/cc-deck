@@ -1365,9 +1365,12 @@ function connectLan(ctx) {
             patchQuotaCard();
           } catch (_) { /* 拉取失败零打扰：保占位渲染（动作后再试） */ }
         }
+        /* DEV-126③：写面回布尔（true=落定生效）——调用方 toast 等落定后再弹：成功才
+         * 弹「已保存/已开启」，失败由此处单弹错误 toast（旧形态调用方 void 不 await，
+         * 失败时先「已保存」再「保存失败」双 toast 连弹）。 */
         async function writeQuotaCfg(params) {
           const base = quotaApiUrl();
-          if (!base) { showToast("relay token 未就绪，设置未保存", "error"); return; }
+          if (!base) { showToast("relay token 未就绪，设置未保存", "error"); return false; }
           try {
             const qs = new URLSearchParams(params).toString();
             const r = await fetch(base + "&" + qs, { method: "POST", signal: AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined });
@@ -1377,7 +1380,8 @@ function connectLan(ctx) {
             if (j.quotaThresholds && Number.isFinite(Number(j.quotaThresholds.warn))) QUOTA_CFG.warn = Number(j.quotaThresholds.warn);
             if (j.quotaThresholds && Number.isFinite(Number(j.quotaThresholds.stop))) QUOTA_CFG.stop = Number(j.quotaThresholds.stop);
             patchQuotaCard();
-          } catch (_) { showToast("额度设置保存失败（relay 不可达）", "error"); }
+            return true;
+          } catch (_) { showToast("额度设置保存失败（relay 不可达）", "error"); return false; }
         }
 
         /* W-SETTINGS3 批2：组尾注释降回灰字内联（视觉清单：全宽橙描边提示框非 V3 语言）；#270 文案精简——与卡内同义注释去重，仅保留卡内一行 */
@@ -1484,14 +1488,20 @@ function connectLan(ctx) {
         // W2-1（DEV-71）：额度双阈值输入——change（失焦/回车）即写 relay，域外值由 relay
         // 钳位回正（patchQuotaCard 回显矫正值）。倒挂（warn≥stop）由 readQuotaThresholds
         // 矫正后回显，不在端上硬拦（与 relay 单一矫正口径一致）。
+        // DEV-126③：「已保存」toast 等写落定后弹（成功才弹）；失败=writeQuotaCfg 单弹
+        // 错误 toast＋输入回显旧值（未生效不装已生效）。
         body.addEventListener("change", (event) => {
           const inp = event.target.closest("input[data-quota-warn], input[data-quota-stop]");
           if (!inp) return;
           const key = inp.hasAttribute("data-quota-warn") ? "usageQuotaWarnPct" : "usageQuotaStopPct";
           const v = Math.round(Number(inp.value));
           if (!Number.isFinite(v) || v < 1 || v > 100) { inp.value = String(inp.hasAttribute("data-quota-warn") ? QUOTA_CFG.warn : QUOTA_CFG.stop); showToast("阈值需 1-100 的整数", "error"); return; }
-          void writeQuotaCfg({ [key]: String(v) });
-          showToast("额度阈值已保存（" + v + "%）");
+          void (async () => {
+            // 成功文案读服务端矫正回显值（QUOTA_CFG 已吃响应）——倒挂/域外被 relay 钳位
+            // 后，toast 与卡片回显一致，不报未被采信的请求值（审查 P3-6）
+            if (await writeQuotaCfg({ [key]: String(v) })) showToast("额度阈值已保存（" + (inp.hasAttribute("data-quota-warn") ? QUOTA_CFG.warn : QUOTA_CFG.stop) + "%）");
+            else inp.value = String(inp.hasAttribute("data-quota-warn") ? QUOTA_CFG.warn : QUOTA_CFG.stop);
+          })();
         });
         // W2-1：初始拉真值补位（静态段渲染用缺省占位）——setTimeout 0 待闭包 let 变量
         //（relayToken 等）求值完成后跑（本段渲染先于其声明行执行，直调会 TDZ）。
@@ -1515,8 +1525,16 @@ function connectLan(ctx) {
             quotaToggle.classList.toggle("active", next);
             quotaToggle.setAttribute("aria-pressed", String(next));
             QUOTA_CFG.on = next;
-            void writeQuotaCfg({ usageQuota: next ? "1" : "0" });
-            showToast("额度采集与告警已" + (next ? "开启" : "关闭"));
+            // DEV-126③：成功 toast 等写落定后弹；失败回滚开关态（错误 toast 由
+            // writeQuotaCfg 单弹——旧形态 void 不 await，先弹「已开启/已关闭」双 toast）
+            void (async () => {
+              if (await writeQuotaCfg({ usageQuota: next ? "1" : "0" })) showToast("额度采集与告警已" + (next ? "开启" : "关闭"));
+              else {
+                quotaToggle.classList.toggle("active", !next);
+                quotaToggle.setAttribute("aria-pressed", String(!next));
+                QUOTA_CFG.on = !next;
+              }
+            })();
             return;
           }
           if (toggle) {

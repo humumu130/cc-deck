@@ -364,6 +364,15 @@ console.log("§A 静态锚（relay/web/expo 四面）：");
     ok(/--status-working-glow: rgba\(255,210,77,\.5\);/.test(tokCss) && /--status-working-glow: rgba\(255,176,32,\.3\);/.test(tokCss) && !/working-glow: rgba\(53,220,151/.test(tokCss) && !/working-glow: rgba\(22,141,96/.test(tokCss), "DEV40R-5 working-glow 双主题黄相（⑂/agdot 呼吸光圈绿残留——审查B P2；绿值复活即红）");
 }
 
+// ---- §A-DEV126 DEV-71 P3 批修锚（review-dev71-w21-usage P3-2/P3-3：哨兵开关不对称＋额度设置 toast 双弹） ----
+{
+    const sd = readFileSync(join(root, "web-console", "js", "settings-domain.js"), "utf-8");
+    ok(!sd.includes("void writeQuotaCfg"), "DEV126-1 额度写面 await 落定（`void writeQuotaCfg` 未 await 旧形态零残留——失败时先「已保存」再「保存失败」双 toast 的根体）");
+    ok(sd.includes("if (await writeQuotaCfg({ [key]: String(v) }))") && sd.includes('if (await writeQuotaCfg({ usageQuota: next ? "1" : "0" }))') && sd.includes('showToast("额度设置保存失败（relay 不可达）", "error"); return false;'), "DEV126-2 双阈值/总开关成功 toast 均等写落定后弹（失败=writeQuotaCfg 单错误 toast＋开关/输入回滚回显旧值）");
+    const idx = readFileSync(join(root, "relay", "src", "index.ts"), "utf-8");
+    ok(!idx.includes("readPluginConfig().usageQuota) quotaWatch.start()") && idx.includes('if (process.env.CCR_QUOTA !== "0") {') && idx.includes("定时器待命（设置页重开即恢复，无需重启 relay）"), "DEV126-3 哨兵开关对称（usageQuota 闸只拦拍不拦 start——闸关启动也建定时器、运行时重开即恢复；旧不对称条件 `…usageQuota) quotaWatch.start()` 复活即红；仅 CCR_QUOTA=0 应急停不 start）");
+}
+
 console.log(`\n§P-§A：${pass} ok / ${fail} FAIL`);
 if (fail > 0) { console.error(`FAIL：共 ${fail} 条未过`); process.exit(1); }
 console.log("\n全部通过：#291 帧分类判活（心跳≠工作·帧分类单判据 15min 窗+turn 生命周期状态机收口）");
