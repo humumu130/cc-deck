@@ -189,11 +189,15 @@ section("\nS4 A-1/B-F1 删卡墓碑");
 // ---------- S5（B-F2）：dbRowsToReplayed 字段级回退（title 不回退 UUID） ----------
 section("\nS5 B-F2 字段级合并");
 {
+  // DEV-128（DEV-125 施工图 Fix A）：合并块自 index.ts 出舱 session-write.ts
+  // #mergeDbOverReplayed——源码锚随迁（index.ts 留调用行，合并体锚 session-write.ts）
   const idx = readFileSync(new URL("../src/index.ts", import.meta.url), "utf-8");
-  ok(idx.includes("fieldFallback"), "S5a index.ts boot-from-db 字段级合并（源码锚）");
-  ok(idx.includes("dbTitleMissing") && idx.includes("prev.state.title"), "S5b title 缺失信号判据（空/8 位前缀）回落回放值");
+  const sws = readFileSync(new URL("../src/storage/session-write.ts", import.meta.url), "utf-8");
+  ok(idx.includes("mergeDbOverReplayed") && sws.includes("export function mergeDbOverReplayed"), "S5a index.ts boot-from-db 切源合并调用＋出舱函数体（源码锚，DEV-128 出舱后锚随迁）");
+  ok(sws.includes("dbTitleMissing") && sws.includes("prev.state.title"), "S5b title 缺失信号判据（空/8 位前缀）回落回放值");
   // 行为断言：pre-flip 形状库行（无 title）+回放行有真 title→合并后保 title
-  // （转换器本身不管合并；合并逻辑在 index.ts 内联——此处锁判据函数的行为面经
+  // （转换器本身不管合并；合并逻辑已出舱 session-write.ts#mergeDbOverReplayed，
+  // 组合面由 test-boot-from-db-logs 锁——此处锁判据函数的行为面经
   // dbRowsToReplayed 直测：importer 形状行 title 还原=id.slice(0,8)=缺失信号成立）
   const { createSqlitePort } = await import("../src/storage/sqlite.js");
   const { runMigrations } = await import("../src/storage/migrator.js");

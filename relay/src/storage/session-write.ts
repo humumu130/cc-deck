@@ -263,3 +263,54 @@ export function dbRowsToReplayed(port: StoragePort): Map<string, { state: Record
   }
   return out;
 }
+
+/** #292-B4c 切源合并（DEV-125 施工图 Fix A 出舱，原内联于 index.ts 启动序）：
+ *  dbRowsToReplayed 的库行卡合并进回放卡 Map——库行结构列（status/时间戳/gid）权威，
+ *  runtime 域字段（title/summary/stats/logs）库缺失/占位时回落回放值。出舱动机：
+ *  合并逻辑内联在启动序里隔离单测够不着（DEV-125「隔离单测不复现」的结构性原因），
+ *  出舱后合并组合面可测（tests/test-boot-from-db-logs.ts）。
+ *  DEV-125 根修：logs 兜底此前读 prev.state.logs——SessionState 无 logs 字段（types.ts），
+ *  条件恒 false 死代码（生产 boot 日志「runtime 域回放兜底 0」签名，2026-12-01
+ *  10:26 实录 100/100 会话时间线被清）。本函数修为 prev.logs（ReplayedSession 顶层
+ *  字段，history.ts reduceHistory 产物，逐条 ts=events.ndjson 原值）——切源不再清空
+ *  回放时间线，web-console 历史「全部显示现在」塌陷根除。
+ *  返回计数供 boot 日志（index.ts 单行调用）：dbRows/merged/fieldFallback（title＋logs
+ *  两类 runtime 域回放兜底合计）。 */
+export function mergeDbOverReplayed(
+  port: StoragePort,
+  replayed: Map<string, { state?: Record<string, unknown>; logs?: unknown[] }>,
+): { dbRows: number; merged: number; fieldFallback: number } {
+  const fromDb = dbRowsToReplayed(port);
+  let merged = 0;
+  let fieldFallback = 0;
+  for (const [id, rs] of fromDb) {
+    if (!replayed.has(id)) { replayed.set(id, rs); merged++; }
+    else {
+      // #292-cutover-P1（B-F2）：字段级合并——pre-flip 库行 runtime_state_json 是
+      // importer 形状（无 title/action_summary），无条件覆盖=历史标题回退 UUID 前
+      // 缀/摘要变占位文案。规则：DB 行结构列（status/时间戳/gid）权威，runtime 域
+      // 字段 DB 缺失/占位时回落回放值（title 空/8 位前缀、summary=「（库恢复）」、
+      // stats 全零视为缺失信号）
+      const prev = replayed.get(id);
+      if (prev?.state) {
+        const ns = rs.state as Record<string, unknown>;
+        const dbTitle = typeof ns.title === "string" ? ns.title : "";
+        const dbSummary = typeof ns.action_summary === "string" ? ns.action_summary : "";
+        const dbTitleMissing = !dbTitle || dbTitle === id.slice(0, 8);
+        const dbSummaryMissing = !dbSummary || dbSummary === "（库恢复）";
+        const statsZero = (ns.stats as { files_changed?: number } | undefined)?.files_changed === 0
+          && (ns.stats as { lines_added?: number } | undefined)?.lines_added === 0;
+        if (dbTitleMissing && typeof prev.state.title === "string" && prev.state.title) { ns.title = prev.state.title; fieldFallback++; }
+        if (dbSummaryMissing && typeof prev.state.action_summary === "string" && prev.state.action_summary) ns.action_summary = prev.state.action_summary;
+        if (statsZero && prev.state.stats && typeof prev.state.stats === "object") ns.stats = prev.state.stats;
+        // DEV-125 Fix A：logs 兜底修活——prev.logs（ReplayedSession 顶层字段），
+        // 非 prev.state.logs（SessionState 无此字段=恒 false 死代码）。回放 logs 逐条
+        // ts=events.ndjson 原值，切源合并保它=时间线不塌「现在」；计入 fieldFallback
+        // （runtime 域回放兜底合计口径，boot 日志「兜底 >0」即本修生效签名）
+        if (Array.isArray(prev.logs) && prev.logs.length > 0) { rs.logs = prev.logs; fieldFallback++; }
+      }
+      replayed.set(id, rs); // 结构列仍库行权威（直写终态>压缩回放态）
+    }
+  }
+  return { dbRows: fromDb.size, merged, fieldFallback };
+}
