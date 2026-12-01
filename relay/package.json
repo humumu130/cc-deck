@@ -221,6 +221,7 @@
     "test:doctor": "tsx tests/test-doctor.ts",
     "test:cloud-hbthrottle": "tsx tests/test-cloud-hbthrottle.ts",
     "test:cloud-parktimer": "tsx tests/test-cloud-parktimer.ts",
+    "test:cloud-parkping": "tsx tests/test-cloud-parkping.ts",
     "test:data-guard": "tsx tests/test-data-guard.ts",
     "test:swapguard": "node tests/test-swapguard.mjs",
     "test:dev39": "tsx tests/test-dev39.ts",
