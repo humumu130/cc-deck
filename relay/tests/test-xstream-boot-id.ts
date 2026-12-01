@@ -9,7 +9,10 @@
 //   §C 重启重推 A/B 主断言（真链）：boot1（Bridge A 转录扫描）落条 → 帧流回放
 //      reduceHistory＋mgr.adopt（= index.ts boot 序等价）→ boot2（Bridge B 全新
 //      实例，transcriptOffsets 空 = 首读重推）→ 单条、id 不变、ts 原值。
-//      修前形态（boot 戳计数 id）：重推必得新 id → 旧条＋副本并存 → 本节全红
+//      修前形态（boot 戳计数 id）：重推必得新 id → 旧条＋副本并存 → 本节全红。
+//      注记（审查 P3③）：本节双 Bridge 同进程——若 BOOT 复辟为 static（进程级），
+//      双实例计数器同起点→同 id→C5/C6 假绿，对该复辟形态有盲区；「静态 BOOT
+//      复辟」的防护力以跨进程真进程探针（回执 A/B 证据）为准
 //   §D 停机增长自愈：relay 停机窗口转录继续增长 → 增量扫描带更长文本原位顶替
 //   §E 回放层保真：boot1＋boot2 帧流合并回放（两纪元 seq 错开），顶替条
 //      ts=payload 原值而非顶替帧信封时刻——口径穿透回放层
