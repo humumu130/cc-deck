@@ -23,6 +23,12 @@ mkdirSync(join(root, "artifacts"), { recursive: true });
 mkdirSync(join(root, "data"), { recursive: true });
 process.env.CCR_ARTIFACTS_DIR = join(root, "artifacts");
 process.env.CCR_DATA_DIR = join(root, "data");
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+mkdirSync(join(root, "data", "org"), { recursive: true });
+mkdirSync(join(root, "data", "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(root, "data", "org");
+process.env.CCR_TASKS_DIR = join(root, "data", "tasks");
 process.env.CCR_NO_TITLE_GEN = "1";
 
 const bus = new EventBus();

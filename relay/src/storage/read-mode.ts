@@ -66,6 +66,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { StoragePort } from "./port.js";
+import { assertTestNotTouchingProd } from "../test-data-guard.js"; // DL-P1-9 补位（DEV-127 审查 P2-1）：read-mode 存储入口闸
 import { createSqlitePort, loadSqliteDriver, resetSqliteDriverForTest } from "./sqlite.js";
 import { runMigrations } from "./migrator.js";
 import { readCheckpoint, writeCheckpoint } from "./checkpoint.js";
@@ -197,6 +198,19 @@ export function resetSqliteDegradationFlagForTest(): void {
 
 const portCache = new Map<string, StoragePort>();
 
+/** DL-P1-9 补位（DEV-127 审查 P2-1，DEV-136 落地）：ensureStore 家族是 config.resolveDataDir
+ * 与 org.orgDir 之外的第三个目录解析消费面——此前不经 assertTestNotTouchingProd，未钉
+ * CCR_ORG_DIR/CCR_DATA_DIR 的测试进程直触存储时静默消费生产源（DEV-127 同类通道：org 34
+ * 文件+tasks 3562 文件全量灌进沙盒库，3.4-8s 事件循环占压打断断言窗）。闸立在 store 入口
+ * 而非 resolveDirs 本体：纯字符串解析面（test-sqlite-task §D 缺省锚）不拦，落库/导入面才拦；
+ * 生产/子进程面零成本（looksLikeTestRunner 先短路）。tasksDir 缺省=~/.claude/tasks 在生产家
+ * （~/.cc-deck）边界外——该值结构性静默，tasks 面防线仍是钉位纪律（pinSandbox/审计表）。 */
+function assertDirsNotTouchingProd(dirs: ReadModeDirs): void {
+  assertTestNotTouchingProd("dataDir", dirs.dataDir);
+  assertTestNotTouchingProd("orgDir", dirs.orgDir);
+  assertTestNotTouchingProd("tasksDir", dirs.tasksDir);
+}
+
 /** 取（或建）dataDir 对应的 store 端口：open→migrate→importAllForShadow。每次调用都保证账
  * 灌到当前（READMODE-FIX）：缓存命中分支同样跑导入聚合——checkpoint 幂等快进（源
  * mtime/lineCount 未变时仅 observe 成本，近零开销），写侧（org.ts 派单台账/boards 经验回流）
@@ -204,6 +218,7 @@ const portCache = new Map<string, StoragePort>();
  * 链路中途消费者后，「冷启动一次性灌账」前提失效——端口缓存若跳过导入，长驻进程
  * sqlite/shadow 档读面将永远停在首建快照（P81-6FIX B1 备案，Leader 裁定修）。 */
 export function ensureStore(dirs: ReadModeDirs): StoragePort {
+  assertDirsNotTouchingProd(dirs); // DL-P1-9 补位：导入通道入口闸（缓存命中分支同拦）
   const cached = portCache.get(dirs.dataDir);
   if (cached) {
     // sqlitefix（P0·1104 用户实锤「启动 1-2min 未启动+断连难重连」/test.97 撤回根修）：
@@ -360,6 +375,7 @@ function shadowSourcesSig(dirs: ReadModeDirs): string {
  * 分支自持 begin（嵌套事务=端口编程错误），且域清重灌不宜进业务锁域。导入追赶由事务
  * commit 之后经 ensureStore 显式执行（批1 write-dispatch 同款导入面语义）。 */
 export function ensureStoreQuiet(dirs: ReadModeDirs): StoragePort {
+  assertDirsNotTouchingProd(dirs); // DL-P1-9 补位：写口事务端口同闸（dataDir 落生产家=1122 污染面）
   const cached = portCache.get(dirs.dataDir);
   if (cached) return cached;
   const port = createSqlitePort({ dataDir: dirs.dataDir });

@@ -7,7 +7,7 @@
 // Mock 配方沿用 test-engine-login.ts（假 tmux capture 序列 + 探针状态文件）与
 // test-engine-auth-watch.ts（SessionManager 集成 harness）。⚠ 值 import 全动态化
 //（engine-login/auth-watch 模块体读 env——静态 import 提升坑，批 B/C 实测教训）。
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentLike } from "../src/agent-adapter.js";
@@ -78,6 +78,12 @@ writeFileSync(CAPTURE_SEQ, [
 
 // 数据面隔离 + 标题生成关
 process.env.CCR_DATA_DIR = join(T, "datadir");
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+mkdirSync(join(T, "datadir", "org"), { recursive: true });
+mkdirSync(join(T, "datadir", "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(T, "datadir", "org");
+process.env.CCR_TASKS_DIR = join(T, "datadir", "tasks");
 process.env.CCR_NO_TITLE_GEN = "1";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

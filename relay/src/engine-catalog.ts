@@ -7,8 +7,9 @@
 // 投影规则（六枚举逐个有确定分支——提案 §4.3/§5.1）：
 //   trae/qwen-code/codebuddy  registry 注册引擎：preflight 实况（共享 preflightEngine
 //                             CLI 探测）→ pass=ready / fail=unavailable+reason；能力取
-//                             EngineCapabilities 三键；models 恒 []（无源级清单，端上显示
-//                             「使用引擎默认」，严禁冒充）。
+//                             EngineCapabilities 三键；models：#285 起 codebuddy 带 adapter
+//                             CODEBUDDY_MODELS 源级清单（静态常量），其余恒 []（无源级
+//                             清单，端上显示「使用引擎默认」，严禁冒充）。
 //   claude                    自证可用（relay 进程即 claude SDK）：state=ready、
 //                             preflight=pass、capabilities 全 true（resume 锚/审批挂起/
 //                             artifacts 输出面皆实况）；models=listModels（SNAPSHOT.models

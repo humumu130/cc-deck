@@ -148,6 +148,7 @@
     "test:storage-migrator",
     "test:storage-schema",
     "test:storage-checkpoint",
+    "test:boot-from-db-logs",
     "test:import-org-parity",
     "test:import-dispatch-lesson",
     "test:import-notification",

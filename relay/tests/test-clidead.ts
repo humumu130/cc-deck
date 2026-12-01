@@ -34,8 +34,8 @@ function assert(cond: boolean, msg: string): void {
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-// —— 隔离（全部在 loadConfig 前设好；端口与 test-bridge 默认 8798 错开）——
-process.env.CCR_PORT = "8799";
+// —— 隔离（全部在 loadConfig 前设好；端口按分配表 8844——docs/test-port-allocation.md，DEV-130）——
+process.env.CCR_PORT = "8844"; // 端口分配表（docs/test-port-allocation.md，DEV-130）：原 8799 与 test-ws 等五家互撞
 process.env.CCR_TOKEN = "test-token-clidead";
 process.env.CCR_BRIDGE_TOKEN = "bridge-token-clidead";
 process.env.CCR_NO_TITLE_GEN = "1";

@@ -388,39 +388,15 @@ const replayed = boot.sessions; // 单遍流式产物（= reduceHistory(kept) �
 if (process.env.CCR_BOOT_FROM === "auto" || process.env.CCR_BOOT_FROM === "db") {
   try {
     const { ensureStoreQuiet, resolveDirs: rd } = await import("./storage/read-mode.js");
-    const { bootReconcile, dbRowsToReplayed } = await import("./storage/session-write.js");
+    const { bootReconcile, mergeDbOverReplayed } = await import("./storage/session-write.js");
     const dbPort = ensureStoreQuiet(rd());
     bootReconcile(dbPort, replayed as never);
     if (process.env.CCR_BOOT_FROM === "db") {
-      const fromDb = dbRowsToReplayed(dbPort);
-      let merged = 0;
-      let fieldFallback = 0;
-      for (const [id, rs] of fromDb) {
-        if (!replayed.has(id)) { replayed.set(id, rs as never); merged++; }
-        else {
-          // #292-cutover-P1（B-F2）：字段级合并——pre-flip 库行 runtime_state_json 是
-          // importer 形状（无 title/action_summary），无条件覆盖=历史标题回退 UUID 前
-          // 缀/摘要变占位文案。规则：DB 行结构列（status/时间戳/gid）权威，runtime 域
-          // 字段 DB 缺失/占位时回落回放值（title 空/8 位前缀、summary=「（库恢复）」、
-          // stats 全零视为缺失信号）
-          const prev = replayed.get(id) as { state?: Record<string, unknown> } | undefined;
-          if (prev?.state) {
-            const ns = rs.state as Record<string, unknown>;
-            const dbTitle = typeof ns.title === "string" ? ns.title : "";
-            const dbSummary = typeof ns.action_summary === "string" ? ns.action_summary : "";
-            const dbTitleMissing = !dbTitle || dbTitle === id.slice(0, 8);
-            const dbSummaryMissing = !dbSummary || dbSummary === "（库恢复）";
-            const statsZero = (ns.stats as { files_changed?: number } | undefined)?.files_changed === 0
-              && (ns.stats as { lines_added?: number } | undefined)?.lines_added === 0;
-            if (dbTitleMissing && typeof prev.state.title === "string" && prev.state.title) { ns.title = prev.state.title; fieldFallback++; }
-            if (dbSummaryMissing && typeof prev.state.action_summary === "string" && prev.state.action_summary) ns.action_summary = prev.state.action_summary;
-            if (statsZero && prev.state.stats && typeof prev.state.stats === "object") ns.stats = prev.state.stats;
-            if (Array.isArray((prev.state as { logs?: unknown }).logs) && ((prev.state as { logs: unknown[] }).logs.length > 0)) rs.logs = (prev.state as { logs: unknown }).logs as never;
-          }
-          replayed.set(id, rs as never); // 结构列仍库行权威（直写终态>压缩回放态）
-        }
-      }
-      console.log(`[boot-from-db] 切源：库 ${fromDb.size} 行（新收养 ${merged}，覆盖 ${fromDb.size - merged}，runtime 域回放兜底 ${fieldFallback}）`);
+      // DEV-125 Fix A：合并逻辑出舱 session-write.ts#mergeDbOverReplayed（隔离单测够不
+      // 到启动序内联块=「隔离单测不复现」的结构性原因）；logs 兜底死代码（prev.state.logs
+      // ——SessionState 无此字段）随出舱修活为 prev.logs，切源不再清空回放时间线
+      const r = mergeDbOverReplayed(dbPort, replayed as never);
+      console.log(`[boot-from-db] 切源：库 ${r.dbRows} 行（新收养 ${r.merged}，覆盖 ${r.dbRows - r.merged}，runtime 域回放兜底 ${r.fieldFallback}）`);
     }
   } catch (err) {
     console.warn("[boot-from-db] 切源降级（boot 不受影响，回放兜底全程接管）：", err instanceof Error ? err.message : err);
@@ -913,6 +889,8 @@ if (process.env.CCR_WATCH_FEED !== "0" && process.env.CCR_PATROL !== "0" && read
 // CCR_QUOTA_MS（缺省 5min）。云推腿与 patrol 升级腿同通道（pushCloudAlertAll），
 // 但不受 patrol 闸连坐（独立能力域——巡查关≠额度哨兵哑）。SNAPSHOT.usage_quota
 // 经 __ccQuotaPayload 挂口（ws-server/cloud-client 同源读，#117 教训）。
+// DEV-126②：usageQuota 闸语义=拦拍不拦定时器（闸开热启/闸关重开即恢复，均无需
+// 重启）；CCR_QUOTA=0 才是「不 start」的应急停。
 {
   const quotaWatch = new QuotaWatchModule(mgr, {
     dataDir: cfg.dataDir,
@@ -936,8 +914,15 @@ if (process.env.CCR_WATCH_FEED !== "0" && process.env.CCR_PATROL !== "0" && read
       : {}),
   });
   (globalThis as unknown as { __ccQuotaPayload?: () => unknown }).__ccQuotaPayload = () => quotaWatch.payload();
-  if (process.env.CCR_QUOTA !== "0" && readPluginConfig().usageQuota) quotaWatch.start();
-  else console.log("[quota] usageQuota 关或 CCR_QUOTA=0——用量额度哨兵禁用");
+  // DEV-126② 开关不对称修复：usageQuota 闸只拦拍不拦 start（cycleOnce 首行 enabled()
+  // 整拍 no-op、payload=null），闸关启动也建定时器——运行时重开即恢复，设置卡「重开
+  // 即恢复，无需重启 relay」的既有承诺对「启动时闸关」形态也成立（旧形态此处不
+  // start，重开无唤醒路径，须重启）。仅 CCR_QUOTA=0 应急停不 start（kill-switch
+  // 语义：连采集拍都不跑）。
+  if (process.env.CCR_QUOTA !== "0") {
+    quotaWatch.start();
+    if (!readPluginConfig().usageQuota) console.log("[quota] usageQuota 闸关——定时器待命（设置页重开即恢复，无需重启 relay）");
+  } else console.log("[quota] CCR_QUOTA=0——用量额度哨兵应急停（不建采集定时器）");
 }
 // DEV-23 暖读配套：spawn 系引擎登录态探针异步预热一次（此后暖读见过期自续探）——
 // 冷缓存同步 spawnSync 是 SNAPSHOT 首连 5s 冻结根因（settings-ws 本地红实锤）

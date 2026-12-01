@@ -7,7 +7,7 @@
 // 注入缝：CCR_AUTH_WATCH_BASE_MS/MAX_MS 压缩退避时序到百 ms 级；探针 mock 同批 B
 //（CCR_CODEBUDDY_PATH 假脚本，输出由状态文件切 needs_auth→ready）。退避时序断言用
 // 测试侧轮询观察探针计数文件的完成时刻（gap 递增），不依赖探针脚本自记时间戳。
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // ⚠ 值 import 全部动态化：SessionManager 静态 import 会把 engine-auth-watch 拖进
@@ -138,6 +138,12 @@ try {
   w.resetAuthWatchForTest(); // 清部分 1 的 spy hook——由 SessionManager 构造器接管
   const DATA = join(T, "datadir");
   process.env.CCR_DATA_DIR = DATA;
+  // org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+  // 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+  mkdirSync(join(DATA, "org"), { recursive: true });
+  mkdirSync(join(DATA, "tasks"), { recursive: true });
+  process.env.CCR_ORG_DIR = join(DATA, "org");
+  process.env.CCR_TASKS_DIR = join(DATA, "tasks");
   process.env.CCR_NO_TITLE_GEN = "1";
   const bus = new EventBus();
   const mgr = new SessionManager(bus, loadConfig());
@@ -242,6 +248,8 @@ try {
   delete process.env.CCR_AUTH_WATCH_BASE_MS;
   delete process.env.CCR_AUTH_WATCH_MAX_MS;
   delete process.env.CCR_DATA_DIR;
+  delete process.env.CCR_ORG_DIR;
+  delete process.env.CCR_TASKS_DIR;
   delete process.env.CCR_NO_TITLE_GEN;
   rmSync(T, { recursive: true, force: true });
 }

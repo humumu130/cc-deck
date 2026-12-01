@@ -21,6 +21,9 @@
 // stop（≥100% 可配，断服）=error 红＋云桥直推手机（DEV-43 通道——严守词表纪律
 // 「红只给错误」，断服是真错误态合规）。窗口重置（reset5hMs 滚动）后重新武装；
 // 回落走来源事件 resolved（恢复行不推送）。
+// DEV-126① 风暴护栏：GLM 某拍不回 nextResetTime 时 epoch 降级为小时桶，onset-only
+// 退化为「每小时桶重武装」（5h 窗持续越限最坏 5 条告警）——降级路径加最小重发
+// 间隔 4h（同档），窗口真持续越限最坏收敛为 2 条；正常路径不受此窗约束。
 import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -180,6 +183,13 @@ function clampPct(p: number): number {
 
 // ---------- 哨兵模块 ----------
 
+/** DEV-126① 降级路径最小重发间隔：GLM 不回 nextResetTime 时 epoch 用取数时刻的
+ *  小时桶，桶每小时一换会绕开 onset-only 的 firedEpoch 去重（键每小时翻新=每小时
+ *  重武装）。护栏=同档距上次实发不足此窗不重发；取 4h 使 5h 窗持续越限最坏 5 条
+ *  收敛为 2 条，窗口真滚动仍有触达。仅本拍 reset5hMs 缺席（降级路径）时消费此窗
+ *  ——正常路径窗口 epoch 本身即去重单位，新窗口=真新告警条件，不受限。 */
+const QUOTA_MIN_REFIRE_MS = 4 * 3600_000;
+
 export class QuotaWatchModule {
   private timer: NodeJS.Timeout | null = null;
   /** 最近一次成功采集（error 态保上次值——条不闪、告警不抖） */
@@ -190,6 +200,8 @@ export class QuotaWatchModule {
   private fetchedAt = 0;
   /** onset-only 记账：level → 已告警的窗口 epoch（reset5hMs；null epoch 用取数时刻桶） */
   private firedEpoch = new Map<"warn" | "stop", string>();
+  /** DEV-126① 风暴护栏记账：level → 上次实发时刻（ms）——仅降级路径消费（QUOTA_MIN_REFIRE_MS） */
+  private lastFiredAt = new Map<"warn" | "stop", number>();
 
   constructor(
     private readonly mgr: SessionManager,
@@ -257,22 +269,27 @@ export class QuotaWatchModule {
     const stop = this.opts.stopPct();
     const epoch = String(raw.reset5hMs ?? Math.floor(this.fetchedAt / 3600_000)); // 无重置时刻按小时桶
     if (raw.pct5h >= stop) {
-      if (this.firedEpoch.get("stop") !== epoch) {
+      if (this.firedEpoch.get("stop") !== epoch && !this.refireBlocked("stop")) {
         // 同窗口 warn 已发则先收口其账（断服已含警告语义，面板只留红一条）
         const warnEp = this.firedEpoch.get("warn");
         if (warnEp !== undefined) {
           this.mgr.quotaHealth({ level: "warn", epoch: warnEp, provider: providerName, pct: raw.pct5h, window: "5h", resetMs: raw.reset5hMs, recovered: true });
           this.firedEpoch.delete("warn");
+          // warn 告警生命周期已被 stop 吸收——去重窗同步起步（审查 P3-4：否则降级形态
+          // stop 后回落 warn 区，橙可越过刚发的红重出——红橙并存）
+          this.lastFiredAt.set("warn", Date.now());
         }
         this.firedEpoch.set("stop", epoch);
+        this.lastFiredAt.set("stop", Date.now());
         this.mgr.quotaHealth({ level: "stop", epoch, provider: providerName, pct: raw.pct5h, window: "5h", resetMs: raw.reset5hMs });
         const resetTxt = raw.reset5hMs ? `，${new Date(raw.reset5hMs).toLocaleTimeString("zh-CN", { hour12: false })} 重置` : "";
         this.opts.cloudPush?.("⛔ cc-deck 额度断服", `${providerName} 5h 窗口已用 ${raw.pct5h}%（断服阈值 ${stop}%）——新回合将拒发${resetTxt}。处理：等窗口重置或切换供应商。`);
         this.appendReport(`ALERT [quota-stop] ${raw.pct5h}% ≥ ${stop}%`);
       }
     } else if (raw.pct5h >= warn) {
-      if (this.firedEpoch.get("warn") !== epoch && this.firedEpoch.get("stop") !== epoch) {
+      if (this.firedEpoch.get("warn") !== epoch && this.firedEpoch.get("stop") !== epoch && !this.refireBlocked("warn")) {
         this.firedEpoch.set("warn", epoch);
+        this.lastFiredAt.set("warn", Date.now());
         this.mgr.quotaHealth({ level: "warn", epoch, provider: providerName, pct: raw.pct5h, window: "5h", resetMs: raw.reset5hMs });
         this.appendReport(`ALERT [quota-warn] ${raw.pct5h}% ≥ ${warn}%`);
       }
@@ -286,6 +303,16 @@ export class QuotaWatchModule {
         this.appendReport(`RESOLVE [quota] 回落 ${raw.pct5h}% < ${warn}%`);
       }
     }
+  }
+
+  /** DEV-126① 降级路径风暴护栏：本拍无 reset5hMs（epoch 用小时桶）时，同档距上次
+   *  实发不足 4h 则压住不发——小时桶每小时一换会绕开 onset-only 去重，此窗补位；
+   *  正常路径（reset5hMs 在）恒 false（窗口即去重单位，跨窗口重武装是本义）。
+   *  吞窗代价（备案口径）：回落清账只清 firedEpoch 不清本窗——降级形态恢复后
+   *  4h 内再越限不发告警（防抖优先于即时性）。 */
+  private refireBlocked(level: "warn" | "stop"): boolean {
+    if (this.last?.reset5hMs != null) return false;
+    return Date.now() - (this.lastFiredAt.get(level) ?? 0) < QUOTA_MIN_REFIRE_MS;
   }
 
   /** 对外帧（SNAPSHOT.usage_quota / QUOTA_UPDATED 同构；总闸关=null 键缺席=旧端降级） */

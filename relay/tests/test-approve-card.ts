@@ -30,7 +30,7 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 // ---------- 沙盒隔离（test-bridge 同款全参数） ----------
 const root = mkdtempSync(join(tmpdir(), "ccdeck-approve-"));
-process.env.CCR_PORT = "8799";
+process.env.CCR_PORT = "8843"; // 端口分配表（docs/test-port-allocation.md，DEV-130）：原 8799 与 test-ws 等五家互撞
 process.env.CCR_TOKEN = "approve-token";
 process.env.CCR_BRIDGE_TOKEN = "approve-bridge-token";
 process.env.CCR_NO_TITLE_GEN = "1";

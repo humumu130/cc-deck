@@ -43,7 +43,7 @@ const HERE = fileURLToPath(new URL("./", import.meta.url));
 const DATA = fileURLToPath(new URL("../data/test-inject-revive/", import.meta.url));
 rmSync(DATA, { recursive: true, force: true });
 mkdirSync(DATA, { recursive: true });
-process.env.CCR_PORT = "8823";
+process.env.CCR_PORT = "8847"; // 端口分配表（DEV-130）：原 8823 与 test-s3-r1-netfail 云桥互撞（S3 链夜间并行实测）
 process.env.CCR_TOKEN = "tir-token";
 process.env.CCR_BRIDGE_TOKEN = "tir-bridge-token";
 process.env.CCR_NO_TITLE_GEN = "1";

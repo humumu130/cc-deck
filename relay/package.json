@@ -117,6 +117,7 @@
     "test:storage-migrator": "tsx tests/test-storage.ts",
     "test:storage-schema": "tsx tests/test-storage-schema.ts",
     "test:storage-checkpoint": "tsx tests/test-storage-checkpoint.ts",
+    "test:boot-from-db-logs": "tsx tests/test-boot-from-db-logs.ts",
     "test:import-org": "tsx tests/test-import-org.ts",
     "test:import-org-parity": "tsx tests/test-import-org-parity.ts",
     "test:dispatchbomb": "tsx tests/test-dispatchbomb.ts",

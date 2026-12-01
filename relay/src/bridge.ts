@@ -3370,8 +3370,12 @@ export class Bridge {
         }
       }
       // 首读（relay 重启/新接入）只回放最后一条正文，thinking 不回放避免刷屏；排队台账不回放（陈旧）
+      // 水合记账时刻（#157）：首读重建的一切状态写入都记转录最后时刻，非首读（真实
+      // 增量）保持缺省 = 当下。DEV-125 Fix B：上移至此供首读重推同用——重推条目带
+      // occurred_at=转录真实时刻，不再被 pushExternalLog 的 Date.now() 洗成 boot 时刻
+      const hydrateAt = firstRead && lastTs > 0 ? lastTs : undefined;
       const emit = firstRead ? entries.filter((e) => e.kind === "assistant_text").slice(-1) : entries;
-      for (const e of emit) this.emitTranscriptEntry(id, e);
+      for (const e of emit) this.emitTranscriptEntry(id, e, hydrateAt);
       if (!firstRead) {
         for (const t of enqueues) this.onQueueEnqueue(id, t);
         for (const t of steers) this.onSteerDelivered(id, t);
@@ -3381,9 +3385,6 @@ export class Bridge {
         for (const t of userTexts) this.promotePending(id, t);
       }
       // 子 Agent：先补/升级 tool_use 条目（同批快速完成时通知才有配对目标），再按通知收尾
-      // 水合记账时刻（#157）：首读重建的一切状态写入都记转录最后时刻，非首读（真实
-      // 增量）保持缺省 = 当下
-      const hydrateAt = firstRead && lastTs > 0 ? lastTs : undefined;
       for (const u of agentUses) this.observeAgentUse(id, u, hydrateAt, agentResults.get(u.id));
       agentResults.forEach((r, tuId) => this.applyAgentResult(id, tuId, r, hydrateAt));
       for (const n of agentNotifs) this.closeSubagentByNotification(id, n, hydrateAt);
@@ -3453,6 +3454,7 @@ export class Bridge {
   private emitTranscriptEntry(
     id: string,
     e: { kind: "assistant_text" | "thinking" | "tool_use" | "tool_result"; text: string; tool?: string; detail?: string; msgId?: string },
+    occurredAt?: number, // DEV-125 Fix B：首读重推传转录真实时刻（扫描窗 lastTs，与 hydrateAt 同源）；增量路径不传=维持当下时戳语义
   ): void {
     let logId: string | undefined;
     if ((e.kind === "assistant_text" || e.kind === "thinking") && e.msgId) {
@@ -3477,6 +3479,7 @@ export class Bridge {
       full: fullText(e.text, 400),
       ...(e.detail ? { detail: e.detail } : {}),
       ...(logId ? { id: logId } : {}),
+      ...(occurredAt ? { occurred_at: occurredAt } : {}),
     });
   }
 

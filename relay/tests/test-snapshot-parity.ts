@@ -14,7 +14,7 @@
 //      转录（logs 走预算装配单独通道）。
 //   ④ last_seq 缺口恢复三态——缓冲内小缺口=增量补发零快照；缺口超 200 帧=replay 超阈值退
 //      SNAPSHOT 全量；last_seq 落到缓冲外=直接 SNAPSHOT。LAN/phone/WAN 三路各自实证。
-// 隔离：真桥（cloud-bridge 本地件）+ 临时 dataDir，端口 8798/8799，不触生产 8787。
+// 隔离：真桥（cloud-bridge 本地件）+ 临时 dataDir，端口 8841/8842（端口分配表 docs/test-port-allocation.md，DEV-130：原 8798/8799 与 005-cloud/test-ws 互撞），不触生产 8787。
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,6 +34,8 @@ import type { Command, Envelope, SnapshotPayload } from "../src/types.js";
 
 const root = mkdtempSync(join(tmpdir(), "cc-deck-b0-parity-"));
 const oldDataDir = process.env.CCR_DATA_DIR;
+const oldOrgDir = process.env.CCR_ORG_DIR;
+const oldTasksDir = process.env.CCR_TASKS_DIR;
 const oldReadMode = process.env.CCR_STORAGE_READ_MODE;
 const oldCloudUrl = process.env.CCR_CLOUD_URL;
 const oldCloudToken = process.env.CCR_CLOUD_TOKEN;
@@ -94,6 +96,12 @@ const makeFakeFactory =
 
 try {
   process.env.CCR_DATA_DIR = join(root, "data");
+  // org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+  // 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗（B0/M13 两段共用）
+  mkdirSync(join(root, "org"), { recursive: true });
+  mkdirSync(join(root, "tasks"), { recursive: true });
+  process.env.CCR_ORG_DIR = join(root, "org");
+  process.env.CCR_TASKS_DIR = join(root, "tasks");
   process.env.CCR_CLOUD_URL = "";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WATCHDOG_DISABLE = "1";
@@ -147,8 +155,8 @@ try {
   assert(existsSync(join(root, "data")), "测试数据目录隔离于临时目录");
 
   // ---------- 第 2 段（M13-1）：三出口 wire 级真捕获 + parity ----------
-  const BRIDGE_PORT = 8798; // 假真桥（cloud-bridge 本地件）
-  const RELAY_PORT = 8799; // LAN 出口（远隔生产 8787）
+  const BRIDGE_PORT = 8841; // 假真桥（cloud-bridge 本地件）——DEV-130 端口分配表：原 8798 与 005-cloud 互撞
+  const RELAY_PORT = 8842; // LAN 出口（远隔生产 8787）——原 8799 与 test-ws 族互撞
   const RELAY_NAME = "parity-relay";
   const LAN_HINT = `127.0.0.1:${RELAY_PORT}`;
   const m13Dir = mkdtempSync(join(tmpdir(), "cc-deck-m13-snap-"));
@@ -390,6 +398,10 @@ try {
   else process.env.CCR_STORAGE_READ_MODE = oldReadMode;
   if (oldDataDir === undefined) delete process.env.CCR_DATA_DIR;
   else process.env.CCR_DATA_DIR = oldDataDir;
+  if (oldOrgDir === undefined) delete process.env.CCR_ORG_DIR;
+  else process.env.CCR_ORG_DIR = oldOrgDir;
+  if (oldTasksDir === undefined) delete process.env.CCR_TASKS_DIR;
+  else process.env.CCR_TASKS_DIR = oldTasksDir;
   if (oldCloudUrl === undefined) delete process.env.CCR_CLOUD_URL;
   else process.env.CCR_CLOUD_URL = oldCloudUrl;
   if (oldCloudToken === undefined) delete process.env.CCR_CLOUD_TOKEN;

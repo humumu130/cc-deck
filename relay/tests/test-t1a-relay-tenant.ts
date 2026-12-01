@@ -4,7 +4,7 @@
 // ② 凭证在 → 重连自动带 dtok（桥侧准入过、路由在位）③ cloud-peers 存量上报
 // → 桥主 import-list 见 pending（G6 存量导入数据源）④ 默认 off（CCR_TENANT 未设
 // = 纯配对现状：不发 login_req/peers_report——渐进开关回归锚）。
-// 端口 8795（与 8797/8798/8799 错开可并行）；数据目录临时隔离不碰生产。
+// 端口 8848（端口分配表 docs/test-port-allocation.md，DEV-130——原 8795 与 relfix-s4 互撞）；数据目录临时隔离不碰生产。
 import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,7 +40,7 @@ async function waitFor(fn: () => boolean | Promise<boolean>, ms = 6000, every = 
   return fn();
 }
 
-const PORT = 8795;
+const PORT = 8848; // 端口分配表（docs/test-port-allocation.md，DEV-130）：原 8795 与 relfix-s4 云桥互撞
 const TOKEN = "t1a-relay-token";
 const ADMIN_KEY = "t1a-relay-admin-0123456789abcdef";
 const dir = mkdtempSync(join(tmpdir(), "cc-t1a-relay-"));
