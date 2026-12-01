@@ -911,6 +911,10 @@ export class CloudClient {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
       const s2 = this.phones.get(to);
       if (!s2 || s2.active) return; // hello/ping 已激活：无事可做
+      // DEV-150：残余窗守卫——clearTimeout 挡不住「定时器已出队将执行」的腿；park 设备
+      // 一律不补发（sendSealed 的 park 阻断只挡帧，挡不住 resumePhone 盲置 active 的
+      // 状态污染）
+      if (this.parkedDevices.has(to)) return;
       console.log(`[cloud] route retry after ${reason} (${Math.round(delay / 1000)}s backoff, parks=${parks.length}): resume ${to} from_seq=${retryFrom}${silent ? " (silent probe)" : ""}`);
       this.resumePhone(to, retryFrom, silent ? { silent: true } : undefined);
     }, delay);
@@ -966,6 +970,11 @@ export class CloudClient {
           this.parkedDevices.add(to);
           // DL-P1-6：park 史记账（30min 滑窗——补发退避依据）
           this.deviceParkAt.set(to, [...(this.deviceParkAt.get(to) ?? []).filter((ts) => nowMs - ts < 30 * 60_000), nowMs]);
+          // DEV-150（DEV-149 §三-M2 根修）：只删 Map 条目=假清——已武装的补发定时器
+          // 穿 park 照发，对 park 设备盲置 active=true（hasActivePhones 谎言＋桥重连被
+          // active 谎言抬进 resumeOnOpen 纯空转）。先 clearTimeout 再删条目才是解除武装
+          const pendingRetry = this.routeRetryTimers.get(to);
+          if (pendingRetry) clearTimeout(pendingRetry);
           this.routeRetryTimers.delete(to); // 清 pending resume（park 后不补发）
           console.log(`[cloud] device parked early (miss x${dm}, pre-rotation): ${to}`);
         }
