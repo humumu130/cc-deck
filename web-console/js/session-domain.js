@@ -813,14 +813,20 @@
                   // 无论来自切源重放/云链下发/断线重连都覆盖不了本地更新；冷启动/重连（本地
                   // 空）天然取快照份；缺口补拉=同一比较（快照尾 ts 更新即取快照份）自动承接。
                   {
+                    // DEV-125 Fix B：occurred_at（转录真实时刻）归一为 ts——重推条目
+                    //（bridge 首读）的 ts=relay 打戳时刻（boot 后=启动时刻）、occurred_at=
+                    // 转录原时刻；归一后「新者胜」尾条比较与下游日分组/气泡时刻/回合头
+                    // 全按真实时刻（不归一则陈旧重推快照的 boot 时刻尾条恒胜，留开页面
+                    // 也会被塌陷波及——R9 实锤的放大器面）
+                    const normTs = (x) => (x && x.occurred_at && x.occurred_at !== x.ts) ? { ...x, ts: x.occurred_at } : x;
                     const tailTs = (arr) => (Array.isArray(arr) && arr.length ? Number(arr[arr.length - 1].ts) || 0 : 0);
                     const next = new Map(S.timelines);
                     let truncatedChanged = false;
                     const nextTrunc = new Map(S.logsTruncated);
                     for (const [k, v] of Object.entries(p.logs || {})) {
-                      const inc = Array.isArray(v) ? v : [];
+                      const inc = (Array.isArray(v) ? v : []).map(normTs);
                       const cur = next.get(k);
-                      if (!cur || !cur.length || tailTs(inc) >= tailTs(cur)) next.set(k, inc.slice());
+                      if (!cur || !cur.length || tailTs(inc) >= tailTs(cur)) next.set(k, inc);
                       if (!truncatedChanged) truncatedChanged = true;
                       nextTrunc.set(k, (p.logs_truncated || {})[k]);
                     }
@@ -1095,7 +1101,7 @@
                 function pushLog(sid, entry) {
                   if (!S.timelines.has(sid)) S.timelines.set(sid, []);
                   const list = S.timelines.get(sid);
-                  const e = { ts: entry.ts || Date.now(), kind: entry.kind || "system", text: entry.text || "", tool: entry.tool, id: entry.id, full: entry.full, streaming: entry.streaming, detail: entry.detail, diff: entry.diff, images: Array.isArray(entry.images) ? entry.images : undefined }; // FB14：随消息图片随行
+                  const e = { ts: entry.occurred_at || entry.ts || Date.now(), kind: entry.kind || "system", text: entry.text || "", tool: entry.tool, id: entry.id, full: entry.full, streaming: entry.streaming, detail: entry.detail, diff: entry.diff, images: Array.isArray(entry.images) ? entry.images : undefined }; // DEV-125 Fix B：occurred_at（转录真实时刻）优先于 relay 打戳 ts——重推/回灌条目不再塌「现在」；FB14：随消息图片随行
                   if (e.id) {
                     const i = list.findIndex((x) => x.id === e.id);
                     if (i >= 0) { if (streamMergeDecide(list[i], e) === "skip") return "skip"; list[i] = e; return "replace"; }
