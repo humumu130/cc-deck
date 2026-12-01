@@ -458,15 +458,8 @@ export class CloudClient {
       // 闪断自愈：桥链路闪断不该连累每台设备重新 hello——后台网页标签会被浏览器
       // 冻结定时器发不出 ping，下行将黑洞到手动刷新。重连后立即按各设备 lastSeq
       // 主动补发；设备自身已掉线时桥回 ROUTE_MISS，走原有下线标记路径。
-      if (this.resumeOnOpen.size) {
-        const devs = [...this.resumeOnOpen];
-        this.resumeOnOpen.clear();
-        console.log(`[cloud] auto-resume ${devs.length} device(s) after bridge reconnect: ${devs.join(",")}`);
-        for (const dev of devs) {
-          if (this.phones.has(dev)) this.resumePhone(dev, this.phones.get(dev)?.lastSeq ?? 0);
-          else if (this.wanWatches.has(dev)) this.resumeWan(dev, this.wanWatches.get(dev)?.lastSeq ?? 0);
-        }
-      }
+      // DEV-151：重放循环抽出 replayResumeOnOpen（单测直驱面）。
+      this.replayResumeOnOpen();
       // #384b 扫码登录 ack 补发：grant 命令到达时若本桥恰好断连（桥闪断/部署踢连接），
       // pair_ack 静默丢失，电脑端永远等不到。桥重连 open 后对近 60s 的 grant 补发一次
       // （幂等：手机重复授权/网页重复收 ack 都无害）
@@ -515,12 +508,14 @@ export class CloudClient {
       clearTimeout(bootGuard);
       if (this.ws === ws) {
         console.log(`[cloud] bridge disconnected ${this.tag}, retry in ${this.delayMs}ms`);
+        // DEV-151 纵深防御：parked 设备不入重放队（当前拓扑 parked 必 inactive，此为
+        // active 谎言态的双保险——重放侧 resumePhone 入口守卫统一承保）
         for (const [dev, st] of this.phones) {
-          if (st.active) this.resumeOnOpen.add(dev);
+          if (st.active && !this.parkedDevices.has(dev)) this.resumeOnOpen.add(dev);
           st.active = false;
         }
         for (const [dev, st] of this.wanWatches) {
-          if (st.active) this.resumeOnOpen.add(dev);
+          if (st.active && !this.parkedDevices.has(dev)) this.resumeOnOpen.add(dev);
           st.active = false;
         }
         this.ws = null;
@@ -755,6 +750,20 @@ export class CloudClient {
     this.resumeOnOpen.delete(dev);
   }
 
+  // DEV-151：桥重连补发重放抽出为独立方法——原在 connect() 的 open 回调内联，单测
+  // 不可直驱；抽出后 O 组直驱面钉「重放路由必经守卫化入口」的接线（park 守卫在
+  // resumePhone 入口统一承保，见下）。
+  private replayResumeOnOpen(): void {
+    if (!this.resumeOnOpen.size) return;
+    const devs = [...this.resumeOnOpen];
+    this.resumeOnOpen.clear();
+    console.log(`[cloud] auto-resume ${devs.length} device(s) after bridge reconnect: ${devs.join(",")}`);
+    for (const dev of devs) {
+      if (this.phones.has(dev)) this.resumePhone(dev, this.phones.get(dev)?.lastSeq ?? 0);
+      else if (this.wanWatches.has(dev)) this.resumeWan(dev, this.wanWatches.get(dev)?.lastSeq ?? 0);
+    }
+  }
+
   // 手机激活/恢复：缓冲内按 last_seq 补发，否则全量 SNAPSHOT（hello 与 ping-resume 共用）。
   // 全量恢复 = 单帧 SNAPSHOT 携带预算内日志（每会话最近 K 条 + 总字节上限，与 LAN 的
   // ws-server 同一构建）。#408（2026-09-09 断连死循环根因）：此前日志逐条 SESSION_LOG
@@ -762,6 +771,14 @@ export class CloudClient {
   // auto-resume 再补 → 自喂养死循环；更早版本全量内联单帧则撞 CF Workers ws 1MiB 单帧
   // 硬限。预算单帧两头都封死：无洪峰、帧有界（明文 ≤512KB → 密文 ~700KB < 900KB）。
   private resumePhone(dev: string, lastSeq: number, opts?: { silent?: boolean }): void {
+    // DEV-151（DEV-150 审查 P2 转修）：parked 守卫上提入口——一处覆盖定时器回调／
+    // resumeOnOpen 重放／ping 三路（原仅定时器回调侧有守卫）。park 语义 = 下行路由
+    // 已判死，一切补发与状态复活停摆；上行密封帧（ping）不受 sendSealed 的 park
+    // 门控，若照走非静默补发会盲置 active=true（hasActivePhones 谎言＋onEnv 把推送
+    // 重新灌回黑洞）＋touchPeer 污染设备清单 last_seen 证据链。hello 是唯一解 park
+    // 通道（调用前已 parkedDevices.delete，不受本守卫影响）；parked 设备真活靠 pong
+    // 饥饿→重连→hello 正常恢复链自愈。
+    if (this.parkedDevices.has(dev)) return;
     // B1：silent=true = 看门狗探测腿（R5 静默黑洞形态无任何反馈）。补发后**不置
     // active**：置真会把 onEnv 推送重新灌回黑洞，90s 一轮永远停不下来（验收锚
     // 「真机杀 App 后 ≤2min 停止向黑洞推进 lastSeq」会被自证伪）。设备真活着会在
@@ -1279,8 +1296,13 @@ export class CloudClient {
       const st = this.phones.get(f.from);
       const lastSeq = Number(inner.last_seq ?? 0) || 0;
       if (!st || !st.active) {
-        console.log(`[cloud] ${f.from} resume via ping last_seq=${lastSeq}`);
-        this.resumePhone(f.from, lastSeq);
+        // DEV-151：parked 设备 ping 只保活上行活性锚（touchDev），不打「resume via
+        // ping」行——resumePhone 入口守卫会静默吞掉补发，日志打了就是「说了没做」的
+        // 误导行（DEV-149 取证曾被同型行误导因果读序）
+        if (!this.parkedDevices.has(f.from)) {
+          console.log(`[cloud] ${f.from} resume via ping last_seq=${lastSeq}`);
+          this.resumePhone(f.from, lastSeq);
+        }
       } else {
         st.lastSeq = lastSeq;
         this.identity.touchPeer(peerDev); // 议题①：活跃心跳同样推进 last_seen

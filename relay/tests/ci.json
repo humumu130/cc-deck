@@ -79,6 +79,7 @@
     "test:patrol-escalate",
     "test:cloud-hbthrottle",
     "test:cloud-parktimer",
+    "test:cloud-parkping",
     "test:data-guard",
     "test:swapguard",
     "test:dev39",
