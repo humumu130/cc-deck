@@ -46,7 +46,7 @@ bus.subscribe((env) => {
 
 // ---------- S1 pushExternalLog 同 id 原地替换 ----------
 {
-  mgr.ensureExternal("ext-frag-a", "/tmp/proj-frag", "碎片测试A");
+  mgr.ensureExternal("ext-frag-a", "/Users/xdd/dev/frag-fixture", "碎片测试A");
   mgr.pushExternalLog("ext-frag-a", "assistant_text", "部分文本", undefined, { full: "部分文本", id: "xstream-t1" });
   mgr.pushExternalLog("ext-frag-a", "assistant_text", "部分文本已补全", undefined, { full: "部分文本已补全", id: "xstream-t1" });
   const logs = mgr.snapshotLogs()["ext-frag-a"];
@@ -66,7 +66,7 @@ const aLine = (msgId: string, text: string, extraBlocks: unknown[] = []) =>
 const uLine = (p: string) => JSON.stringify({ type: "user", message: { role: "user", content: p }, timestamp: new Date().toISOString() });
 
 const hook = (ev: Partial<BridgeEvent> & { event: string }) =>
-  bridge.handleEvent({ session_id: CLI, cwd: "/tmp/proj-frag", ...ev } as BridgeEvent);
+  bridge.handleEvent({ session_id: CLI, cwd: "/Users/xdd/dev/frag-fixture", ...ev } as BridgeEvent);
 
 // 建会话 + 首读锚点（此时转录只有 user 行）
 writeFileSync(T, uLine("回答测试问题") + "\n");

@@ -382,7 +382,10 @@ export function reduceHistory(events: Envelope[]): Map<string, ReplayedSession> 
         const p = e.payload as LogEntry & { kind: LogEntry["kind"] };
         // streaming 不回放：历史条目都是终态，残留光标会卡住 "▌"
         const entry: LogEntry = {
-          ts: e.ts, kind: p.kind, text: p.text, tool: p.tool,
+          // DEV-133：payload ts 优先（信封 ts 兜底）——顶替帧的信封 ts 是重推时刻，
+          // payload ts 才是被顶替条保真的原值（pushExternalLog 顶替口径的穿透）；
+          // 旧帧两者同点取值（同处 Date.now()，微秒级差），无行为差
+          ts: p.ts ?? e.ts, kind: p.kind, text: p.text, tool: p.tool,
           full: p.full, id: p.id, detail: p.detail, diff: p.diff, occurred_at: p.occurred_at,
         };
         // #73 同 id 原地替换（与运行期语义一致）：托管流式块/外部转录增长链每帧

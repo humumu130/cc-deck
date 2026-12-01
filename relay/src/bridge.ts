@@ -1,5 +1,5 @@
 // hooks 桥接：用户自开 CLI 会话（外部会话）事件路由 + 远程审批挂起 + 终端按键注入
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { closeSync, openSync, readSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -223,6 +223,18 @@ export interface AdoptGateInput {
   maxAgeMs?: number;        // 测试注入；缺省 CCR_ADOPT_MAX_AGE_DAYS（天，默认 3；0=关闸）
 }
 export interface AdoptGateVerdict { adopt: boolean; reason?: string }
+
+/** DEV-133（#73 备案 P2 债转正）：外部转录增长链稳定日志 id——内容寻址（sid|msgId|kind
+ * 的 sha256 前 16 hex），跨 relay 重启确定性不变。重启首读重推与旧运行期原条必得同 id，
+ * pushExternalLog / events 回放 / web·expo 端三面既有同 id 顶替语义（session-manager
+ * :3449 / history.ts / session-domain pushLog / expo store pushLog）随之收敛为一条——
+ * 「每重启一条重复气泡」根除。幂等键选型：msgId 是引擎转录里的 message.id（同一逻辑
+ * 消息跨重启不变），配 sid+kind 消歧（同消息的正文与 thinking 各成一条、跨会话不撞）；
+ * 截断 16 hex=64bit，会话内 ≤1500 条的生日撞窗 ~1e-11 以下，可忽略。旧案 XSTREAM_BOOT
+ * 戳退役：boot 戳防的是「裸序号跨 boot 撞位顶掉无关旧条」，内容寻址无此病。 */
+export function xstreamLogId(sid: string, msgId: string, kind: string): string {
+  return `xstream-${createHash("sha256").update(`${sid}|${msgId}|${kind}`).digest("hex").slice(0, 16)}`;
+}
 
 export function adoptMaxAgeMs(): number {
   // 空串（launchd/compose 设而空）落缺省 3 天，不静默关闸——显式 "0" 才关
@@ -2963,14 +2975,16 @@ export class Bridge {
 
   // #73 外部转录流式快照折叠：同一 message.id 的多行转录 = 同一条逻辑消息的增长
   // 快照（2026-09-19 实测：58 行 assistant 仅 19 个唯一 id，同 id 行文本逐行增长；
-  // 个别尾行文本为空的分块 flush 伪影）。按 (sid, msgId, kind) 复用稳定日志 id 让
+  // 个别尾行文本为空的分块 flush 伪影）。按 (sid, msgId, kind) 派生稳定日志 id 让
   // pushExternalLog 原地替换，时间线不再被增量快照刷屏；文本只增不减（最长快照
-  // 胜出，空尾行不回退、等长重复快照不重复下发）。id 携带本次启动戳——重启后
-  // 回放重建的时间线带着旧运行期的 id，seq 归零若复用裸序号会顶掉旧消息条目
-  private static readonly XSTREAM_BOOT = Date.now().toString(36);
-  private xstreamSeq = new Map<string, number>();
-  private xchainId = new Map<string, string>(); // sid|msgId|kind -> 稳定日志 id
-  private xchainBest = new Map<string, number>(); // 同 key -> 已下发最长文本长度
+  // 胜出，空尾行不回退、等长重复快照不重复下发）。
+  // DEV-133（#73 备案 P2 债转正）：id 从「boot 戳＋会话内计数」改为内容寻址纯函数
+  //（见 xstreamLogId）。旧案带 boot 戳防的是「裸序号跨 boot 撞位顶掉无关旧条」，
+  // 副作用是重启首读重推同一条消息必得新 id、与旧条并存成重复气泡（每重启一条，
+  // 且重推条时戳=boot 时刻）；内容寻址只与同一逻辑消息撞 id——跨 boot 重推恰好
+  // 顶替旧条收敛为一条，无关消息永不互撞，旧案的防护对象天然不存在。链内状态
+  // 只剩 xchainBest（文本最长守卫）：id 是纯函数无缓存可失，兜底清表不再改铸 id
+  private xchainBest = new Map<string, number>(); // sid|msgId|kind -> 已下发最长文本长度
 
   // #72 上次计入总量的 usage 元组（会话 -> "in:out:cr:cw"）：转录流式快照会把同
   // 一次调用的 usage 行重复落盘 3~7 行，同元组只累计一次，否则会话 token 总量虚高
@@ -3459,21 +3473,14 @@ export class Bridge {
     let logId: string | undefined;
     if ((e.kind === "assistant_text" || e.kind === "thinking") && e.msgId) {
       const key = `${id}|${e.msgId}|${e.kind}`;
-      logId = this.xchainId.get(key);
-      if (!logId) {
-        const n = (this.xstreamSeq.get(id) ?? 0) + 1;
-        this.xstreamSeq.set(id, n);
-        // 兜底上限：超量整表清空（链内中途被清的极端代价 = 该条消息拆回两条，可接受）
-        if (this.xchainId.size > 400 || this.xchainBest.size > 400) {
-          this.xchainId.clear();
-          this.xchainBest.clear();
-        }
-        logId = `xstream-${Bridge.XSTREAM_BOOT}-${n}`;
-        this.xchainId.set(key, logId);
-      }
+      // DEV-133：内容寻址稳定 id（纯函数）——boot 内增长链与跨 boot 首读重推同 id，
+      // 顶替收敛；不再有按 boot 改铸的计数 id（旧「链内中途被清=拆回两条」的兜底
+      // 代价也随之消失——id 无缓存可失，只剩文本最长守卫）
+      logId = xstreamLogId(id, e.msgId, e.kind);
       const best = this.xchainBest.get(key) ?? 0;
       if (e.text.length <= best) return; // 回退/重复快照：保持已下发的更长文本
       this.xchainBest.set(key, e.text.length);
+      if (this.xchainBest.size > 400) this.xchainBest.clear(); // 兜底上限（代价=守卫失忆一次，id 稳定性不受影响）
     }
     this.mgr.pushExternalLog(id, e.kind, truncate(e.text, 400), e.tool, {
       full: fullText(e.text, 400),

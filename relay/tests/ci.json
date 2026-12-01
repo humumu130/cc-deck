@@ -149,6 +149,7 @@
     "test:storage-schema",
     "test:storage-checkpoint",
     "test:boot-from-db-logs",
+    "test:xstream-boot-id",
     "test:import-org-parity",
     "test:import-dispatch-lesson",
     "test:import-notification",

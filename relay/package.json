@@ -162,6 +162,7 @@
     "test:t10-login-loop": "tsx tests/test-t10-login-loop.ts",
     "test:session-title": "tsx tests/test-session-title.ts",
     "test:bootts": "tsx tests/test-bootts.ts",
+    "test:xstream-boot-id": "tsx tests/test-xstream-boot-id.ts",
     "test:alivereclaim": "tsx tests/test-alivereclaim.ts",
     "test:273-askuser": "tsx tests/test-273-askuser.ts",
     "test:273-askuser-e2e": "tsx tests/test-273-askuser-e2e.ts",
