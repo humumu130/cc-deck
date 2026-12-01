@@ -35,6 +35,15 @@ function ok(cond: boolean, name: string) {
   ok(!maskSecrets("/Users/xdd/.cc-deck/data/cc-deck.sqlite3").includes("***"), "常规路径不误伤");
   ok(maskSecrets("bridge-token 9f8e7d6c5a4b3c2d1e0f") === "bridge-token ***", "bridge-token 空白分隔形态打码");
   ok(maskSecrets("token=a1b2c3d4e5, next") === "token=***, next", "边界不吞后续文本");
+  // P1 回归锚：长串兜底按 / 切段（任一段 ≥28 才打码）——长路径/进程行/堆栈不打码
+  ok(!maskSecrets("/Applications/CC Deck Nova.app/Contents/MacOS/relay.mjs").includes("***"), "app bundle 长路径不打码（审查 P1 例）");
+  ok(!maskSecrets("at /Users/xdd/dev/cc-deck/relay/src/session-manager.ts:1234").includes("***"), "堆栈路径行不打码（审查 P1 复现例）");
+  ok(!maskSecrets("node /Applications/CC Deck Nova.app/Contents/Resources/app/relay.mjs --embedded").includes("***"), "⑤段进程命令行不打码");
+  ok(maskSecrets("etc/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0").includes("***"), "含 / 串中 ≥28 段仍打码（路径不可夹带凭证）");
+  // P2 回归锚：空白分隔形态值段阈值 ≥16——英文错误散文不改写，真凭证仍打码
+  ok(maskSecrets("401 authorization required") === "401 authorization required", "英文错误散文不误伤（审查 P2 例）");
+  ok(maskSecrets("invalid token provided") === "invalid token provided", "token 后短英文词不误伤（审查 P2 例）");
+  ok(maskSecrets("bridge-token 9f8e7d6c5a4b3c2d1e0f1122334455") === "bridge-token ***", "空白分隔 ≥16 真凭证仍打码");
 }
 
 // ---------- T 组 错误行筛尾 ----------

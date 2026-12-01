@@ -22,24 +22,31 @@
 //   --err N  错误日志尾条数（默认 30）
 // 输出：``` 包裹的纯文本诊断块（直接复制喂会话）。
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // ---------- 脱敏（密钥纪律；聚合出口 + 日志尾双道） ----------
 
-/** 形似 token 的长串兜底闸：≥28 个 token 字符集连续段（不含 / . ：避免误伤路径与 semver）
- *  → 前 6 位 + ***。阈值 28 高于 epoch-ms(13)/ISO 时间戳(24)/semver/常见路径段，低于
- *  一切真实凭证（JWT/云密钥/配对 pubkey 均远超）。 */
+/** 形似 token 的长串兜底闸：≥28 个 token 字符集连续段 → 前 6 位 + ***。字符类不含 / . ：
+ *  按 / 切段，任一段 ≥28 才打码——路径段天然 <28 得以保全（⑤进程行/④堆栈路径证据不碎），
+ *  hex/base64 凭证段 ≥28 仍中；base64 含 / 的断裂面由命名形态闸兜住（审查 P1）。
+ *  阈值 28 高于 epoch-ms(13)/ISO 时间戳(24)/semver/常见路径段，低于一切真实凭证
+ *  （JWT/云密钥/配对 pubkey 均远超）。 */
 export function maskSecrets(text) {
   return String(text)
-    // 命名形态（含 JSON 引号键 "token":"…" 与空格分隔 bridge-token 9f8e…）：键名族 + 8 位以上值
-    .replace(/([\w-]*(?:token|secret|password|passwd|api[_-]?key|authorization|bearer|credential)[\w-]*"?\s*(?:[=:]\s*|\s+))"?[A-Za-z0-9._~+/=-]{8,}"?/gi, "$1***")
+    // 命名形态（含 JSON 引号键 "token":"…" 与空格分隔 bridge-token 9f8e…）。= / : 赋值形态值段
+    // ≥8 即打码；纯空白分隔形态散文误伤率高（401 authorization required），值段阈值提到 ≥16——
+    // authorization(13)/required(8) 等英文词幸存，真实凭证（relay 48/bridge-token 32）仍打码（审查 P2）
+    .replace(
+      /([\w-]*(?:token|secret|password|passwd|api[_-]?key|authorization|bearer|credential)[\w-]*"?\s*(?:[=:]\s*|\s+))"?([A-Za-z0-9._~+/=-]{8,})"?/gi,
+      (m, key, val) => (val.length >= (/[=:]\s*$/.test(key) ? 8 : 16) ? `${key}***` : m),
+    )
     // 凭证前缀家族（无键名裸出现）
     .replace(/\b(sk-[A-Za-z0-9._-]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|xox[bap]-[A-Za-z0-9-]{8,})\b/g, "***")
-    // 长串兜底（密钥纪律：任何形似 token 的长串打码；类不含 = ——键值等号不并入长串，键名可读）
-    .replace(/[A-Za-z0-9+/_-]{28,}/g, (m) => `${m.slice(0, 6)}***`);
+    // 长串兜底（密钥纪律：任何形似 token 的长串打码；类不含 = / . ——等号不并入长串键名可读，/ 切段保路径）
+    .replace(/[A-Za-z0-9+_-]{28,}/g, (m) => `${m.slice(0, 6)}***`);
 }
 
 /** 短标识打码（设备/云桥 peer id 等 16~24 位 hex 短串——不过 28 闸，这里显式截）。 */
@@ -259,7 +266,7 @@ export function aggregateDoctorReport(s) {
 
 // ---------- main（IO 收口；tests import 本模块不触发） ----------
 
-const READ_BYTES = 256 * 1024; // 日志只读尾段（够筛错误行；全量太大）
+const READ_BYTES = 256 * 1024; // 日志只读尾段（够筛错误行；全量太大——open+position 读尾，不全量入内存）
 
 async function gatherSources(repoRoot, errTailLines, fetchImpl = fetch) {
   const dataDir = join(homedir(), ".cc-deck", "data");
@@ -299,17 +306,30 @@ async function gatherSources(repoRoot, errTailLines, fetchImpl = fetch) {
   if (existsSync(logPath)) {
     try {
       const st = statSync(logPath);
-      const fhSize = st.size;
       let text = "";
+      let truncated = false;
       try {
-        const full = readFileSync(logPath, "utf-8");
-        text = full.length > READ_BYTES ? full.slice(-READ_BYTES) : full;
-        s.logMeta = { sizeBytes: fhSize, mtimeMs: st.mtimeMs, truncated: full.length > READ_BYTES };
+        if (st.size > READ_BYTES) {
+          // 只读尾部 READ_BYTES（open+position——失控增长的日志不全量入内存，审查 P3-3）
+          const fd = openSync(logPath, "r");
+          try {
+            const buf = Buffer.alloc(READ_BYTES);
+            readSync(fd, buf, 0, READ_BYTES, st.size - READ_BYTES);
+            text = buf.toString("utf-8");
+          } finally { closeSync(fd); }
+          // 起读点可能切在多字节字符/行中间——丢弃残缺首行
+          const nl = text.indexOf("\n");
+          if (nl >= 0) text = text.slice(nl + 1);
+          truncated = true;
+        } else {
+          text = readFileSync(logPath, "utf-8");
+        }
       } catch {
         text = "";
-        s.logMeta = { sizeBytes: fhSize, mtimeMs: st.mtimeMs, truncated: true };
+        truncated = true;
       }
       s.logText = text;
+      s.logMeta = { sizeBytes: st.size, mtimeMs: st.mtimeMs, truncated };
     } catch {
       s.logText = null;
     }
@@ -396,7 +416,7 @@ async function main() {
   const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const hasRepo = existsSync(join(repoRoot, "VERSION"));
   const s = await gatherSources(hasRepo ? repoRoot : null, errTailLines);
-  const report = maskSecrets(aggregateDoctorReport(s)); // 密钥纪律：聚合出口统一脱敏（段内已各兜一道）
+  const report = aggregateDoctorReport(s); // 密钥纪律：脱敏闸收口在聚合出口单道（段④日志行另有行级一道）
   console.log("```\n" + report + "\n```");
   if (clip) {
     try { spawnSync("pbcopy", { input: report }); console.error("已复制到剪贴板（可直接粘给本机会话）"); }
