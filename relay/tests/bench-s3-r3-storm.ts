@@ -114,17 +114,22 @@ const chatter = (): void => {
   chatterSeq++;
 };
 
+const ROUND_TIMEOUT_MS = Number(process.env.S3R3_ROUND_TIMEOUT_MS ?? 180_000); // 重载下 cloud 腿心跳超时→silent probe 退避可闸死一轮——弃轮记账不挂段
 for (let r = 0; r < ROUNDS; r++) {
   const lastSeq = r % 2 === 0 ? 0 : 2; // 偶数轮 SNAPSHOT 全量重建（B2② 面）；奇数轮 replay（B2① 面）
   const tRound = Date.now();
-  await Promise.all(phones.map((ph) => connect(ph, lastSeq)));
+  const timedOut = await Promise.race([
+    Promise.all(phones.map((ph) => connect(ph, lastSeq))).then(() => false),
+    wait(ROUND_TIMEOUT_MS).then(() => true),
+  ]);
   const roundMs = Date.now() - tRound;
+  if (timedOut) console.log(`[s3r3-storm] round=${r + 1}/${ROUNDS} TIMEOUT after ${roundMs}ms（弃轮：liveness/heartbeat 退避未收敛）`);
   const downs = phones.flatMap((ph) => ph.downtimeMs.slice(-1));
   // raw 行：轮号｜轮墙钟｜per-connect downtime 分布（8 手机各一行收敛为分位）＋累计
   // loop-lag p95（全程不重置——与 B2③ 15s 连续拍同语义，末轮行=全程序列）
   console.log(
     `[s3r3-storm] round=${r + 1}/${ROUNDS} mode=${lastSeq === 0 ? "SNAPSHOT" : "replay"} wallMs=${roundMs} ` +
-      `dt n=${downs.length} p50=${p(downs, 50)} p95=${p(downs, 95)} max=${Math.max(...downs)} ` +
+      `dt n=${downs.length} p50=${p(downs, 50)} p95=${p(downs, 95)} max=${downs.length ? Math.max(...downs) : -1} ` +
       `lagCum p95=${lagMs(lag.percentile(95))}ms count=${lag.count}`,
   );
   for (const ph of phones) ph.ws?.close();
