@@ -336,6 +336,13 @@ async function watchHintOnly(bus: BusLike | undefined, engine: SessionEngine): P
 
 async function settleReady(bus: BusLike | undefined, engine: SessionEngine): Promise<void> {
   const f = flows.get(engine);
+  // 收口幂等闸（DEV-152）：verify「我已完成登录」直探与 pollLoop 每 2 轮轮验是两条
+  // 并发探针腿，同窗读到 ready 时后到者会再推一次 ready 帧——ready 帧投影仍带
+  // f.url（登录链接不清除），重推＝「收口后再推授权 URL」：端上卡片已转绿又见
+  // 登录链接（test:t10 L4c 同码异果 flaky 的红帧签名即此：state=ready 带 url 的
+  // 第二帧；修前本地 30 跑 13 红，全中本窗）。生产同窗真实可达：用户点 verify
+  // 恰逢轮验 probe 在飞。已 ready 即收口让位：不重推、不重收 pane、不重清缓存。
+  if (f?.state === "ready") return;
   if (f) {
     f.state = "ready";
     finishedAt.set(engine, Date.now());
