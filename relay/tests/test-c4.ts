@@ -173,8 +173,13 @@ console.log("§D 降级：");
     id: "pg-not-exist", project_id: undefined, name: "FK 组", anchor_dir: "/tmp/fk-g", status: "active", tier: "轻立项",
     single_card: false, headcount: [], role_defaults: {}, created_at: Date.now(), updated_at: Date.now(),
   } as any] }, null, 2));
-  const { ensureStore } = await import("../src/storage/read-mode.js");
-  ensureStore(resolveDirs()); // 读前触发=import-org 灌组行
+  const { ensureStore, flushShadowImportForTest } = await import("../src/storage/read-mode.js");
+  ensureStore(resolveDirs()); // 读前触发=import-org 灌组行——sqlitefix(#14)/bootfast3(#27)
+  // 后导入为后台 setImmediate chunked（「返回即已灌」同步语义已退役，见 read-mode
+  // ensureStore 头注），同步续行=组表仍空→F2 自愈断言空转必红（DEV-131 根因：断言
+  // 过时非代码回归）。flushShadowImportForTest=头注对依赖旧同步语义测试的指定栅栏，
+  // 等后台导入收尾再直写——「组行在位后 REPLACE 自愈归因」语义不弱化照验。
+  await flushShadowImportForTest();
   const stF2 = { ...stF, updated_at: Date.now() } as any;
   sw.shadowWriteSession(stF2);
   const rowF2 = portF.query<{ group_id: string | null }>("SELECT group_id FROM session WHERE id = ?", ["ext-c4-fk-0001"]);

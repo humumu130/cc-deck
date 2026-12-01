@@ -68,6 +68,7 @@
     "test:org": "tsx tests/test-org.ts",
     "test:sqlitefix": "tsx tests/test-sqlitefix.ts",
     "test:sqlitefix-poison": "tsx tests/test-sqlitefix-poison.ts",
+    "test:c4": "tsx tests/test-c4.ts",
     "test:sweepguard": "tsx tests/test-sweepguard.ts",
     "test:leader": "tsx tests/test-leader.ts",
     "test:projects": "tsx tests/test-projects.ts",

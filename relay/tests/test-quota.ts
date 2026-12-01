@@ -199,9 +199,9 @@ await mod.cycleOnce();
   assert(!!stop2 && stop2.resolved_at === undefined, "G2b 同窗口升 stop → stop 重发（新窗口红一条）");
   assert(!!warn2 && warn2.resolved_at !== undefined, "G2c stop 收口同窗口 warn（断服已含警告语义）");
 }
-pct = 20; // 收尾回落清账（不染后方 ⑥ 段的未决计数）
+pct = 20; // 收尾回落清账（不染后方 ⑦ 段的未决计数）
 await mod.cycleOnce();
-assert(notes().filter((x) => x.resolved_at === undefined).length === 0, "G2d 回落清账（⑥ 段起点零未决）");
+assert(notes().filter((x) => x.resolved_at === undefined).length === 0, "G2d 回落清账（⑦ 段起点零未决）");
 
 // ---------- ⑦ 降级路径风暴护栏（DEV-126①：GLM 不回 nextResetTime → epoch 小时桶） ----------
 console.log("⑦ 降级路径风暴护栏（无 nextResetTime）:");
