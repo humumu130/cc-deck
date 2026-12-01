@@ -95,7 +95,10 @@ if (!hasTmux) {
   const { loadConfig } = await import("../src/config.js");
   const { startServer } = await import("../src/ws-server.js");
   const root = mkdtempSync(join(tmpdir(), "readonlykill-"));
-  process.env.CCR_PORT = "8803"; process.env.CCR_TOKEN = "rk-token"; process.env.CCR_BRIDGE_TOKEN = "rk-bridge";
+  // 随机口（端口表约定 1，同 test-awaituser 先例）：原 8803 与 test-settings-ws C 块
+  // 同口两绑定者，并行夜跑/跨 worktree 互撞候选——DEV-148 迁出（tmux 腿本就环境可选段）。
+  process.env.CCR_PORT = String(18000 + Math.floor(Math.random() * 2000));
+  process.env.CCR_TOKEN = "rk-token"; process.env.CCR_BRIDGE_TOKEN = "rk-bridge";
   process.env.CCR_NO_TITLE_GEN = "1"; process.env.CCR_DATA_DIR = join(root, "d");
   process.env.CCR_ORG_DIR = join(root, "o"); process.env.CCR_PROJECTS_ROOT = join(root, "p");
   process.env.CLAUDE_CONFIG_DIR = join(root, "c"); process.env.CCR_NO_LEADER = "1";
