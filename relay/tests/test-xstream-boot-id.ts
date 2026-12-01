@@ -16,10 +16,14 @@
 // 沙盒隔离同 test-boot-from-db-logs（CCR_RELAY_ENV_FILE 指空——R10 全局灰度键隔离）。
 // 直跑：npx tsx tests/test-xstream-boot-id.ts
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 const SB = (p: string) => join(tmpdir(), "ccr-dev133", p);
+// 夹具 cwd：业务型非沙盒路径（isSandboxCwd 只模式匹配不查存在性）——homedir()
+// 派生去机器绑定（CI Linux 上 /Users/xdd 不存在也能跑），且不得用 SB 下路径
+// （在 TMPDIR 内会被 isSandboxCwd 判沙盒跳过转录收编）
+const FIXTURE_CWD = join(homedir(), "dev", "p133-fixture");
 for (const d of ["org/", "data/"]) { try { rmSync(SB(d), { recursive: true, force: true }); } catch {} mkdirSync(SB(d), { recursive: true }); }
 process.env.CCR_ORG_DIR = SB("org/");
 process.env.CCR_DATA_DIR = SB("data/");
@@ -59,7 +63,7 @@ const { loadConfig } = await import("../src/config.js");
 {
   const bus = new EventBus();
   const mgr = new SessionManager(bus, loadConfig());
-  mgr.ensureExternal("ext-b1", "/Users/xdd/dev/p133-fixture", "顶替口径");
+  mgr.ensureExternal("ext-b1", FIXTURE_CWD, "顶替口径");
   const frames: LogEntryLite[] = [];
   bus.subscribe((env) => { if (env.type === "SESSION_LOG" && env.session_id === "ext-b1") frames.push(env.payload as LogEntryLite); });
 
@@ -116,7 +120,7 @@ section("\nC 重启重推 A/B（boot1 落条 → 回放收养 → boot2 首读�
   const bridge1 = new Bridge(bus1, mgr1, { gateTools: new Set(), hasClients: () => false, dataDir: cfg.dataDir });
   const frames1: { seq: number; session_id: string; ts: number; type: string; payload: unknown }[] = [];
   bus1.subscribe((env) => frames1.push(env));
-  const hook1 = (ev: BridgeEventLike) => bridge1.handleEvent({ session_id: CLI, cwd: "/Users/xdd/dev/p133-fixture", ...ev } as never);
+  const hook1 = (ev: BridgeEventLike) => bridge1.handleEvent({ session_id: CLI, cwd: FIXTURE_CWD, ...ev } as never);
   writeFileSync(T, uLine("重启重推测试") + "\n");
   await hook1({ event: "UserPromptSubmit", prompt: "重启重推测试", cli_pid: process.pid, transcript_path: T });
   appendFileSync(T, aLine("msg_boot1", "boot1 的完整回答") + "\n");
@@ -139,7 +143,7 @@ section("\nC 重启重推 A/B（boot1 落条 → 回放收养 → boot2 首读�
   const frames2: { seq: number; session_id: string; ts: number; type: string; payload: unknown }[] = [];
   bus2.subscribe((env) => frames2.push(env));
   const bridge2 = new Bridge(bus2, mgr2, { gateTools: new Set(), hasClients: () => false, dataDir: cfg.dataDir });
-  const hook2 = (ev: BridgeEventLike) => bridge2.handleEvent({ session_id: CLI, cwd: "/Users/xdd/dev/p133-fixture", ...ev } as never);
+  const hook2 = (ev: BridgeEventLike) => bridge2.handleEvent({ session_id: CLI, cwd: FIXTURE_CWD, ...ev } as never);
   await hook2({ event: "PostToolUse", tool_name: "Bash", tool_response: "ok", transcript_path: T });
   const after = textsOf(mgr2);
   ok(after.length === 1, `C5【主断言】重推顶替旧条（单条不并存；修前=boot 戳新 id→两条并存）｜实 ${after.length} 条`);
