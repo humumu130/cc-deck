@@ -12,10 +12,12 @@
 //   H 真链沙盒（R1·验收 1）：真 relay+真 ws——COMMAND_TELEMETRY_LINK 帧落账/去重/
 //     summary 回读全链（web-lan 帧形；web-cloud 密封路=同命令面经 cloud-client 白名单，
 //     F 组 mirror 锁死）
+//   I 手机腿专面（B3·DEV-107）：rn 行落账（ndjson src=rn）＋linkPhoneSummary 7 天窗
+//     channel 分键/分位/tail 回放（断网/切网事件从摘要口直接可读）＋GET 端点挂载锚
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendLinkEvent, linkSummary, linkLogPath, ingestLinkEvents, readLinkEvents, type LinkEventRow } from "../src/link-quality.js";
+import { appendLinkEvent, linkSummary, linkPhoneSummary, linkLogPath, ingestLinkEvents, readLinkEvents, type LinkEventRow } from "../src/link-quality.js";
 import { WebSocket } from "ws";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
@@ -199,6 +201,40 @@ async function main(): Promise<void> {
       for (const k of Object.keys(process.env)) if (!keep.has(k) && k.startsWith("CCR_")) delete process.env[k];
       Object.assign(process.env, prev);
     }
+  }
+
+  console.log("I 手机腿专面（B3·DEV-107 S2-B·取证基建）:");
+  {
+    const DIRP = mkdtempSync(join(tmpdir(), "ccr-linkq-b3-"));
+    const now = Date.now();
+    // 等效模拟手机腿补报（真机锚的生产实证见回执：link-quality.ndjson 260 条 rn 行
+    // ——装机版链路已活；本组验 relay 侧收口面）
+    const r = ingestLinkEvents(DIRP, [
+      { ts: now - 6 * 86_400_000, src: "rn", kind: "drop", reason: "hb-timeout: 前台 55s 无下行判死（半开黑洞——网络切换/NAT 回收）", connectedMs: 285_037, channel: "cloud" },
+      { ts: now - 6 * 86_400_000 + 8_000, src: "rn", kind: "reconnect", downtimeMs: 7_967, attempts: 1, channel: "cloud" },
+      { ts: now - 3 * 86_400_000, src: "rn", kind: "drop", reason: "net-drop: 云桥断开", connectedMs: 60_042, channel: "cloud" },
+      { ts: now - 3 * 86_400_000 + 4_000, src: "rn", kind: "reconnect", downtimeMs: 3_937, attempts: 1, channel: "cloud" },
+      { ts: now - 2 * 86_400_000, src: "rn", kind: "drop", reason: "close-1006", code: 1006, channel: "lan" },
+      { ts: now - 2 * 86_400_000 + 2_000, src: "rn", kind: "reconnect", downtimeMs: 1_100, attempts: 2, channel: "lan" },
+      { ts: now - 86_400_000, src: "web-cloud", kind: "drop", reason: "web 噪声不应入手机腿" },
+      { ts: now - 8 * 86_400_000, src: "rn", kind: "drop", reason: "7 天窗外不收" },
+      { ts: now - 1000, src: "bridge", kind: "drop", reason: "bridge 伪造形态（补报口拒——白名单无 bridge）" },
+    ]);
+    assert(r.accepted === 7 && r.rejected === 2, `I① 收账口径：rn 六形态＋web-cloud 各自合法收（acc ${r.accepted}），8 天越界与 bridge 伪造拒（rej ${r.rejected}）`);
+    const rnRows = readLinkEvents(DIRP).filter((x) => x.src === "rn");
+    assert(rnRows.length === 6 && readFileSync(linkLogPath(DIRP), "utf8").includes('"src":"rn"'), `I② ndjson 出现 src=rn 行（${rnRows.length} 条——装机版上报链路的落账面）`);
+    const ph = linkPhoneSummary(DIRP, 7 * 86_400_000, now);
+    assert(ph.drops === 3 && ph.reconnects === 3, `I③ 7 天窗手机腿聚合（drops ${ph.drops}/recs ${ph.reconnects}——web/bridge 不混入）`);
+    assert((ph.dropsByChannel.cloud ?? 0) === 2 && (ph.dropsByChannel.lan ?? 0) === 1, `I④ channel 分键定罪（cloud ${ph.dropsByChannel.cloud}/lan ${ph.dropsByChannel.lan}）`);
+    assert(ph.reconnectP50Ms === 3_937 && ph.reconnectP95Ms === Math.round(3937 + (7967 - 3937) * 0.9), `I⑤ 手机腿重连分位不被桥腿稀释（P50 ${ph.reconnectP50Ms}/P95 ${ph.reconnectP95Ms}——[1100,3937,7967] 插值）`);
+    assert(ph.avgAttempts === 1.3, `I⑥ 平均尝试次数（${ph.avgAttempts}——(1+1+2)/3）`);
+    assert(ph.tail.length === 6 && ph.tail[0].ts <= ph.tail[5].ts, `I⑦ tail 尾部事件旧→新（${ph.tail.length} 条）`);
+    const dropTail = ph.tail.filter((x) => x.kind === "drop");
+    assert(dropTail.some((x) => (x.reason ?? "").includes("网络切换")) && dropTail.every((x) => x.channel !== undefined), `I⑧ 断网/切网事件可回放（reason 保真＋channel 齐备——取证面）`);
+    assert(ph.lastDropAt === rnRows[rnRows.length - 2].ts || ph.lastDropAt === now - 2 * 86_400_000, `I⑨ lastDropAt 锚（${ph.lastDropAt}）`);
+    const sd = readFileSync(join(process.cwd(), "src", "ws-server.ts"), "utf8");
+    assert(sd.includes("phone: linkPhoneSummary(cfg.dataDir)"), "I⑩ GET /api/telemetry/link 挂载 phone 专面（7 天窗）");
+    rmSync(DIRP, { recursive: true, force: true });
   }
 
   rmSync(DIR, { recursive: true, force: true });

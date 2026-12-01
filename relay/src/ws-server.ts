@@ -113,7 +113,7 @@ export function buildSessionsReconcile(mgr: SessionManager, relayName: string | 
   };
 }
 
-import { ingestLinkEvents, linkSummary } from "./link-quality.js"; // [R1] 补报单口（校验+指纹去重；调试 HTTP 口与帧命令共用）
+import { ingestLinkEvents, linkPhoneSummary, linkSummary } from "./link-quality.js"; // [R1] 补报单口（校验+指纹去重；调试 HTTP 口与帧命令共用）；B3 phone 专面
 
 function localIps(): Set<string> {
   const out = new Set<string>();
@@ -1200,7 +1200,11 @@ export function startServer(
       }
       if (req.method === "GET") {
         const winMs = Math.min(Math.max(Number(url.searchParams.get("windowMs")) || 86_400_000, 3_600_000), 7 * 86_400_000);
-        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(linkSummary(cfg.dataDir, winMs)));
+        // B3（DEV-107）：加挂手机腿（src=rn）7 天窗专面——全源聚合里手机问题被桥腿
+        // 噪声稀释；channel 分键定罪＋tail 事件断网/切网直接回放（取证基建）
+        res.writeHead(200, { "content-type": "application/json" }).end(
+          JSON.stringify({ ...linkSummary(cfg.dataDir, winMs), phone: linkPhoneSummary(cfg.dataDir) }),
+        );
         return;
       }
       res.writeHead(405).end("method not allowed");

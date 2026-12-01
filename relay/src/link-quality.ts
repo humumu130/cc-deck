@@ -167,3 +167,70 @@ export function linkSummary(dataDir: string, windowMs = 86_400_000, now = Date.n
     ...(rows.length ? { lastEventAt: rows[rows.length - 1].ts } : {}),
   };
 }
+
+/** B3（DEV-107 S2-B·取证基建）：手机腿（src=rn）专面摘要。现有 linkSummary 面向
+ * bridge/web 全源聚合——reconnect 分位混入桥腿后手机问题被桥噪声稀释（诊断报告
+ * ph-6b8774 断联 50 天的取证盲区正在此腿）。专面口径：7 天窗（缺省；手机断联是
+ * 低频事件，24h 窗常空）、channel 分键（LAN/云两链独立定罪）、tail 尾部事件
+ * （断网/切网从调试口直接可回放，不必登机翻 ndjson）。纯函数，linkSummary 同范式。 */
+export interface LinkPhoneTailEvent {
+  ts: number;
+  kind: LinkEventKind;
+  channel?: "lan" | "cloud";
+  reason?: string;
+  code?: number;
+  downtimeMs?: number;
+  connectedMs?: number;
+  attempts?: number;
+}
+
+export interface LinkPhoneSummary {
+  windowMs: number;
+  drops: number;
+  dropsByChannel: Partial<Record<"lan" | "cloud", number>>;
+  reconnects: number;
+  reconnectP50Ms?: number;
+  reconnectP95Ms?: number;
+  reconnectAvgMs?: number;
+  avgAttempts?: number;
+  lastDropAt?: number;
+  lastEventAt?: number;
+  /** 尾部事件（旧→新，缺省 20 条）——断网/切网事件回放锚 */
+  tail: LinkPhoneTailEvent[];
+}
+
+export function linkPhoneSummary(dataDir: string, windowMs = 7 * 86_400_000, now = Date.now(), tailN = 20): LinkPhoneSummary {
+  const rows = readLinkEvents(dataDir).filter((r) => r.src === "rn" && now - r.ts <= windowMs);
+  const drops = rows.filter((r) => r.kind === "drop");
+  const recs = rows.filter((r) => r.kind === "reconnect" && typeof r.downtimeMs === "number");
+  const dt = recs.map((r) => r.downtimeMs as number).sort((a, b) => a - b);
+  const attRows = recs.filter((r) => typeof r.attempts === "number");
+  const dropsByChannel: Partial<Record<"lan" | "cloud", number>> = {};
+  for (const d of drops) {
+    const ch = d.channel ?? "cloud"; // 旧端无 channel 的 rn 行归云路（RN 早期只有云通道）
+    dropsByChannel[ch] = (dropsByChannel[ch] ?? 0) + 1;
+  }
+  const sum = dt.reduce((a, b) => a + b, 0);
+  return {
+    windowMs,
+    drops: drops.length,
+    dropsByChannel,
+    reconnects: recs.length,
+    ...(dt.length ? { reconnectP50Ms: percentile(dt, 0.5) } : {}),
+    ...(dt.length ? { reconnectP95Ms: percentile(dt, 0.95) } : {}),
+    ...(dt.length ? { reconnectAvgMs: Math.round(sum / dt.length) } : {}),
+    ...(attRows.length ? { avgAttempts: Math.round((attRows.reduce((a, r) => a + (r.attempts as number), 0) / attRows.length) * 10) / 10 } : {}),
+    ...(drops.length ? { lastDropAt: drops[drops.length - 1].ts } : {}),
+    ...(rows.length ? { lastEventAt: rows[rows.length - 1].ts } : {}),
+    tail: rows.slice(-tailN).map((r) => ({
+      ts: r.ts,
+      kind: r.kind,
+      ...(r.channel ? { channel: r.channel } : {}),
+      ...(r.reason ? { reason: r.reason } : {}),
+      ...(r.code !== undefined ? { code: r.code } : {}),
+      ...(r.downtimeMs !== undefined ? { downtimeMs: r.downtimeMs } : {}),
+      ...(r.connectedMs !== undefined ? { connectedMs: r.connectedMs } : {}),
+      ...(r.attempts !== undefined ? { attempts: r.attempts } : {}),
+    })),
+  };
+}
