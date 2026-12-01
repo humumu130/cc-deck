@@ -211,6 +211,7 @@
     "test:patrol-escalate": "tsx tests/test-patrol-escalate.ts",
     "test:quota": "tsx tests/test-quota.ts",
     "test:wakeup": "tsx tests/test-wakeup.ts",
+    "test:doctor": "tsx tests/test-doctor.ts",
     "test:cloud-hbthrottle": "tsx tests/test-cloud-hbthrottle.ts",
     "test:data-guard": "tsx tests/test-data-guard.ts",
     "test:swapguard": "node tests/test-swapguard.mjs",

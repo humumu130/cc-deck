@@ -115,6 +115,9 @@ if (existsSync(join(root, "mobile", "cc-deck.apk"))) {
 }
 copy(join(relayRoot, "bin", "inject.cs"), join(out, "bin", "inject.cs"));
 copy(join(relayRoot, "hooks", "bridge-hook.mjs"), join(out, "scripts", "hook.mjs"));
+// DEV-114 /cc-deck-doctor 自诊脚本随插件分发（commands/cc-deck-doctor.md 的执行体）：
+// 源件=relay/scripts/doctor.mjs（tsx 无依赖纯 node 跑），产物副本与 relay.mjs 同族出 git
+copy(join(relayRoot, "scripts", "doctor.mjs"), join(out, "scripts", "doctor.mjs"));
 // desktop-tauri 内嵌 relay：与插件 bundle 同源复制（018 :424/:630——三产物统一由本
 // 脚本生成、SHA 一致，禁手工 cp；历史上靠人工「桌面副本同步」曾漂移，P1a 上报后
 // 2026-10-05 补此步）。产物同步清单与 tauri.conf.json resources 映射呼应（见 :32 ⚠）
