@@ -24,6 +24,12 @@ rmSync(ROOT, { recursive: true, force: true });
 mkdirSync(join(ROOT, "proj-a"), { recursive: true });
 mkdirSync(join(ROOT, "proj-b"), { recursive: true });
 process.env.CCR_DATA_DIR = join(ROOT, "datadir");
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+mkdirSync(join(ROOT, "datadir", "org"), { recursive: true });
+mkdirSync(join(ROOT, "datadir", "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(ROOT, "datadir", "org");
+process.env.CCR_TASKS_DIR = join(ROOT, "datadir", "tasks");
 process.env.CCR_NO_TITLE_GEN = "1";
 process.env.CCR_RESUME_INIT_MS = "150"; // init 看门狗 150ms（合法下限 100）
 process.env.CCR_RESUME_BREAKER_BASE_MS = "1000"; // 冷却 base 1s（合法下限 1s）

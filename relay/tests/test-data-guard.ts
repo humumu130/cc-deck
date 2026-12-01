@@ -91,8 +91,17 @@ const ROOT = pinSandbox("data-guard");
 
 // ---------- ⑥ pinSandbox 标准入口 ----------
 {
-  assert(existsSync(join(ROOT, "data")) && existsSync(join(ROOT, "org")), "⑥ pinSandbox 建 data/org 双沙盒目录");
-  assert(process.env.CCR_DATA_DIR === join(ROOT, "data") && process.env.CCR_ORG_DIR === join(ROOT, "org"), "⑥ 双变量钉档到位");
+  assert(existsSync(join(ROOT, "data")) && existsSync(join(ROOT, "org")) && existsSync(join(ROOT, "tasks")), "⑥ pinSandbox 建 data/org/tasks 三沙盒目录");
+  assert(process.env.CCR_DATA_DIR === join(ROOT, "data") && process.env.CCR_ORG_DIR === join(ROOT, "org") && process.env.CCR_TASKS_DIR === join(ROOT, "tasks"), "⑥ 三变量钉档到位（tasks 钉＝DEV-130 P2-3）");
+  // 无条件覆盖（DEV-130 P2-3）：外层残留的生产指向值必须被沙盒重钉，而非「显式优先」放行
+  const savedData = process.env.CCR_DATA_DIR, savedOrg = process.env.CCR_ORG_DIR, savedTasks = process.env.CCR_TASKS_DIR;
+  process.env.CCR_DATA_DIR = "/nonexistent/prod-data";
+  process.env.CCR_ORG_DIR = "/nonexistent/prod-org";
+  process.env.CCR_TASKS_DIR = "/nonexistent/prod-tasks";
+  const ROOT2 = pinSandbox("data-guard-override");
+  assert(process.env.CCR_DATA_DIR === join(ROOT2, "data") && process.env.CCR_ORG_DIR === join(ROOT2, "org") && process.env.CCR_TASKS_DIR === join(ROOT2, "tasks"), "⑥ 无条件覆盖：残留生产指向 env 被沙盒重钉（P2-3）");
+  rmSync(ROOT2, { recursive: true, force: true });
+  process.env.CCR_DATA_DIR = savedData; process.env.CCR_ORG_DIR = savedOrg; process.env.CCR_TASKS_DIR = savedTasks;
 }
 
 rmSync(ROOT, { recursive: true, force: true });

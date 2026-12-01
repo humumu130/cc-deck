@@ -24,7 +24,7 @@ function assert(cond: boolean, msg: string): void {
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-process.env.CCR_PORT = "8799";
+process.env.CCR_PORT = "8845"; // 端口分配表（docs/test-port-allocation.md，DEV-130）：原 8799 与 test-ws 等五家互撞
 process.env.CCR_TOKEN = "fb14-token";
 process.env.CCR_BRIDGE_TOKEN = "fb14-bridge";
 process.env.CCR_NO_TITLE_GEN = "1";

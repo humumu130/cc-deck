@@ -39,6 +39,12 @@ mkdirSync(cbRoot, { recursive: true });
 // zcodeRoot 与 codex 根故意不建：验证缺目录跳过；真机 ~/.codex 也用沙盒空路径隔开
 
 process.env.CCR_DATA_DIR = dataDir;
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+mkdirSync(join(dataDir, "org"), { recursive: true });
+mkdirSync(join(dataDir, "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(dataDir, "org");
+process.env.CCR_TASKS_DIR = join(dataDir, "tasks");
 process.env.CCR_PROJECTS_ROOT = projectsRoot;
 process.env.CCR_SESSIONS_ROOT = join(root, "claude-sessions");
 process.env.CCR_CODEX_SESSIONS_ROOT = join(root, "no-codex");

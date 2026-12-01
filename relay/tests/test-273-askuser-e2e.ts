@@ -18,6 +18,12 @@ const EVID = "/tmp/w273-e2e";
 mkdirSync(EVID, { recursive: true });
 const dataDir = mkdtempSync(join(tmpdir(), "ccr-273e2e-"));
 process.env.CCR_DATA_DIR = dataDir;
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+mkdirSync(join(dataDir, "org"), { recursive: true });
+mkdirSync(join(dataDir, "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(dataDir, "org");
+process.env.CCR_TASKS_DIR = join(dataDir, "tasks");
 process.env.CCR_PORT = "18974";
 process.env.CCR_ASK_HOLD_MS = "20000"; // 短窗：phase1 秒答不受影响，phase2 20s 超时
 delete process.env.CC_DECK_PLUGIN;

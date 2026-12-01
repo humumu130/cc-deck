@@ -9,7 +9,7 @@
 // 转发/回写（waiting 卡 questions 下发 + deny-message 回写 CLI 续跑）由
 // test-273-askuser-e2e.ts 真 CLI 双端实测覆盖（回执证据件）。
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
@@ -77,6 +77,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // 沙盒铁律（test-waiting-deadlock 同款）：钉死数据目录防生产泄漏
 const dataDir = mkdtempSync(join(tmpdir(), "ccr-273-"));
 process.env.CCR_DATA_DIR = dataDir;
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+mkdirSync(join(dataDir, "org"), { recursive: true });
+mkdirSync(join(dataDir, "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(dataDir, "org");
+process.env.CCR_TASKS_DIR = join(dataDir, "tasks");
 process.env.CCR_PORT = "18973"; // 显式错开（worker 会话自带 CCR_PORT=8787，||= 不覆盖已继承值）
 delete process.env.CC_DECK_PLUGIN;
 delete process.env.CCR_EMPLOYEE_CONFIG_DIR;

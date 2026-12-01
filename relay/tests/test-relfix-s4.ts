@@ -6,7 +6,7 @@
 //        手机 hello 恢复链 flush 重投确认 → 队清；同 id 再发仍 duplicate（双保险）
 //   ws-server 面：LAN 直连重连后同 id 重发 → duplicate:true + 不重执行
 // harness：真桥（cloud-bridge）+ CloudClient + 假手机（tweetnacl），test-cloud 同款。
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -56,6 +56,12 @@ const dataDir = mkdtempSync(join(tmpdir(), "cc-s4-test-"));
 const oldCwd = process.cwd();
 process.chdir(dataDir);
 process.env.CCR_DATA_DIR = dataDir;
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+mkdirSync(join(dataDir, "org"), { recursive: true });
+mkdirSync(join(dataDir, "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(dataDir, "org");
+process.env.CCR_TASKS_DIR = join(dataDir, "tasks");
 delete process.env.CC_DECK_PLUGIN;
 delete process.env.CCR_EMPLOYEE_CONFIG_DIR;
 process.env.CCR_CLOUD_URL = `ws://127.0.0.1:${BRIDGE_PORT}/cloud`;
