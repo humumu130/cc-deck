@@ -181,7 +181,8 @@
     "test:lightcal",
     "test:colorlint",
     "test:coloranchor",
-    "test:s3-r1-netfail"
+    "test:s3-r1-netfail",
+    "test:005-englogin-web"
   ],
   "quarantine": {
     "test:retired-live": "时限性·长周期设计态｜依赖 30min 巡检周期的真 relay 观测件（1200s 预算仍心跳等待；矩阵本不含）｜出处 docs/night-audit/red-baseline-verdicts-2026-11-28.md §戊",
@@ -225,7 +226,8 @@
     "test:approve-card": "DEV-42 迁出（锚刷新批，2026-11-28）｜乙类锚刷新：expo 豁免锚随 approval-timeout 批升级为「审批卡永不过期」总锚（1029 铁令①——stale 置灰机制退役）｜注：③段 tmux E2E 环境性（无 tmux 自动 skip；装有 tmux 的环境即真跑——本地 sweep 与 CI ubuntu 皆然，3 断言红为预存环境性、基线同红，非批次回归）——本地 sweep 盯守｜出处 docs/night-audit/red-baseline-verdicts-2026-11-28.md §乙（乙族锚刷新处置总账）",
     "test:sessions": "DEV-55 补位（80 键审计，2026-11-28）｜真 CLI 会话测试（拉真 claude CLI 等真模型回合）｜本机绿 47.5s；剥净 HOME 复跑红（Not logged in · Please run /login）＝凭据依赖实证｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §五＋DEV-38 丁族行",
     "test:273-askuser-e2e": "DEV-55 补位（80 键审计，2026-11-28）｜真 CLI 双端 e2e 验收件（#273 作答续跑/超时放行/迟到注入）｜本机绿 75.5s；设计态手动跑件，CI 无 CLI 必挂｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §五",
-    "test:worker-plugins-e2e": "DEV-55 补位（80 键审计，2026-11-28）｜SDK query options.plugins→真 CLI 加载插件→skill 触发 e2e｜本机绿 26.4s；剥净 HOME 复跑降级 1/4 且挂起＝真 CLI 依赖实证（marker 扫描漏网、二次审计捕获）｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §五"
+    "test:worker-plugins-e2e": "DEV-55 补位（80 键审计，2026-11-28）｜SDK query options.plugins→真 CLI 加载插件→skill 触发 e2e｜本机绿 26.4s；剥净 HOME 复跑降级 1/4 且挂起＝真 CLI 依赖实证（marker 扫描漏网、二次审计捕获）｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §五",
+    "test:75r-engine-catalog": "DEV-144 入层（englogin/75r 入层批，2026-12-01）｜引擎目录协议源头侧（#75-R relay 半：catalog 投影契约+COMMAND_CREATE 选择上下文；mkdtemp 沙盒＋env 五清零生产触达）｜本机绿 45/45（DEV-116 45257a9f 锚）；DEV-112 ③ 拍板先盯守——DEV-55 式剥净 HOME 双证后晋 matrix｜出处 DEV-112 收割评论 01a231c6 ③＋DEV-116（PR #205）"
   },
   "minMatrix": 160
 }

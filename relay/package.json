@@ -52,6 +52,7 @@
     "test:seatgate": "tsx tests/test-seatgate.ts",
     "test:transition": "tsx tests/test-transition.ts",
     "test:005-engauth-web": "node --import tsx/esm tests/test-005-engauth-web.ts",
+    "test:005-englogin-web": "env -u CCR_ORG_DIR node --import tsx/esm tests/test-005-englogin-web.ts",
     "test:005-route-fix": "node --import tsx/esm tests/test-005-route-fix.ts",
     "test:engine-auth": "tsx tests/test-engine-auth.ts",
     "test:enginefix": "tsx tests/test-enginefix.ts",
@@ -227,7 +228,8 @@
     "test:visualfix": "tsx tests/test-visualfix.ts",
     "test:session-slim": "tsx tests/test-session-slim.ts",
     "test:reviewfindings": "tsx tests/test-reviewfindings.ts",
-    "test:w2batcha": "tsx tests/test-w2-batcha.ts"
+    "test:w2batcha": "tsx tests/test-w2-batcha.ts",
+    "test:75r-engine-catalog": "env -u CCR_TOKEN -u CCR_ORG_DIR -u CCR_DATA_DIR -u CCR_PORT -u CCR_STUB_MODE tsx tests/test-75r-engine-catalog.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "latest",
