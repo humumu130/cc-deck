@@ -6,6 +6,10 @@
 //    warn 不双条；回落=resolved（恢复行不推送）
 // ④ 开关：enabled=false → 整拍 no-op＋payload null（能力位缺席语义）
 // ⑤ 阈值配置：readQuotaThresholds 缺省 80/100＋域钳位＋倒挂矫正
+// ⑥ DEV-126④ G1 真验靶（双 start 幂等）＋G2 跨窗口重武装直接用例（新窗口再越限
+//    重新告警——旧套件只有 D 段回落收口，主路径无直接验靶）
+// ⑦ DEV-126① 降级路径风暴护栏：GLM 不回 nextResetTime → epoch 小时桶，最小重发
+//    间隔 4h 去重窗（同档距上次实发不足 4h 不重发；正常路径不受限）
 // 直跑：cd relay && PATH=/usr/local/bin:$PATH ./node_modules/.bin/tsx tests/test-quota.ts
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,7 +46,7 @@ assert(quotaKindOf("https://api.z.ai/v1") === "glm", "z.ai → glm");
 assert(quotaKindOf("https://api.deepseek.com/v1") === "deepseek", "deepseek.com → deepseek");
 assert(quotaKindOf("https://api.anthropic.com") === "none", "Claude 官方 → none（无公开额度 API，静默降级）");
 
-const glmBody = (p5: number, wk: number, reset: number) => ({
+const glmBody = (p5: number, wk: number, reset?: number) => ({
   data: { limits: [
     { type: "TOKENS_LIMIT", unit: 3, percentage: p5, nextResetTime: reset },
     { type: "TOKENS_LIMIT", unit: 6, percentage: wk },
@@ -154,10 +158,91 @@ process.env.CCR_QUOTA = "0";
 }
 delete process.env.CCR_QUOTA;
 
-// 定时器生命周期（不挂进程）
-mod.start(); assert(true, "G1 start 幂等可停");
-mod.stop();
-await wait(30);
+// 定时器生命周期（不挂进程）＋跨窗口重武装
+console.log("⑥ G1 幂等真验靶＋G2 跨窗口重武装:");
+// DEV-126④：旧形态 `mod.start(); assert(true)` 恒真，
+// start 幂等从未被真验靶。真验法：数 setInterval 建档次数，双 start 只许一份周期档。
+{
+  const origInterval = globalThis.setInterval;
+  let intervalBuilds = 0;
+  (globalThis as unknown as { setInterval: unknown }).setInterval = ((fn: (...args: unknown[]) => void, ms?: number, ...rest: unknown[]) => {
+    intervalBuilds++;
+    return origInterval(fn, ms, ...rest);
+  }) as typeof setInterval;
+  try {
+    mod.start();
+    mod.start(); // 二次 start 必须幂等（timer 已在——不建第二份周期档）
+    assert(intervalBuilds === 1, "G1 双 start 幂等（只建一份 interval，二次 start 零建档）");
+  } finally {
+    (globalThis as unknown as { setInterval: unknown }).setInterval = origInterval;
+  }
+  mod.stop();
+  await wait(30);
+}
+
+// ---------- G2 跨窗口重武装（DEV-126④补直接用例） ----------
+// 窗口滚动（resetMs 前进 5h）后再次越限须重新告警（新 epoch 新账）——D 段测的是回落
+// 收口，主路径「新窗口再越限重发」此前无直接验靶。reset5hMs 在=正常路径，本段同时
+// 反证风暴护栏不误伤正常路径（距上次实发仅毫秒级也不拦——护栏仅降级路径消费）。
+pct = 85; resetMs += 5 * 3600_000;
+await mod.cycleOnce();
+{
+  const warn2 = notes().find((x) => x.sourceContext.entityId === `quota-warn:${resetMs}`);
+  assert(!!warn2 && warn2.resolved_at === undefined, "G2a 新窗口再越限 → warn 重新武装（新 epoch 新账，未决）");
+}
+pct = 100;
+await mod.cycleOnce();
+{
+  const n = notes();
+  const stop2 = n.find((x) => x.sourceContext.entityId === `quota-stop:${resetMs}`);
+  const warn2 = n.find((x) => x.sourceContext.entityId === `quota-warn:${resetMs}`);
+  assert(!!stop2 && stop2.resolved_at === undefined, "G2b 同窗口升 stop → stop 重发（新窗口红一条）");
+  assert(!!warn2 && warn2.resolved_at !== undefined, "G2c stop 收口同窗口 warn（断服已含警告语义）");
+}
+pct = 20; // 收尾回落清账（不染后方 ⑥ 段的未决计数）
+await mod.cycleOnce();
+assert(notes().filter((x) => x.resolved_at === undefined).length === 0, "G2d 回落清账（⑥ 段起点零未决）");
+
+// ---------- ⑦ 降级路径风暴护栏（DEV-126①：GLM 不回 nextResetTime → epoch 小时桶） ----------
+console.log("⑦ 降级路径风暴护栏（无 nextResetTime）:");
+{
+  const realNow = Date.now;
+  const T0 = 1_770_001_200_000; // 整点对齐——小时桶边界随 +1h 步进可预测
+  let fakeNow = T0;
+  Date.now = () => fakeNow;
+  let pct2 = 85;
+  // 降级数据源：nextResetTime 缺席（JSON.stringify 丢键）→ reset5hMs=null → epoch 小时桶
+  const fetch2: typeof fetch = (async () => ({ ok: true, status: 200, text: async () => JSON.stringify(glmBody(pct2, 10)) })) as unknown as typeof fetch;
+  const mod2 = new QuotaWatchModule(mgr, {
+    dataDir: DATA,
+    reportPath: join(DATA, "quota-report.md"),
+    bus,
+    enabled: () => true,
+    warnPct: () => 80,
+    stopPct: () => 100,
+    readProvider: () => PROVIDER,
+    fetchImpl: fetch2,
+  });
+  const live = (sev: "waiting" | "error") => mgr.notificationsList().filter((n) => n.sourceContext.entityId.startsWith("quota-") && n.severity === sev && n.resolved_at === undefined).length;
+  try {
+    await mod2.cycleOnce();
+    assert(mgr.notificationsList().some((n) => n.sourceContext.entityId === `quota-warn:${Math.floor(T0 / 3600_000)}` && n.resolved_at === undefined), "I1 降级路径首拍越限照发（小时桶 epoch，护栏不误伤首发）");
+    fakeNow = T0 + 3600_000; pct2 = 86;
+    await mod2.cycleOnce();
+    assert(live("waiting") === 1, "I2 小时桶滚动＋1h → 护栏压住不重发（旧形态每小时桶重武装一条，5h 窗最坏 5 条）");
+    fakeNow = T0 + 5 * 3600_000;
+    await mod2.cycleOnce();
+    assert(live("waiting") === 2, "I3 距上次实发 ≥4h → 允许重发（去重窗 4h：持续越限 5h 窗最坏收敛 2 条）");
+    pct2 = 100; fakeNow = T0 + 6 * 3600_000;
+    await mod2.cycleOnce();
+    assert(live("error") === 1, "I4 升 stop 首发即发（护栏按档独立记账，不拦新档首发）");
+    pct2 = 100; fakeNow = T0 + 7 * 3600_000;
+    await mod2.cycleOnce();
+    assert(live("error") === 1, "I5 stop 同受护栏（+1h <4h 不重发红告警/云推）");
+  } finally {
+    Date.now = realNow;
+  }
+}
 
 // ---------- ⑤ 阈值配置 ----------
 console.log("⑤ 阈值配置（readQuotaThresholds）:");
