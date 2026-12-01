@@ -156,7 +156,13 @@ process.env.CCR_CLOUD_TOKEN = BRIDGE_TOKEN;
 process.env.CCR_NO_TITLE_GEN = "1";
 
 console.log("行为段（真桥+假手机+真 CloudClient）:");
-const bridge = startCloudServer(BRIDGE_PORT, BRIDGE_TOKEN);
+// 首拉三试守卫（DEV-113 P3-2，与 S4 复拉同款）：端口被占时干净 FAIL 计数退出，
+// 不再首轮栈崩——并行夜跑多套件固定端口互撞的失败形态可判读
+let bridge: ReturnType<typeof startCloudServer> | null = null;
+for (let i = 0; i < 3 && !bridge; i++) {
+  try { bridge = startCloudServer(BRIDGE_PORT, BRIDGE_TOKEN); } catch { await wait(500); }
+}
+if (!bridge) { console.error("FAIL: 桥首拉三次未成功（8823 被占/未释放——并行套件互撞形态）"); process.exit(1); }
 const cfg = loadConfig();
 const bus = new EventBus();
 const mgr = new SessionManager(bus, cfg);
@@ -244,7 +250,7 @@ await wait(400);
 const cloud2 = new CloudClient(bus, mgr, cfg, identity); // 同 identity 新代（重启后拉起）
 cloud2.start();
 const onlineAt = Date.now();
-const gotOnline = await waitFor(() => rawFrames.filter((f) => f["type"] === "relay-online").length > onlineFramesBefore, 12_000);
+const gotOnline = await waitFor(() => rawFrames.filter((f) => f["type"] === "relay-online").length > onlineFramesBefore, 10_000);
 ok(gotOnline, `手机收到 relay-online 广播（换代重登记 router.ts:95-103；实测 ${Date.now() - onlineAt}ms——承诺线 ≤10s）`);
 const snapsBeforeS3 = countType("SNAPSHOT");
 const recBeforeS3 = countType("SESSIONS_RECONCILE");
@@ -265,7 +271,7 @@ phoneWs!.close(); // 桥死连坐手机腿（真桥重启双端齐断）
 await wait(200);
 bus.emit("sess-s3r1", "SESSION_LOG", { kind: "system", text: "s4-hole-e1（桥重启窗事件）" });
 const tBridgeDown = Date.now();
-await bridge.close();
+await bridge!.close();
 await wait(500); // listening socket 收尾（close() 已 await，短垫防 EADDRINUSE 竞态）
 let bridge2: ReturnType<typeof startCloudServer> | null = null;
 for (let i = 0; i < 3 && !bridge2; i++) {

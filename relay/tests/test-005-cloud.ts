@@ -5,7 +5,7 @@
 // pair_ack）③ 密封 hello → SNAPSHOT ④ 密封命令 → COMMAND_ACK ⑤ 断线 last_seq 恰量补发
 // ⑥ 未配对 rogue 仅收明文 pair_nack。
 // 端口 8798（与 test-cloud.ts 的 8797 错开，可并行）；数据目录临时隔离，不碰 relay/data。
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -101,6 +101,12 @@ const dataDir = mkdtempSync(join(tmpdir(), "cc-005-cloud-test-"));
 const oldCwd = process.cwd();
 process.chdir(dataDir);
 process.env.CCR_DATA_DIR = dataDir;
+// org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+// 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+mkdirSync(join(dataDir, "org"), { recursive: true });
+mkdirSync(join(dataDir, "tasks"), { recursive: true });
+process.env.CCR_ORG_DIR = join(dataDir, "org");
+process.env.CCR_TASKS_DIR = join(dataDir, "tasks");
 // DEV-41：存储档钉 json 沙盒五键（test-ws 同款）——SQLITE-FLIP 后缺省=sqlite，
 // ensureStore 后台影子导入（bootfast3）占事件循环 → 设备2 hello 快照/8s 补发窗
 // 等待超时假红（CI json 形态不受影响，本机缺省档必钉）；显式 env 优先于灰度文件

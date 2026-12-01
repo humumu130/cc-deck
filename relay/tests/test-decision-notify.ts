@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DecisionNotificationWatcher } from "../src/decision-notify.js";
@@ -125,7 +125,14 @@ try {
 
   const prevData = process.env.CCR_DATA_DIR;
   const prevNotify = process.env.CCR_DECISION_NOTIFY;
-  process.env.CCR_DATA_DIR = dataDir;
+  // org/tasks 源沙盒补钉（DEV-130，同 DEV-127 `23c6cacf`）：read-mode resolveDirs 缺省指
+  // 真实 ~/.cc-deck/org + ~/.claude/tasks，不钉即全量导入生产源打断断言窗
+  const prevOrg = process.env.CCR_ORG_DIR;
+  const prevTasks = process.env.CCR_TASKS_DIR;
+  mkdirSync(join(dataDir, "org"), { recursive: true });
+  mkdirSync(join(dataDir, "tasks"), { recursive: true });
+  process.env.CCR_ORG_DIR = join(dataDir, "org");
+  process.env.CCR_TASKS_DIR = join(dataDir, "tasks");
   process.env.CCR_DECISION_NOTIFY = "0";
   const bus = new EventBus();
   const mgr = new SessionManager(bus, loadConfig());
@@ -136,6 +143,8 @@ try {
   assert(userNotes.length === 1, "手动通知仍发送 USER_NOTE，不受自动开关影响");
   if (prevData === undefined) delete process.env.CCR_DATA_DIR; else process.env.CCR_DATA_DIR = prevData;
   if (prevNotify === undefined) delete process.env.CCR_DECISION_NOTIFY; else process.env.CCR_DECISION_NOTIFY = prevNotify;
+  if (prevOrg === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrg;
+  if (prevTasks === undefined) delete process.env.CCR_TASKS_DIR; else process.env.CCR_TASKS_DIR = prevTasks;
 
   const persisted = JSON.parse(readFileSync(ledgerPath, "utf-8")) as unknown;
   assert(Array.isArray(persisted), "ledger 以全量数组写穿");
