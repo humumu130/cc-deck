@@ -21,7 +21,7 @@ import { createRequire } from "node:module";
 
 const RELAY_DIR = resolve(import.meta.dirname, "..");
 const require_ = createRequire(import.meta.url);
-const WebSocket = require_("ws") as typeof import("ws");
+const WebSocket = (require_("ws") as typeof import("ws")).WebSocket;
 
 const mode = process.argv[3] === "db" ? "db" : "events";
 const sandbox = resolve(process.argv[2] ?? "/tmp/diag125-sandbox");
