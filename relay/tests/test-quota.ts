@@ -239,6 +239,9 @@ console.log("⑦ 降级路径风暴护栏（无 nextResetTime）:");
     pct2 = 100; fakeNow = T0 + 7 * 3600_000;
     await mod2.cycleOnce();
     assert(live("error") === 1, "I5 stop 同受护栏（+1h <4h 不重发红告警/云推）");
+    pct2 = 85; fakeNow = T0 + 9 * 3600_000 + 1800_000; // stop 后回落 warn 区（新小时桶；距 warn 自身上次实发 T0+5h 已 ≥4h、距 stop T0+6h 仅 3.5h）
+    await mod2.cycleOnce();
+    assert(live("waiting") === 1 && live("error") === 1, "I6 stop 后回落 warn 区 → 橙不越红重出（stop 收口同步 warn 去重窗——无同步则此处橙重发、红橙并存）");
   } finally {
     Date.now = realNow;
   }

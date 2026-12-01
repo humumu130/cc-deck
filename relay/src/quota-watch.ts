@@ -275,6 +275,9 @@ export class QuotaWatchModule {
         if (warnEp !== undefined) {
           this.mgr.quotaHealth({ level: "warn", epoch: warnEp, provider: providerName, pct: raw.pct5h, window: "5h", resetMs: raw.reset5hMs, recovered: true });
           this.firedEpoch.delete("warn");
+          // warn 告警生命周期已被 stop 吸收——去重窗同步起步（审查 P3-4：否则降级形态
+          // stop 后回落 warn 区，橙可越过刚发的红重出——红橙并存）
+          this.lastFiredAt.set("warn", Date.now());
         }
         this.firedEpoch.set("stop", epoch);
         this.lastFiredAt.set("stop", Date.now());
@@ -304,7 +307,9 @@ export class QuotaWatchModule {
 
   /** DEV-126① 降级路径风暴护栏：本拍无 reset5hMs（epoch 用小时桶）时，同档距上次
    *  实发不足 4h 则压住不发——小时桶每小时一换会绕开 onset-only 去重，此窗补位；
-   *  正常路径（reset5hMs 在）恒 false（窗口即去重单位，跨窗口重武装是本义）。 */
+   *  正常路径（reset5hMs 在）恒 false（窗口即去重单位，跨窗口重武装是本义）。
+   *  吞窗代价（备案口径）：回落清账只清 firedEpoch 不清本窗——降级形态恢复后
+   *  4h 内再越限不发告警（防抖优先于即时性）。 */
   private refireBlocked(level: "warn" | "stop"): boolean {
     if (this.last?.reset5hMs != null) return false;
     return Date.now() - (this.lastFiredAt.get(level) ?? 0) < QUOTA_MIN_REFIRE_MS;

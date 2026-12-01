@@ -1497,7 +1497,9 @@ function connectLan(ctx) {
           const v = Math.round(Number(inp.value));
           if (!Number.isFinite(v) || v < 1 || v > 100) { inp.value = String(inp.hasAttribute("data-quota-warn") ? QUOTA_CFG.warn : QUOTA_CFG.stop); showToast("阈值需 1-100 的整数", "error"); return; }
           void (async () => {
-            if (await writeQuotaCfg({ [key]: String(v) })) showToast("额度阈值已保存（" + v + "%）");
+            // 成功文案读服务端矫正回显值（QUOTA_CFG 已吃响应）——倒挂/域外被 relay 钳位
+            // 后，toast 与卡片回显一致，不报未被采信的请求值（审查 P3-6）
+            if (await writeQuotaCfg({ [key]: String(v) })) showToast("额度阈值已保存（" + (inp.hasAttribute("data-quota-warn") ? QUOTA_CFG.warn : QUOTA_CFG.stop) + "%）");
             else inp.value = String(inp.hasAttribute("data-quota-warn") ? QUOTA_CFG.warn : QUOTA_CFG.stop);
           })();
         });
