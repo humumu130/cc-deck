@@ -31,6 +31,7 @@ import { WatchFeedModule, preloadPatrolOverrides } from "./watch-feed.js";
 import { warmEngineAuthCacheAsync } from "./engine-auth.js";
 import { readDispatchLog } from "./org.js"; // M4：SIGTERM 退出诊断（活派单留档，graceful-restart 屏障的 relay 侧对称面）
 import { gracefulExitLines } from "./graceful-exit.js"; // W-RELDEATH：SIGTERM/SIGINT 告别行（治静默死排障盲区）
+import { rotateBootMarkers, writeCleanExit } from "./exit-marker.js"; // F6 首启自检（DEV-115）：上次退出证据链（写面仅生命周期钩子）
 import { readPluginConfig, readQuotaThresholds } from "./plugin-config.js";
 import { QuotaWatchModule } from "./quota-watch.js"; // W2-1 用量额度哨兵（DEV-71）
 import { bootReplayFile, compactEvents, compactEventsFile, loadEvents, reduceHistory, rewriteFile, rewriteFileArchiving } from "./history.js";
@@ -126,11 +127,14 @@ process.on("unhandledRejection", (reason) => {
     let ledger: ReturnType<typeof readDispatchLog> | null;
     try { ledger = readDispatchLog(); } catch { ledger = null; /* 账不可读降级，告别行照打 */ }
     for (const l of gracefulExitLines(sig, process.pid, ledger)) console.warn(l);
+    try { writeCleanExit(cfg.dataDir); } catch { /* F6 证据写失败不阻断退出主链 */ }
     wipe();
     process.exit(0);
   };
   process.on("SIGINT", () => shutdownDiag("SIGINT"));
   process.on("SIGTERM", () => shutdownDiag("SIGTERM"));
+  // F6 审查 P2：dev 终端关闭（SIGHUP）同属可捕获退出——落 clean 证据，不误报异常
+  process.on("SIGHUP", () => shutdownDiag("SIGHUP"));
 }
 
 // #324 选装生命周期：被桌面壳拉起（CCR_PARENT_PID 注入）时随壳退出——壳被强杀
@@ -284,6 +288,13 @@ if (cliArgs.has("--stop")) {
   process.exit(0);
 }
 
+
+// F6 首启自检（DEV-115）：上次退出证据链轮换——cur（上次 boot）→ prev + 写新 cur。
+// 位置两道闸：①单实例锁接管之后（让位退出路径不轮换，不污染真 owner 的证据链）；
+// ②CLI 辅助分发（--pair/--qr/--daemon/--stop，均已早期 exit）之后——审查 P1-1 实锤：
+// launcher 瞬态 boot 若轮换（拿锁→轮换→exit(0) 无 clean），插件每次冷启都制造
+// 「clean<prev」假阳性。只有真正走到服务 boot 的进程才轮换。写失败不阻断 boot。
+try { rotateBootMarkers(cfg.dataDir); } catch { /* 证据链是体检增强不是门槛 */ }
 
 // #17 第二批：产品层设置合成覆盖——env 显式设置（部署面）> settings.json（用户面，
 // 三端设置项读写）> 默认值（新装开/存量关）。loadConfig 只解析 env，此处合成最终值。
