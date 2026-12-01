@@ -164,7 +164,13 @@ try {
   // ready 帧 URL 面收口（不再推 URL——扫码后不该还有授权链接）
   const readyIdx = frames.findIndex((f) => f.type === "AUTH_REQUIRED" && (f.payload as { state?: string })?.state === "ready");
   const urlAfterReady = frames.slice(readyIdx + 1).filter((f) => typeof (f.payload as { url?: string })?.url === "string");
-  assert(urlAfterReady.length === 0, "L4c ready 后不再推授权 URL（流程收口干净）");
+  // 失败详情打印红点帧本体（DEV-152 诊断面：红时直接看是哪类帧在收口后带 URL——
+  // 双 settle 的重复 ready 帧 vs 其他来源，一屏定性）
+  const urlAfterReadyDetail = urlAfterReady
+    .map((f) => `${f.type}/state=${String((f.payload as { state?: string })?.state ?? "-")}/url=${String((f.payload as { url?: string }).url).slice(0, 60)}`)
+    .join(" || ") || "（无）";
+  assert(urlAfterReady.length === 0, "L4c ready 后不再推授权 URL（流程收口干净）",
+    `ready@${readyIdx} 后 ${urlAfterReady.length} 帧：${urlAfterReadyDetail}`);
 
   // ========== L5 恢复通知（创建回显——无 ERROR 会话则只通知） ==========
   section("L5 登录后恢复面（通知回显，无幽灵恢复）");
@@ -216,6 +222,16 @@ try {
   section("L8 全链帧/ACK「会话不存在」清点");
   const frameMiss = frames.filter((f) => JSON.stringify(f).includes("会话不存在"));
   assert(frameMiss.length === 0, `L8a 全链事件帧零「会话不存在」（got=${frameMiss.length}）`);
+  // DEV-152 回归锁：url 承载的 ready 帧全链至多一帧——settleReady 幂等闸的回归面。
+  // 修前红实锤：verify 直探与 pollLoop 轮验同窗 ready → 双 settle，第二帧带残留
+  // url。放全链清点位（非 L4 时点）兜底晚到帧：竞态双推何时落帧不定，收尾清点
+  // 一网打尽。合成 ready（verify 无活流程兜底）不带 url，不在此计数面。
+  const urlReadyFrames = frames.filter((f) => f.type === "AUTH_REQUIRED"
+    && (f.payload as { state?: string })?.state === "ready"
+    && typeof (f.payload as { url?: string })?.url === "string");
+  assert(urlReadyFrames.length <= 1,
+    "L8b ready 收口幂等（url 承载 ready 帧全链至多一帧——重推即双 settle 竞态）",
+    `got=${urlReadyFrames.length}`);
 
   // 收尾
   resetEngineLoginFlows();
