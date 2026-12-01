@@ -24,9 +24,13 @@ function assert(cond: boolean, name: string) {
 function section(name: string) { console.log(name); }
 
 const T = mkdtempSync(join(tmpdir(), "ccr-englogin-"));
-// 时间压缩 ×50：boot 4s→80ms、POLL 1.2s→24ms、timeout（本件设 3s）→60ms 级
+// 时间压缩 ×50：boot 4s→80ms、POLL 1.2s→24ms、timeout 120s→2400ms。
+// 超时预算重估（DEV-153）：原 40s/50=800ms 下 deadline(spawn 完成+800) 与 ready 到达
+// （测试侧切探针 ~1050ms 后的下一轮探测）双峰倒挂——tsx spawn 快时 timeout 先胜（DEV-152
+// 实锤 U3f/U3g/U3i 三连红）；2400ms 给 ready 链 3x 于实测到达时刻的余量，直接收口成为
+// 常态，极端负载倒挂由 U3g 栅栏的重发起兜底（不再靠赌 spawn 慢）。
 process.env.CCR_LOGIN_TIMESCALE = "50";
-process.env.CCR_LOGIN_FLOW_TIMEOUT_MS = "40000";
+process.env.CCR_LOGIN_FLOW_TIMEOUT_MS = "120000";
 
 // ---------- 假 tmux：argv 分派（状态目录记录调用/编排输出） ----------
 const STATE = join(T, "tmux-state");
@@ -151,24 +155,35 @@ try {
   assert(/1.*Enter|Enter/.test(keys.replace(/\n/g, " ")),
     `U3e trust 对话框已发送 1+Enter（send-keys 落账：${keys.replace(/\n/g, " ").slice(0, 60) || "(空)"}）`);
   await sleep(150); // 再空转数轮（同 URL 面板反复 capture——不应重推）
+  // U3f 栅栏化：timeout 状态帧按 flowProjection 语义携带残留 url（...(f.url?{url}:{})
+  // ——状态帧全量投影，非 URL 重推）；×50 压缩下若 deadline 先胜，该帧混入计数即假红
+  // （DEV-152 实锤 url 计数成 2）。URL 幂等只数非 timeout 状态帧——真双推仍是 2，不遮产码问题。
+  const stateOf = (f: Envelope) => (f.payload as { state?: string }).state;
   const urlFrames = frames.filter((f) => {
-    const u = (f.payload as { url?: string }).url;
-    return typeof u === "string" && u.startsWith("https://copilot.tencent.com");
+    const p = f.payload as { url?: string };
+    return stateOf(f) !== "timeout" && typeof p.url === "string" && p.url.startsWith("https://copilot.tencent.com");
   });
-  assert(urlFrames.length === 1, "U3f URL 帧恰推一次（同 URL 不重推——幂等广播）");
-  // 切探针 → ready 收 pane
+  assert(urlFrames.length === 1, "U3f URL 帧恰推一次（同 URL 不重推——幂等广播；timeout 状态帧的残留 url 不计）");
+  // 切探针 → ready 收 pane（U3g/U3i 栅栏：等结果帧而非定长睡眠——load 下 ready 到达
+  // 时刻漂移，deadline 先到即 timeout；两序皆合法收口，timeout 先胜则重发起走探针直收）
   writeFileSync(CB_STATE, "Signed in as tester@example.com (Plus)\n");
-  await sleep(900);
+  for (let i = 0; i < 80 && !frames.some((f) => stateOf(f) === "ready" || stateOf(f) === "timeout"); i++) await sleep(75);
+  if (!frames.some((f) => stateOf(f) === "ready")) {
+    // 极端负载下 deadline 先胜：探针已 ready，重发起（终态流程换新）→ capture 序列已
+    // 耗尽不再出 URL → 纯探针轮验收 ready——与首次直达同一收口路径（settleReady）
+    startEngineLogin(bus, "codebuddy");
+    for (let i = 0; i < 80 && engineLoginStatus("codebuddy")?.state !== "ready"; i++) await sleep(75);
+  }
   const done = engineLoginStatus("codebuddy");
   assert(done?.state === "ready", "U3g 探针转 ready → 流程收口 ready（轮验不吃 45s TTL）");
   let killed = false;
   try { killed = readFileSync(join(STATE, "kill.log"), "utf8").includes("ccr-login-codebuddy"); } catch { killed = false; }
   assert(killed, "U3h ready 后登录 pane 已收（kill-session 落账）");
-  const readyFrame = frames.find((f) => (f.payload as { state?: string }).state === "ready");
+  const readyFrame = frames.find((f) => stateOf(f) === "ready");
   assert(!!readyFrame, "U3i ready 态 AUTH_REQUIRED 帧广播（端上卡片转绿+目录 patch 数据源）");
 
   // ---------- U4 timeout 收 pane ----------
-  section("U4 timeout 收 pane（40s/50=800ms 窗口）");
+  section("U4 timeout 收 pane（120s/50=2400ms 窗口——DEV-153 预算重估随迁）");
   resetEngineLoginFlows();
   frames.length = 0;
   rmSync(join(STATE, "cap-n"), { force: true }); // 假 tmux capture 计数跨段清零
@@ -178,7 +193,9 @@ try {
   writeFileSync(CB_STATE, "Authentication required. Please use /login command to sign in\n");
   const flowT = startEngineLogin(bus, "codebuddy");
   assert(flowT.state === "starting", "U4a 起流受理");
-  await sleep(1200);
+  // 睡眠须盖过 2400ms 窗口＋spawn/探针开销，让 timeout 真正触发（U4b 容忍 pending
+  // 是防悬挂的下限，不是本段意图——本段意图就是走到超时收口）
+  await sleep(3800);
   const st = engineLoginStatus("codebuddy");
   assert(st === null || st.state === "timeout" || st.state === "pending" || st.state === "error",
     "U4b 超时窗后流程收口（timeout 或已过保留期清除——不悬挂）");
