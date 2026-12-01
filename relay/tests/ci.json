@@ -45,6 +45,7 @@
     "test:firstboot-check",
     "test:dutywire",
     "test:reviewfindings",
+    "test:doctor",
     "test:engsec",
     "test:history",
     "test:inboxv1",
