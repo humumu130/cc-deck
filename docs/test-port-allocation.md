@@ -31,7 +31,7 @@
 | 8798 | test-005-cloud | watch | 桥；test-bridge 在开发机经 relay-env.json 落此口（非仓库内绑定） |
 | 8799 | test-ws | matrix | `CCR_PORT` 口；原 8799 五家互撞（account/approve-card/clidead/fb14/snapshot-parity），DEV-130 已迁出五家（snapshot-parity 的 8799 relay 腿同批迁 8842——DEV-130 审查 P3-1 记数笔误，DEV-136 改） |
 | 8801/8802 | test-settings-ws | matrix | spawn 真 relay 三块之 A/B（startServer 进程退出即释放）；DEV-136 实勘补登 |
-| 8803 | test-settings-ws＋test-readonlykill | matrix＋无脚本直跑 | **同口两绑定者**（DEV-136 实勘补登，DEV-130 审查「无第二使用者」口径不实）：settings-ws C 块 spawn 真 relay；readonlykill tmux EXT_INPUT 注入实链（tmux 缺席整段跳过不绑）。顺序跑无碍（退出即释放），并行/跨 worktree 互撞候选——迁移留单 |
+| 8803 | test-settings-ws | matrix | C 块 spawn 真 relay（startServer 进程退出即释放）。原与 test-readonlykill（tmux 腿）同口两绑定者（DEV-136 实勘补登）——DEV-148 迁 readonlykill 去随机段（约定 1），复归一口一套件；boardlife cfg 字面量 8803 不绑定（约定 4，代码注记在案） |
 | 8813 | test-s2b-devwatchdog | matrix | 桥 |
 | 8814 | test-delidem | 无脚本直跑 | |
 | 8816 | test-s2b-resume-yield | watch | 桥 |
@@ -59,9 +59,5 @@
   非顺手改，留单）。
 - **cfg 字面量 8797 大扫除**：17+ 套件 cfg `port: 8797` 不绑定但误导排障；统一改
   `port: 0` 或注释标注「非绑定」属机械批量，留单。
-- **8803 同口两绑定者**：test-settings-ws C 块与 test-readonlykill（tmux 腿）共用 8803
-  （DEV-136 实勘，登记见上表）。顺序跑无碍；并行夜跑/跨 worktree 互撞候选——按约定 2
-  「一口一套件」应迁一家到无主口（readonlykill tmux 腿改随机段更顺——它本就环境可选段）。
-  另 test-boardlife.ts:72 cfg 字面量 `port: 8803` 不绑定（约定 4 形，同 8797 folklore）。
 - **同套件跨 worktree 并行**：固定口对此无解（两 agent 各自 worktree 跑同一套件必撞）；
   随机口段是唯一免疫形态，新套件按约定 1 走。
