@@ -9,7 +9,8 @@
 //   S3  codex 可控缝：CCR_CODEX_PATH 钉 /bin/echo→ready、钉不存在路径→unavailable
 //      +fail reason 非空（确定性两态；本机装没装 codex 不影响判定）+catalogReadyEngines 联动
 //   S4  registry 三注册（trae/qwen-code/codebuddy）：形态断言（ready|unavailable 不锁死
-//       本机装没装；fail 时 reason 非空；models 恒 []）
+//       本机装没装；fail 时 reason 非空；models 两态——trae/qwen-code 恒 []，codebuddy 与
+//       adapter CODEBUDDY_MODELS 逐项同源：#285 起源级清单进 catalog，DEV-116 随迁）
 //   S5  zcode unsupported：灰显数据精确断言（提案 §6.1「可盘点不可选」）
 //   S6  default_for_roles 反查：fixture 组 role_defaults → 引擎角色集（跨组去重保序）
 //   S7  COMMAND_CREATE 六场景：旧行为零感知/预置不可用降级（ACK 无 engine+degraded
@@ -30,6 +31,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalogReadyEngines, engineCatalogSummary } from "../src/engine-catalog.js";
+import { CODEBUDDY_MODELS } from "../src/agent-codebuddy.js";
 import { resetEngineAuthCache } from "../src/engine-auth.js";
 import { listModels } from "../src/models.js";
 import { setLightConfirmTrusted } from "../src/projects.js";
@@ -147,9 +149,17 @@ try {
       const threeState = e.state === "ready" || e.state === "unavailable" || e.state === "needs_auth";
       const failHasReason = e.state !== "unavailable" || (e.preflight.state === "fail" && e.preflight.reason.length > 0);
       const authOrthogonal = e.state !== "needs_auth" || (e.preflight.state === "pass" && typeof e.auth_hint === "string" && e.auth_hint.length > 0);
-      assert(threeState && failHasReason && authOrthogonal && e.models.length === 0
+      // DEV-116：「models 恒 []」旧假设退役——#285 起 codebuddy catalog 带 adapter 源级
+      // 清单（CODEBUDDY_MODELS 静态常量，与登录态/本机环境无关——任何机器同一投影）。
+      // 改两态锁：无源级清单的 registry 引擎（trae/qwen-code）恒 []；codebuddy 必须与
+      // 常量逐项同源（双向锁：清单丢失/被冒充改动即红——S2③ claude listModels 同源断言
+      // 的同款口径，非放行非空）。
+      const modelsOk = id === "codebuddy"
+        ? e.models.length > 0 && JSON.stringify(e.models) === JSON.stringify([...CODEBUDDY_MODELS])
+        : e.models.length === 0;
+      assert(threeState && failHasReason && authOrthogonal && modelsOk
         && typeof e.capabilities.resume === "boolean" && typeof e.capabilities.approval === "boolean" && typeof e.capabilities.artifacts === "boolean",
-        `S4 ${id}：ready|unavailable|needs_auth 形态+fail 带 reason+needs_auth 时 preflight pass+hint 非空+models 空+capabilities 三布尔（registry 实况投影）`);
+        `S4 ${id}：ready|unavailable|needs_auth 形态+fail 带 reason+needs_auth 时 preflight pass+hint 非空+models 两态（codebuddy=CODEBUDDY_MODELS 同源/其余恒空）+capabilities 三布尔（registry 实况投影）`);
     }
 
     // ---------- S5 zcode unsupported ----------

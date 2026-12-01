@@ -2,13 +2,20 @@
 // 三入口接线/目录转绿 patch）。范式=test-005-engauth-web.ts（静态锚 + blockFrom
 // 提取纯函数 eval 直跑——不拉浏览器，词面与逻辑双锚）。
 //
+// DEV-116（2026-12-01）：W-SPLIT 模块化后锚面随迁——本件曾只读单体 index-005.html，
+// LoginCard/三入口/CSS 已分家到 js/*+css/*（同 engauth-web 的 S4a/b 并集口径），
+// 单体读法 0 锚全红。锚语义零改动，只换读面。
+//
 // 直跑：env -u CCR_ORG_DIR node --import tsx/esm tests/test-005-englogin-web.ts
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const html = readFileSync(join(root, "web-console", "index-005.html"), "utf-8");
+const webDir = join(root, "web-console");
+const html = readFileSync(join(webDir, "index-005.html"), "utf-8")
+  + readdirSync(join(webDir, "js")).map((f) => readFileSync(join(webDir, "js", f), "utf-8")).join("\n")
+  + readFileSync(join(webDir, "css", "base.css"), "utf-8") + readFileSync(join(webDir, "css", "tokens.css"), "utf-8"); // W-SPLIT-S4a/b：JS+CSS 已外置——锚面=全件并集
 
 let pass = 0;
 let fail = 0;
