@@ -201,7 +201,7 @@ await mod.cycleOnce();
 }
 pct = 20; // 收尾回落清账（不染后方 ⑥ 段的未决计数）
 await mod.cycleOnce();
-assert(notes().filter((x) => x.resolved_at === undefined).length === 0, "G2d 回落清账（⑥ 段起点零未决）");
+assert(notes().filter((x) => x.resolved_at === undefined).length === 0, "G2d 回落清账（⑦ 段起点零未决）");
 
 // ---------- ⑦ 降级路径风暴护栏（DEV-126①：GLM 不回 nextResetTime → epoch 小时桶） ----------
 console.log("⑦ 降级路径风暴护栏（无 nextResetTime）:");

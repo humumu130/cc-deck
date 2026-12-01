@@ -124,6 +124,7 @@
     "test:boardreconr3",
     "test:sqlitefix",
     "test:sqlitefix-poison",
+    "test:c4",
     "test:observe3",
     "test:chainrecall",
     "test:board-journal",
