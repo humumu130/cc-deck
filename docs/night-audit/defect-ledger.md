@@ -166,6 +166,15 @@
 - **DL-P3-3** events.ndjson 体积单调涨（19MB/月节奏）无轮转（pipeline-audit §12 已备案低危）。
 - **DL-P3-4** better-sqlite3 失配的重复日志刷屏（同一错误 2 行连发×多轮，无节流）。
 
+> 以下 DL-P3-5~7 为 DEV-156 冷 hello 取证判词的「已知观察项」随批记账（2026-12-02，
+> S3-R3 审查闸 §④ 维持入单排产建议；出处 `~/.cc-deck/artifacts/coldhello-snapshot-forensics-2026-12-02.md` §三.3
+> ＋`w-s3-r3-gate.md` §④。均判「设计内不修」，入单排产池待后续拍板。同批的 persistPeers
+> 写盘容错（审查闸 §二P2-3）已随 DEV-156 尾单修复，不在此列）。
+
+- **DL-P3-5** 冷/暖日志深度不对称用户无感：重装/冷启后旧时间线变浅（云 50 条/会话 vs 暖端 ≤500 条，logs_truncated 已标记但 UI 无提示）——入单排产池待拍板。
+- **DL-P3-6** id-less 日志条目重放重复小疣：桥闪断后 auto-resume 按 st.lastSeq=0 整段重灌时，无 id 条目无去重键（客户端 Math.max＋id 原地替换只兜住有 id 者）——入单排产池待拍板。
+- **DL-P3-7** seq 1 永不可经 miss 腿补发的微洞：route-retry `retryFrom = Math.max(1, st.lastSeq-20)` 钳 1，replayAfter(1) 只回 >1——首条事件在 miss 窗内即永久缺席（代码注释自证为规避全量重建语义的有意钳位）——入单排产池待拍板。
+
 ---
 
 ## 四A、artifacts 遗留池深挖补录（1330 件回执勘定，2026-11-27）

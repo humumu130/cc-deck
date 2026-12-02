@@ -76,10 +76,21 @@ export function loadOrCreateIdentity(dataDir: string): CloudIdentity {
       // 损坏则视为无配对
     }
   }
+  // DEV-156（S3-R3 审查闸 §二P2-3）：落盘容错对称化——写失败告警不上抛。修前两腿
+  // 容错不对称：onFrame 腿异常被 ws message 兜底吞成日志（进程活），route-retry
+  // 定时器腿（scheduleRouteRetry 回调）与桥重连腿（replayResumeOnOpen）无兜底，
+  // 单次写盘失败即打死 relay 进程（soak1 终崩实录：ENOENT 沿 Timeout 栈裸抛）。
+  // 一处包住即 addPeer/removePeer/touchPeer/importPeers/renamePeer 五腿同防护；
+  // 内存 peers 不受影响，下次增删/改名（或 touchPeer 60s 节流拍）自然重试落盘。
   const persistPeers = (): void => {
-    const obj: Record<string, PeerEntry> = {};
-    for (const [k, v] of peers) obj[k] = v;
-    writeFileSync(peersPath, JSON.stringify(obj, null, 2), "utf-8");
+    try {
+      const obj: Record<string, PeerEntry> = {};
+      for (const [k, v] of peers) obj[k] = v;
+      writeFileSync(peersPath, JSON.stringify(obj, null, 2), "utf-8");
+    } catch (err) {
+      // 尽力而为＋告警（同 clearTenantCred 范式，补日志面）
+      console.error(`[cloud-identity] peers 落盘失败（尽力而为，内存态不受影响，下次变更重试）: ${err instanceof Error ? err.message : String(err)}`);
+    }
   };
   let lastPeerFlush = 0;
 
