@@ -8,8 +8,9 @@
 
 1. **能随机就随机（新套件首选）**：绑定口用 `18000 + Math.floor(Math.random() * 2000)`
    （18000-19999 段），URL 从变量推导。先例：`tests/test-awaituser.ts:132`（注释在案：
-   「固定 8799 实测被前次子进程泄漏占用」）。随机口对「同套件跨 worktree 并行」也免疫
-   ——固定口做不到这一点。
+   「固定 8799 实测被前次子进程泄漏占用」）。随机口对「同套件跨 worktree 并行」是
+   **概率性隔离**（~1/2000/对，较旧带改善 15-100 倍，非零——18000-19999 带内有
+   在住绑定者，见下注记），固定口对该场景无解。
    - 就绪探针必须验身份：spawn 子进程的套件，探活走 `GET /api/relay-name?token=<自家token>`
      （token 闸：错 token 401）——裸 TCP connect 验不了身份，口被他人持有时探针假绿、
      后续断言全打到别人的 relay 上（11-30 夜 272 实锤：8800+random(400) 抽中 8821 被
@@ -17,6 +18,14 @@
    - 旧带迁移注记（2026-12-02 port-band-migrate）：`test-272-source-name.ts`
      （旧 `8800+random(400)`，与固定口地带重叠的肇事点）与 `test-lan-boot.ts`（旧
      `4200+random(3000)`，跨 4200-7199 未登记带）已迁入本段，探针同步改 token 握手。
+   - 带内在住者注记（2026-12-02 port-band-88xx-sweep 实勘，互审B P2）：随机带非真空——
+     固定口 18787（本表登记）/18899（test-retired-live）/18901（test-board-persist-channel）/
+     18923（scripts/diag-blank-webkit.mjs）/18925（relay/scripts/diag-dev125-replay-ts.ts）＋
+     同带随机 `scripts/test-release-supply.sh:51`、`deploy/ecs-cc-apk/test_serve.py:336`、
+     `test-reviewfindings.ts:246`（18800+random(400)）、`relay/scripts/repro-alive.ts:16`
+     （18820+random(400)）。互审清单中 18931/18731-33 当前
+     tip 实勘未命中（以实勘为准）。随机口与上述在住者互撞概率 ~1/2000/对——概率性
+     隔离非免疫；在住者记账起单引用本注记。
 2. **必须固定口（可复现/断言引用口值）**：在 8790-8899 段取**无主口**，在本表登记，
    一口一套件。同口第二使用者即互撞事故。
 3. **8787 永远不占**：生产 relay 口。`loadConfig()` 缺省 `CCR_PORT ?? 8787`——未钉
@@ -52,6 +61,7 @@
 | 8848 | test-t1a-relay-tenant | 无脚本直跑 | 桥；原 8795 与 relfix-s4 互撞（DEV-130 迁） |
 | 8851 | test-account | matrix | 桥；原 8799（DEV-130 迁） |
 | 8871 | test-tauritrust | 无脚本直跑 | |
+| 18787 | test-m-graceful | 无脚本直跑 | 固定口落在随机带内（port-band-88xx-sweep 互审A P3-2 登记起）；真绑定=:139 `net.createServer().listen(18787)`（CLI 探活依赖），:76 为 mock 参数值 |
 | 8893 | test-artifacts | 无脚本直跑 | |
 | 8896 | test-artifact-view | 无脚本直跑 | |
 | 8897 | test-subfanout | matrix | |
@@ -67,9 +77,12 @@
 - **cfg 字面量 8797 大扫除**：17+ 套件 cfg `port: 8797` 不绑定但误导排障；统一改
   `port: 0` 或注释标注「非绑定」属机械批量，留单。
 - **同套件跨 worktree 并行**：固定口对此无解（两 agent 各自 worktree 跑同一套件必撞）；
-  随机口段是唯一免疫形态，新套件按约定 1 走。
-- **88xx 未登记带随机口存量**（port-band-migrate 实勘，未迁待单）：6 处随机绑定口仍
-  在 88xx 带与固定口地带重叠——`8890+random(60)`（cardterm/cardlifer2/orphancard/
-  dutybackoffr2，覆盖登记口 8893/8896/8897）、`8930+random(40)`（seatlive，覆盖 8941）、
-  `8950+random(40)`（cardterm-review3）。同类互撞风险（撞固定口概率低于 272 案但同型），
-  迁移属机械批量，待立单。
+  随机口段是唯一概率性隔离形态（~1/2000/对，非免疫——见约定 1 带内在住者注记），
+  新套件按约定 1 走。
+- **88xx/89xx 未登记带随机口存量（已迁毕，2026-12-02 port-band-88xx-sweep 销项）**：
+  原 6 处随机绑定口在 88xx/89xx 带与固定口地带重叠——`8890+random(60)`
+  （cardterm/cardlifer2/orphancard/dutybackoffr2，覆盖登记口 8893/8896/8897＝3/60=5%）、
+  `8930+random(40)`（seatlive，覆盖 8941）、`8950+random(40)`（cardterm-review3）——
+  撞固定口概率与 272 案 20/400=5% **同级**（风险在覆盖面不在概率），已全部迁入约定 1
+  的 18000-19999 段（~1/2000/对 概率性隔离，见约定 1 带内在住者注记）。全仓复扫
+  `8[89]\d0 +` 漏网为零（`test-lan-peers.ts:378` 为 mDNS feed 数据字段非绑定，不动）。

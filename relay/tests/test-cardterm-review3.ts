@@ -42,7 +42,8 @@ function mkEnv() {
   const cfgDir = mkdtempSync(join(tmpdir(), "ct3-cfg-")); dirs.push(cfgDir);
   process.env.CCR_CONFIG_FILE = join(cfgDir, "config.json");
   const cfg: RelayConfig = {
-    port: 8950 + Math.floor(Math.random() * 40), token: "t", tokenGenerated: false, defaultCwd: "",
+    port: 18000 + Math.floor(Math.random() * 2000), // 随机口约定 1（docs/test-port-allocation.md，旧 8950+random(40) 已迁）
+    token: "t", tokenGenerated: false, defaultCwd: "",
     model: "test-model", bridgeToken: "bt", dataDir: DATA,
     cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
   };
