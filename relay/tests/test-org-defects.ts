@@ -19,6 +19,10 @@ import { recordRoutingResult } from "../src/routing.js";
 import { acquireWorktreeLock, claimWorktreeLock, clearWorktreeLock, scanClearWorktreeLocks, worktreeHeldByOther, writeWorktreeLock } from "../src/dispatch-lock.js";
 import type { RelayConfig } from "../src/config.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
+import { printEnvFingerprint } from "./env-fingerprint.js";
+
+// [w-local3red-fixes ④] 环境指纹哨兵：先于沙盒 env 设置打「继承态」指纹（local3red 诊断 §四-4）
+printEnvFingerprint("org-defects");
 
 let pass = 0;
 let fail = 0;
@@ -66,7 +70,11 @@ const auditLines = (DATA: string, word: string): number =>
   (() => { try { return readFileSync(join(DATA, "chain-audit.jsonl"), "utf-8").split("\n").filter((l) => l.includes(`"action":"${word}"`)).length; } catch { return 0; }})();
 
 async function main() {
-  const ORG = mkdtempSync(join(tmpdir(), "ccr-org-defects-"));
+  // [w-local3red-fixes ③] ORG 弃 TMPDIR 基改 /var/tmp（物理 /private/var/tmp，恒在 wt_root 外）：
+  // 会话 TMPDIR∈/tmp 族时原 mkdtemp 物理化落 /private/tmp 内 → rPm 用例（CCR_WT_ROOT=
+  // "/private/tmp"）被 pre-push 钩子 in_wt 误拦 rc=1（71:1 形态，复现配方 TMPDIR=/tmp/x——
+  // local3red 诊断 §二/§四-3）。/var/tmp 对任何 TMPDIR 形态免疫；清理 rmSync(ORG) 不变。
+  const ORG = mkdtempSync(join("/var/tmp", "ccr-org-defects-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-defects-"));
   const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-defects-"));
   const ART = mkdtempSync(join(tmpdir(), "ccr-art-defects-"));
