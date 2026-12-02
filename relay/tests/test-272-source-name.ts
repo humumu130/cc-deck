@@ -15,7 +15,6 @@ import { tmpdir, hostname } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, type ChildProcess } from "node:child_process";
-import net from "node:net";
 import { WebSocket } from "ws";
 import { effectiveRelayName, sanitizeRelayName, writeRelayName, RELAY_NAME_MAX } from "../src/settings.js";
 
@@ -69,7 +68,9 @@ ok(sd.includes("[data-relay-name-input]") && sd.includes("data-relay-name-save")
 // ---------- C e2e：真 relay 子进程 ----------
 {
   const dataDir = mkdtempSync(join(tmpdir(), "cc272-e2e-"));
-  const port = 8800 + Math.floor(Math.random() * 400);
+  // 约定 1（docs/test-port-allocation.md）：随机口一律 18000-19999 段——旧 8800+random(400)
+  // 带与固定口地带（8790-8899 登记 20+ 口）重叠，11-30 夜实锤抽中 8821 被 soak 持有互撞。
+  const port = 18000 + Math.floor(Math.random() * 2000);
   const token = `test-token-${port}`;
   const TSX_CLI = join(RELAY_DIR, "node_modules", "tsx", "dist", "cli.mjs");
   const env = { ...process.env } as Record<string, string>;
@@ -91,19 +92,23 @@ ok(sd.includes("[data-relay-name-input]") && sd.includes("data-relay-name-save")
   child.stderr?.on("data", (d) => (out += String(d)));
   const kill = () => { try { process.kill(-child.pid!, "SIGKILL"); } catch { /* 已退 */ } };
   try {
-    // TCP 探活（比 HTTP /health 稳：keep-alive 拆链的 ECONNRESET 不会裸崩进程）
-    const probe = () => new Promise<boolean>((res) => {
-      const sock = net.connect(port, "127.0.0.1");
-      sock.once("connect", () => { sock.destroy(); res(true); });
-      sock.once("error", () => res(false));
-    });
+    // 就绪探针＝token 握手（裸 TCP connect 验不了身份：11-30 夜实锤口被 soak 持有、
+    // spawn 的 relay 绑口失败但探针照过 → WS 连到他人 relay → 401）。/api/relay-name
+    // 带 token 闸（错 token 401）且 GET 纯读回显无副作用——200 才算「自家子进程就绪」，
+    // 占口者（任何不认本测试 token 的监听者）恒 401 不算就绪。fetch 全程 catch 不裸崩。
+    const probe = async () => {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/api/relay-name?token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(1500) });
+        return r.status === 200;
+      } catch { return false; }
+    };
     let up = false;
     const deadline = Date.now() + 45_000;
     while (Date.now() < deadline && !up) {
       up = await probe();
       if (!up) await new Promise((r) => setTimeout(r, 300));
     }
-    ok(up, "C1 relay 子进程就绪（随机端口 " + port + "，安全 env 全套）");
+    ok(up, "C1 relay 子进程就绪（随机端口 " + port + "（18000-19999 带）＋token 握手验自家子进程，安全 env 全套）");
 
     // ws 客户端：收帧收集器
     const frames: Array<Record<string, unknown>> = [];
