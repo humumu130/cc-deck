@@ -1714,8 +1714,9 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
     assert(!logs45().some((t) => t.includes("按无人输入直接补发回车")), "45e unknown diagnostic stays out of session stream (enter behavior asserted at 45e enter count)");
     assert(!logs45().some((t) => t.includes("暂不补发回车")), "45e no defer warning anymore");
     assert(!logs45().some((t) => t.includes("连续不可用")), "45e no give-up log anymore");
-    // e2. given_up（模拟 tries 上限放弃）翻空闲 DONE：unknown 仍自愈直发（3099 行放行
-    //     + 清计数绕 tries 闸，2026-10-10 空闲自愈语义保留）
+    // e2. given_up（模拟 tries 上限放弃）的 sweep 放行闸两面（「given_up && status!==
+    //     DONE → continue」）：e2a WORKING 维持放弃＝闸 skip 面；e2b 翻空闲 DONE 放行
+    //     ＝unknown+DONE 清计数自愈口（3099 行放行＋2026-10-10 空闲自愈语义保留）。
     // [w-graykeys-immunity] 前提补种：本断言的前提是「MSG1 仍在 pending 滞留」——
     // 45e 窗内看门狗可真实跑完 3 发进 giveup 终局（enter-sent 不落第 3 发日志但进
     // INJECT_LOG，enters=8 实测），随后 pending 被静默出队（45e2-diag 实证 pending=[]
@@ -1723,24 +1724,39 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
     // 键/引擎隔离无关的既有相位面）。此处重建夹具前提：给自愈链一条确定在场的
     // 滞留消息，不掩产品行为。
     mgr.setExternalPending(sid, [{ text: MSG1, ts: Date.now() - 9000 }]);
-    // [随批修·审查 A-P2-1/B-3a] giveup 后事清扫＋账本对齐：
+    // [随批修·审查 A-P2-1/B-3a＋w-stuckfail-coverage 双 set 架空修复] giveup 后事
+    // 清扫＋账本对齐：
     // ① 45e 窗内 giveup 挂下的 scheduleStuckFail 15s 失败定时器不清，与自愈首拍
     //    只余秒级余量（负载下可反转，反方审查实测口径）——显式拆除；
-    // ② 手植条目补 msgKey=normKey(MSG1)：缺 msgKey 时 ledgerFor 判换代即重置，
-    //    given_up/tries=3 首拍失效——sweep 的 given_up 放行闸（sweepStuckInputs
-    //    「given_up && status!==DONE → continue」）实际未被踩到，断言退化成普通
-    //    滞留路径（既有失真，A-P2-1）。对齐后真走：放行闸→guardedStuckEnter
-    //    unknown+DONE 清计数自愈口（tries 归零后 fire 的特异性分支）。
+    // ② 手植条目补 msgKey=normKey(MSG1)（A-P2-1）：缺 msgKey 时 ledgerFor 判换代
+    //    即重置，given_up/tries=3 首拍失效，断言退化成普通滞留路径。296106de 补
+    //    msgKey 后紧邻残留的旧 set（无 msgKey）同步序在后覆写，对齐实际仍架空
+    //    （PM 收割亲勘 P2，本批删旧 set 收口）——对齐单 set 真生效后真走：
+    //    放行闸→guardedStuckEnter unknown+DONE 清计数自愈口（tries 归零后 fire
+    //    的特异性分支）。阈值陷阱先核（PM 预告 tries>0 走 stuckAfterMs 长窗）：本
+    //    套件头 :78 CCR_STUCK_AFTER_MS=2000 顶层压缩，firstMs=min(10s,2s)=2s 与
+    //    stuckAfterMs=2s 同值——补种 ts-9s 双阈值皆过，陷阱在本套件无感（生产
+    //    90s 长窗形态非本套件可覆盖面，回执记边界）。
     const b45e2 = bridge as unknown as {
       stuckWatch: Map<string, { lastTry: number; tries: number; skips: number; given_up: boolean; msgKey: string }>;
       stuckFailTimers: Map<string, ReturnType<typeof setTimeout>>;
     };
     const failT45 = b45e2.stuckFailTimers.get(sid);
     if (failT45) { clearTimeout(failT45); b45e2.stuckFailTimers.delete(sid); }
+    // lastTry=0 放开限速（stuckRetryMs），使 given_up 闸成为唯一拦截点（特异性）
     b45e2.stuckWatch.set(sid, { lastTry: 0, tries: 3, skips: 0, given_up: true, msgKey: normKey(MSG1) });
+    // e2a（闸 skip 面·首覆盖）：WORKING＋given_up＋限速放开＋滞留超窗——除闸外全
+    // 条件放行（对照 45e：同 WORKING+unknown 形态、无 given_up 即直发）。窗内零
+    // 补发＋账本零推进＝闸在挡；非空泛绿：e2b 紧随同夹具仅翻 DONE 即发，证 sweep
+    // 活性与夹具可行性（若 sweep 未跑/夹具死角，e2b 先红）
+    mgr.setExternalStatus(sid, "WORKING", "跑");
+    const beforeE2a = enters45();
+    await wait(8000);
+    assert(enters45() === beforeE2a, "45e2a given_up + WORKING → sweep gate skips (no enter)");
+    const wE2a = b45e2.stuckWatch.get(sid);
+    assert(!!wE2a && wE2a.given_up === true && wE2a.lastTry === 0 && wE2a.tries === 3, "45e2a ledger untouched (gate continue — not rate-limit, not reset)");
+    // e2b（闸 pass 面）：同账本同滞留，仅翻 DONE——放行→unknown+DONE 清计数自愈
     mgr.setExternalStatus(sid, "DONE", "闲");
-    (bridge as unknown as { stuckWatch: Map<string, { lastTry: number; tries: number; skips: number; given_up: boolean }> })
-      .stuckWatch.set(sid, { lastTry: 0, tries: 3, skips: 0, given_up: true });
     const beforeE2 = enters45();
     await wait(8000);
     // [w-graykeys-immunity] 失败现场转储：本断言是「giveup 不得落 45e 窗内」的相位敏
@@ -1771,6 +1787,36 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
     assert(e2 > beforeE2, "45e2 given_up + DONE + unknown → self-heal direct enter");
     mgr.setExternalStatus(sid, "WORKING", "跑");
     process.env.CCR_FAKE_PEEK_FILE = PEEK;
+    await settle();
+    // g. scheduleStuckFail 显式失败终局（B-3c 补测——#226 更正注记：该路径全仓此前
+    //    零断言）：giveup（tries→3 跃迁）挂 15s 宽限定时器，到期撤下「排队中」气泡
+    //    （清 pending）＋逐条失败日志（会话事件流）；宽限中窗不误杀。15s 为产品硬
+    //    编码（无 env 压缩旋钮，bridge scheduleStuckFail 的 15_000 字面量），走真
+    //    时钟：中窗 8s 断「仍在 pending」，后 10s 轮询窗等终局（防负载迟到假阴）。
+    //    giveup 触发用直调 fireStuckEnter（私有方法 cast，套件既有 stuckWatch/
+    //    stuckFailTimers cast 同款手法）：3 发自然路径受 sweep 相位×限速窗调制，
+    //    直调 tries 2→3 跃迁是确定性的，本段聚焦定时器终局本身。
+    mgr.setExternalPending(sid, [{ text: MSG1, ts: Date.now() - 9000 }]);
+    // e2b 自愈链窗内若再跑满 tries，其 giveup 定时器会与本段竞态清 pending——先拆
+    // （同 B-3a 后事清扫手法），保证本段终局只由自家定时器驱动
+    const staleT45 = b45e2.stuckFailTimers.get(sid);
+    if (staleT45) { clearTimeout(staleT45); b45e2.stuckFailTimers.delete(sid); }
+    b45e2.stuckWatch.set(sid, { lastTry: Date.now(), tries: 2, skips: 0, given_up: false, msgKey: normKey(MSG1) });
+    (bridge as unknown as { fireStuckEnter: (id: string, pid: number, msg?: string, texts?: string[]) => void })
+      .fireStuckEnter(sid, 12121, undefined, [MSG1]);
+    const wG = b45e2.stuckWatch.get(sid);
+    assert(!!wG && wG.tries === 3 && wG.given_up === true, "45g giveup transition caps tries at 3 + sets given_up");
+    assert(b45e2.stuckFailTimers.has(sid), "45g 15s fail timer armed on giveup");
+    const pendG = () => (mgr.snapshot().find((s) => s.session_id === sid)?.pending_inputs ?? []).length;
+    const failLogsG = () => logs45().filter((t) => t.includes("消息未能送达终端"));
+    assert(pendG() === 1, "45g precondition: one stuck pending in flight");
+    await wait(8000); // 宽限中窗（8s < 15s）：不误杀（giveup+WORKING 闸 skip 面，窗内无他路干扰）
+    assert(pendG() === 1, "45g grace window keeps pending bubble (no premature fail)");
+    assert(failLogsG().length === 0, "45g no failure log during grace");
+    await waitLog(() => pendG() === 0, 15_000); // 到期轮询：15s 到点后 15s 预算（负载迟到余量）
+    assert(pendG() === 0, "45g timer expiry clears pending bubble");
+    assert(failLogsG().length >= 1 && failLogsG().some((t) => t.includes("请到终端窗口确认后重发")), "45g per-text failure log lands in session stream");
+    assert(!b45e2.stuckFailTimers.has(sid), "45g timer self-removes after firing");
     await settle();
     // f. CCR_TYPE_GUARD=off → 不快照直接补发
     process.env.CCR_TYPE_GUARD = "off";
