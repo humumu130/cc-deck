@@ -102,8 +102,14 @@ export function loadOrCreateIdentity(dataDir: string): CloudIdentity {
   // test-cloud.ts §25 断言只钩 error 面的「peers 落盘失败」行（勿改 warn）。
   // 不做定时器退避重试（与 dispatch-queue 的差异，记回执）：peers 五腿全部由设备/
   // 用户动作驱动，touchPeer 60s 拍即活舰队天然重试面；dispatch-queue 入队是孤事件
-  // 才需要 timer 兜底。失败写静待下一动作重放，最坏窗口＝删peer 失败后全舰队永久
-  // 离线（重启回退该笔，非丢失语义）。
+  // 才需要 timer 兜底。失败写静待下一动作重放——persistPeers 是全量快照重写，任一
+  // 后续成功落盘即自愈（被删条目随内存快照一并消失，盘态收敛回内存真值）。
+  // 真实最坏窗口＝removePeer 落盘失败＋重启先于下一次成功落盘：被踢设备公钥仍在
+  // 最后成功快照里，重启加载后复活、可全权重连（cloud-client 入站信任＝
+  // identity.peers 在册即过，重启后 peers 即盘态；通道侧 pair_nack 只挡当次连接、
+  // 不持久）——吊销回滚。操作员可察渠道仅下方 console.error。触发面窄＝盘写失败
+  // ＋无后续成功落盘＋重启三条件叠加。（#223 互审B P3-①：旧注「删 peer 失败后
+  // 全舰队永久离线」语义反向——内存态权威，其余设备连接不受任何影响，订正如上。）
   let peerPersistFailures = 0;
   const persistPeers = (): boolean => {
     const obj: Record<string, PeerEntry> = {};
@@ -117,9 +123,9 @@ export function loadOrCreateIdentity(dataDir: string): CloudIdentity {
     }
     peerPersistFailures++;
     if (peerPersistFailures >= 3) {
-      console.error(`[cloud-identity] peers 落盘失败 x${peerPersistFailures}（磁盘满/权限？）——内存态权威但重启将回退到最后一次成功落盘`);
+      console.error(`[cloud-identity] peers 落盘失败 x${peerPersistFailures}（磁盘满/权限？）——内存态权威但重启将回退到最后一次成功落盘（期间踢除的设备将随回退复活、可重连＝吊销回滚）`);
     } else {
-      console.error(`[cloud-identity] peers 落盘失败（第 ${peerPersistFailures} 次，尽力而为，内存态不受影响，下次变更/60s 节流拍重试）`);
+      console.error(`[cloud-identity] peers 落盘失败（第 ${peerPersistFailures} 次，尽力而为，内存态不受影响，下次变更/60s 节流拍重试；重启则回退至最后成功落盘，踢除的设备会复活）`);
     }
     return false;
   };
@@ -150,7 +156,9 @@ export function loadOrCreateIdentity(dataDir: string): CloudIdentity {
       peers.set(dev, entry);
       persistPeers();
     },
-    // 议题①踢除：Map 删 + 写穿落盘；幂等（不存在也成功）。通道侧联动见 CloudClient.kickPeer
+    // 议题①踢除：Map 删 + 写穿落盘；幂等（不存在也成功）。通道侧联动见 CloudClient.kickPeer。
+    // 落盘失败＋重启先于下一次成功落盘＝吊销回滚（被踢公钥随旧快照复活可重连，详见
+    // persistPeers 注释——#223 互审B P3-①）
     removePeer(dev) {
       if (!peers.delete(dev)) return;
       persistPeers();
