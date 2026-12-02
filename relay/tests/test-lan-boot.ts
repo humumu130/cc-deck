@@ -54,7 +54,10 @@ console.log("CONNV4D-FIX1 LAN BOOT（真实启动序：index 进程→真组播�
   // 约定 1（docs/test-port-allocation.md）：随机口一律 18000-19999 段——旧 4200+random(3000)
   // 带跨 4200-7199 常用服务口地带（未登记带），与 272 同批迁入登记随机段。
   const port = 18000 + Math.floor(Math.random() * 2000);
-  const token = `test-token-boot-${port}`;
+  // token 掺 nonce（PR #217 互审B P3-①，272 同款）：确定性派生在「泄漏子进程＋同口重抽」
+  // 时必撞——泄漏进程认得同款 token，探针 200 打到旧进程（假绿/误导红分叉）。掺 Date.now
+  // 每跑必新，泄漏旧进程恒 401。
+  const token = `test-token-boot-${port}-${Date.now().toString(36)}`;
   const TSX_CLI = join(RELAY_DIR, "node_modules", "tsx", "dist", "cli.mjs");
   const env = { ...process.env } as Record<string, string>;
   delete env.CCR_EMPLOYEE_CONFIG_DIR;
@@ -100,6 +103,9 @@ console.log("CONNV4D-FIX1 LAN BOOT（真实启动序：index 进程→真组播�
       if (!up) await wait(300);
     }
     assert(up, "index 子进程就绪（listen " + port + "（18000-19999 带）＋token 握手验自家子进程，安全 env 全套+真 mDNS 广播开）");
+    // 活性双保险（PR #217 互审B P3-① 备选，272 同款）：探针 200 时自家子进程必须仍活
+    // （被泄漏旧进程冒名顶替时 fresh child 已 EADDRINUSE exit(1)——此断言兜底红）。
+    assert(!up || child.exitCode === null, "探针 200 时子进程仍活（child.exitCode===null——撞车假绿兜底）");
 
     // 等 advertise 到达：服务名匹配 + TXT 带身份（P1-1 靶——修复前 TXT 恒 {v:"2"} 空
     // 帧，dev/pk 永不到达即超时红；修复后 identity 预构造先于 listen，首帧即全量）
