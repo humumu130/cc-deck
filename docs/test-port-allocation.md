@@ -14,7 +14,8 @@
    倍」下界无出处已废）：同式窗宽比 **5×~50×**（旧随机窗 40-400 槽→新窗 2000 槽，
    2000/400～2000/40）；对固定口撞口概率约 **11.9×~13.8×**（旧带固定口地带 22/400=5.5%
    （表建时点 19/400=4.75%）→新带固定在住 8/2000=0.4%，r2 级联重算）；**聚合轴非
-   改善轴**（在住者彼此全并行逐对求和 ≈10.4%/轮〔r2 重算，原 6.3% 低报〕，见下注记末句）。
+   改善轴**（在住者彼此全并行逐对求和 ≈13.4%/轮〔23 成员级联补算 2026-12-02；r2 20
+   成员时点 10.4%、原 6.3% 低报〕，见下注记末段）。
    - 就绪探针必须验身份：spawn 子进程的套件，探活走 `GET /api/relay-name?token=<自家token>`
      （token 闸：错 token 401）——裸 TCP connect 验不了身份，口被他人持有时探针假绿、
      后续断言全打到别人的 relay 上（11-30 夜 272 实锤：8800+random(400) 抽中 8821 被
@@ -25,7 +26,7 @@
    - 带内在住者注记（2026-12-02 port-band-88xx-sweep 实勘＋port-band-ledger-fix 补登＋
      r2 返修补登 18731-33，互审 B P2-①/A·B 双路 P1）：随机带非真空——**真绑定者 23**
      （绑定形态口径见约定 4；r2 时点 20，2026-12-02 xmsg-nonce-followup 增 xmsg-e2e 三口
-     →23，聚合分解的时点口径见文末增量注记；逐条 file:line 复核于 2026-12-02/r2）：
+     →23，聚合分解的时点口径见文末级联补算注记；逐条 file:line 复核于 2026-12-02/r2）：
      ①固定口 8：18787（test-m-graceful，本表登记）/18899（test-retired-live）/
        18901（test-board-persist-channel）/18923（scripts/diag-blank-webkit.mjs）/
        18925（relay/scripts/diag-dev125-replay-ts.ts）/18731/18732/18733
@@ -45,7 +46,8 @@
        18732/18733/18787（4 口，~1/500）；dutywire[18400,18799] 盖同 4 口（~1/400）；
        reviewfindings[18800,19199] 与 repro-alive[18820,19219] 各盖 18899/18901/18923/
        18925（4 口，~1/400）；plugin-e2e[19400,19489] 盖 0 口；全宽 6 者（release-supply/
-       test_serve/awaituser/272/lan-boot/readonlykill）盖全部 8 口（各口 ~1/2000）；
+       test_serve/awaituser/272/lan-boot/readonlykill；r2 时点口径——③ xmsg-e2e 三口入后
+       全宽绑定口共 9，见文末级联补算注记）盖全部 8 口（各口 ~1/2000）；
      ③同式约定-1 5（口数 7）：`test-awaituser.ts:132`（18000+random(2000)，startServer）/
        `test-272-source-name.ts:73`（spawn 真 relay）/`test-lan-boot.ts:56`（spawn 真
        relay）/`test-readonlykill.ts:100`（CCR_PORT 随机＋startServer）/`test-xmsg-e2e.ts`
@@ -54,10 +56,12 @@
      互审清单中 18931 当前 tip 实勘未命中（18xxx 宽式全仓字面量唯一命中为本文件自身）；
      18731-33 系 r1 复扫宽式 `8[89][0-9][0-9]` 对 18xxx 带结构性失明所致漏网（r2 已补登
      于①，互审 A/B 双路 P1）。随机口与固定在住者互撞概率：全宽带者 ~1/2000/对口、窄窗
-     带者对窗内口 ~1/400~1/500（见上逐套件对齐）——概率性隔离非免疫；**聚合轴（r2 重算，
-     互审 A P1/B P2-1：原「(C(12,2)+12×5)/2000≈6.3%」按全带宽假设低报）**：12 个随机
-     绑定者两两＋对 8 固定口，按实际窗宽逐对求和（每对 P=overlap/(w₁·w₂)；随机×固定=
-     口在窗内则 1/w）≈**208/2000≈10.4%/轮**——推导：随机×固定 140/2000（窄窗 5 组
+     带者对窗内口 ~1/400~1/500（见上逐套件对齐）——概率性隔离非免疫；**聚合轴（r2 重算＋
+     2026-12-02 port-ledger-increment 23 成员级联补算，互审 A P1/B P2-1：原「(C(12,2)+
+     12×5)/2000≈6.3%」按全带宽假设低报）**：随机绑定者两两＋对 8 固定口，按实际窗宽逐对
+     求和（每对 P=overlap/(w₁·w₂)；随机×固定=口在窗内则 1/w）——r2 20 成员时点（12 个
+     随机绑定者）≈**208/2000≈10.4%/轮**，xmsg 三口入（成员 20→23）级联补算后
+     ≈**268/2000≈13.4%/轮**（算式见文末级联补算注记）——r2 分解推导：随机×固定 140/2000（窄窗 5 组
      92/2000〔watchagent 4 口/500＋linkquality 4 口/500＋dutywire 4 口/400＋
      reviewfindings 4 口/400＋repro-alive 4 口/400，折 16+16+20+20+20〕＋全宽 6 组
      6×8/2000=48＋plugin-e2e 0）；随机×随机 68/2000（全宽×全宽 15 对＋全宽×窄窗 36 对
@@ -65,26 +69,40 @@
      watchagent×repro-alive 各 1/500，reviewfindings×repro-alive 380/(400·400)≈1/421，
      watchagent×linkquality 10/(500·500)=1/25000、watchagent×dutywire 10/(500·400)=
      1/20000，余 9 对窗不相交=0）。粗口径 C(20,2)/2000≈9.5% 仅量级参考（含 28 对不可能
-     互撞的固定-固定对）；test_serve 为 ECS 面不属本仓矩阵，剔除则 189/2000≈9.45%/轮
-     （其贡献 8+11=19/2000）。10.4% ≈旧带固定口地带撞口 5.5% 的 1.9×（同为 10⁻¹ 量级
-     但约两倍——「在住者彼此」轴非改善反劣化，窄窗堆叠＋固定口增至 8 所致）；新带的
+     互撞的固定-固定对；23 成员级联后 C(23,2)/2000≈12.7%）；test_serve 为 ECS 面不属本仓
+     矩阵，剔除则 189/2000≈9.45%/轮（其贡献 8+11=19/2000；23 成员时点剔除后 246/2000≈
+     12.3%/轮，贡献 8+14=22/2000——见文末级联补算注记）。10.4%（23 成员 13.4%）≈旧带
+     固定口地带撞口 5.5% 的 1.9×（23 成员 2.4×）——「在住者彼此」轴非改善反劣化（窄窗
+     堆叠＋固定口增至 8＋随机绑定者 12→15）；新带的
      改善在「新来者 vs 稀疏在住」轴（8/2000=0.4% vs 旧带 22/400=5.5%），不在「在住者
      彼此」轴，带内真绑定者再增则聚合风险近似线性上升。在住者记账起单引用本注记。
-     增量注记（2026-12-02 xmsg-nonce-followup）：test-xmsg-e2e 三子机口自 8871-8873
-     固定口迁入本带（成员 20→23，见③；其 8871 原与 test-tauritrust 双注册、8872/8873
-     零登记，登记表 8871 行已注迁出）——上文聚合轴 ≈10.4%/轮 与 208/2000 逐对分解为
-     20 成员时点口径，三口增量未级联重算，留 port-ledger 链补算（计数与分解一致性以
-     补算为准）。
+     级联补算注记（2026-12-02 xmsg-nonce-followup 迁入＋port-ledger-increment 补算）：
+     test-xmsg-e2e 三子机口自 8871-8873 固定口迁入本带（成员 20→23，见③；其 8871 原与
+     test-tauritrust 双注册、8872/8873 零登记，登记表 8871 行已注迁出）——三口经 Set 自
+     全带抽取且互错开（`relay/tests/test-xmsg-e2e.ts:56-57`，`while(s.size<3) s.add(18000+
+     Math.floor(Math.random()*2000))`，三口恒不重），按 r2 同款逐对求和级联重算：随机×
+     固定 +3 口×8 口/2000=24（各口全带盖满 8 固定口）→164/2000；随机×随机 +3 口×12 旧
+     绑定者=36 对、每对恰 1/2000（全宽×任意窗宽：overlap=w，P=w/(2000·w)=1/2000；含
+     plugin-e2e 3 对 90/(2000·90)=1/2000）→104/2000；口内 C(3,2)=3 对因 Set 互错开=0
+     （套件内撞口源头排除——若按「~1/2000/对口」粗计会多报 3/2000，以实算为准）；合计
+     **268/2000≈13.4%/轮**（r2 20 成员时点 208/2000≈10.4%，增量 +60/2000=+3.0 个百分点，
+     ×1.29）。衔接校核：粗口径 C(23,2)/2000≈12.7%（仍含 28 对固定-固定不可能对）；剔
+     test_serve（其贡献 8+14=22/2000）则 246/2000≈12.3%/轮。上文聚合轴两时点数字（r2
+     10.4%／现 13.4%）与逐对分解的一致性以本补算为准绳。
 2. **必须固定口（可复现/断言引用口值）**：在 8790-8899 段取**无主口**，在本表登记，
    一口一套件。同口第二使用者即互撞事故。
 3. **8787 永远不占**：生产 relay 口。`loadConfig()` 缺省 `CCR_PORT ?? 8787`——未钉
    `CCR_PORT` 就 `startServer()` 的套件在开发机上会撞生产（CI runner 无生产不受影响）。
    开发机上 `~/.cc-deck/relay-env.json` 若带 `CCR_PORT` 会被 `loadConfig` 吃进（历史
-   「test-bridge 默认 8798」 folklore 的真实来源），套件自钉 env 才是确定性来源。
+   「test-bridge 默认 8798」 folklore 的真实来源；此为白名单前时点机制——今日该文件仅
+   boot-env 五键灰度白名单经此通道〔`relay/src/boot-env.ts` GRAY_KEYS：READ_MODE/
+   WRITE_MODE/SESSION_IMPORT/BOOT_FROM/EVENTS_ARCHIVE〕，`CCR_PORT` 置入只落未知键
+   warn 被忽略、到不了 `loadConfig`，该 folklore 通道已断），套件自钉 env 才是确定性来源。
    **test-bridge 覆写键＝`CCR_TEST_PORT`（#220 迁移登记，2026-12-02）**：
    `test-bridge.ts:65` 强赋值
    `process.env.CCR_PORT = process.env.CCR_TEST_PORT || "8798"`（仓内自钉 8798，
-   外部 `CCR_PORT` 不再穿透）；并行错开：`CCR_TEST_PORT=x npm run test:bridge`。
+   外部 `CCR_PORT` 不再穿透）；并行错开：`CCR_TEST_PORT=x npm run test:bridge`（须在
+   `relay/` 目录下执行——test:bridge script 挂 relay/package.json，仓根无此键）。
    原 `CCR_PORT` 覆写键已退役（强赋值吃掉外部值、仓内无调用方；test:75r 用
    env -u 免疫不受影响）——旧习惯 `CCR_PORT=x npm run test:bridge` 静默失效
    （仍落 8798），后来者勿再踩。
@@ -98,7 +116,7 @@
 |---|---|---|---|
 | 8787 | （保留生产） | — | `loadConfig` 缺省口；测试禁占 |
 | 8792/8793 | test-delta-projection | matrix | 桥/relay |
-| 8795/8796 | test-relfix-s4 | 无脚本直跑 | 桥 8795＋LAN relay 8796 |
+| 8795/8796 | test-relfix-s4＋test-xmsg-e2e | 无脚本直跑/watch | 桥 8795＋LAN relay 8796；**8796 同口两绑定者**（#225 回执超范围发现＋互审B 亲核、2026-12-02 port-ledger-increment 登记）：test-xmsg-e2e 桥腿真绑定（`test-xmsg-e2e.ts:47` `BRIDGE_PORT=8796`，startCloudServer）——与 relfix-s4 LAN relay 本机并行即互撞（EADDRINUSE/静默串台面）；是否迁口裁决留后续单，本行仅登记事实 |
 | 8797 | test-cloud | matrix | 桥；17+ 套件 cfg 字面量 8797 但**不绑定**（ folklore，见约定 4） |
 | 8798 | test-005-cloud＋test-bridge | watch/matrix | 桥；**同口两绑定者**：test-bridge #220 起仓库内自钉 8798（`test-bridge.ts:65` CCR_PORT 强赋值；原「经 relay-env.json 落此口、非仓库内绑定」口径已过时）——与 test-005-cloud（watch 层常驻口）本机并行即 EADDRINUSE，错开走 `CCR_TEST_PORT`（约定 3） |
 | 8799 | test-ws | matrix | `CCR_PORT` 口；原 8799 五家互撞（account/approve-card/clidead/fb14/snapshot-parity），DEV-130 已迁出五家（snapshot-parity 的 8799 relay 腿同批迁 8842——DEV-130 审查 P3-1 记数笔误，DEV-136 改） |
