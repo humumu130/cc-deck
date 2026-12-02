@@ -7,10 +7,24 @@
 // 命名不带 test- 前缀：避免被套件枚举/glob 误拾为测试件（ci.json 矩阵不注册本文件）。
 import { isSandboxCwd } from "../src/bridge.js";
 
+// [w-graykeys-immunity] 灰度键键名自证段：五键当前在档即灰度泄漏实况（未接
+// gray-keys.ts 免疫的套件＝泄漏直读；已接的套件此处恒 (none)，继承态在
+// printGrayKeysImmunity 行）。镜像自 boot-env.ts GRAY_KEYS（三处同步点之一，
+// 不 import src/——import boot-env 即触发文件应用，见 gray-keys.ts 头注）。
+const GRAY_KEY_NAMES: readonly string[] = [
+  "CCR_STORAGE_READ_MODE",
+  "CCR_SESSION_WRITE_MODE",
+  "CCR_SESSION_IMPORT",
+  "CCR_BOOT_FROM",
+  "CCR_EVENTS_ARCHIVE",
+] as const;
+
 export function printEnvFingerprint(label: string): void {
   const ccrKeys = Object.keys(process.env).filter((k) => /^CCR_/.test(k)).sort();
+  const grayKeys = GRAY_KEY_NAMES.filter((k) => process.env[k] !== undefined);
   console.log(
     `[env-fp:${label}] TMPDIR=${process.env.TMPDIR ?? "(unset)"} | PWD=${process.cwd()}` +
-      ` | CCR_*=${ccrKeys.join(",") || "(none)"} | isSandboxCwd(PWD)=${isSandboxCwd(process.cwd())}`,
+      ` | CCR_*=${ccrKeys.join(",") || "(none)"} | 灰度键=${grayKeys.join(",") || "(none)"}` +
+      ` | isSandboxCwd(PWD)=${isSandboxCwd(process.cwd())}`,
   );
 }
