@@ -2,21 +2,22 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { devId, generateKeyPair, type BoxKeyPair } from "./e2e.js";
+import { atomicWriteJson } from "./fs-safe.js";
 import type { PeerMeta } from "./types.js";
 
 // relay 侧云身份：box 密钥对（data/cloud-keypair.json，首启生成后固定）
 // + 已配对手机（data/cloud-peers.json，公钥来自 LAN 信道上的 COMMAND_PAIR_START）。
 // peers 内存为主、写穿到磁盘（配对是低频操作）。
-// 2026-09-09 议题①：peers 增删配套（removePeer）与 last_seen（touchPeer 只更新
-// 内存，hello/ping 每次都会 touch——写盘仍只在增删时）；F7：/wan 手表凭据
-//（wan-secret → 派生 wt- dev，见文末）。
+// 2026-09-09 议题①：peers 增删配套（removePeer）与 last_seen（touchPeer 60s 节流拍
+// 落盘——hello/ping 每次都 touch、逐次写穿无意义，完全不落盘则重启后设备全灰，见
+// touchPeer 注释）；F7：/wan 手表凭据（wan-secret → 派生 wt- dev，见文末）。
 
 export interface PeerEntry {
   pubkey: string;
   name?: string;
   meta?: PeerMeta; // #42 设备自报身份元数据（pair_req 校验后入库；存量文件无此字段 = 缺省，读取兼容）
   paired_at: number;
-  last_seen?: number; // 内存态（不落盘）：最近一次 hello/ping，重启清零
+  last_seen?: number; // 最近一次 hello/ping：内存即时更新，落盘随 persistPeers 拍（touchPeer 60s 节流＋增删/改名即拍），重启从盘恢复（陈旧 ≤节流窗）——P3-⑤ 契约注释对齐实际行为（旧注「不落盘/重启清零」与 touchPeer 节流拍矛盾）
 }
 
 export interface CloudIdentity {
@@ -30,7 +31,10 @@ export interface CloudIdentity {
   addPeer(dev: string, entry: PeerEntry): void;
   removePeer(dev: string): void;
   touchPeer(dev: string): void;
-  // 配对导入（导出备份的逆操作）：按 dev 合并，已存在且公钥相同的跳过；返回实际导入数
+  // 配对导入（导出备份的逆操作）：按 dev 合并，已存在且公钥相同的跳过；返回实际导入数；
+  // 落盘失败返回 -1（P3-② 哨兵：内存已导入但 cloud-peers.json 写失败、重启将回退——
+  // 导入数恒 ≥0 故无歧义。保持 number 不改 false：session-manager setCloud 结构类型钉死
+  // (entries)=>number 且 index.ts:729 直传本对象，跨文件改面超出本单零扩面）
   importPeers(entries: { dev: string; pubkey: string; name?: string; meta?: PeerMeta; paired_at?: number }[]): number;
   // #42 设备改名（hello 顺带实名化用）：同名不写盘，改名即持久化
   renamePeer(dev: string, name: string): void;
@@ -72,25 +76,52 @@ export function loadOrCreateIdentity(dataDir: string): CloudIdentity {
     try {
       const raw = JSON.parse(readFileSync(peersPath, "utf-8")) as Record<string, PeerEntry>;
       for (const [dev, entry] of Object.entries(raw)) peers.set(dev, entry);
-    } catch {
-      // 损坏则视为无配对
+    } catch (err) {
+      // 坏档（旧 writeFileSync 时代半写/外损）：按空配对起步。写路径已原子化（fs-safe
+      // tmp+rename）后续不再自产半写；此处告警留痕而非静默——P3-④ 保守面：坏档数据本已
+      // 不可读，下一笔落盘覆盖属既定语义（PR #219 互审口径），不额外做备份/隔离
+      console.error(`[cloud-identity] cloud-peers.json 解析失败（按空配对起步，将被下一次落盘覆盖）: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   // DEV-156（S3-R3 审查闸 §二P2-3）：落盘容错对称化——写失败告警不上抛。修前两腿
   // 容错不对称：onFrame 腿异常被 ws message 兜底吞成日志（进程活），route-retry
   // 定时器腿（scheduleRouteRetry 回调）与桥重连腿（replayResumeOnOpen）无兜底，
-  // 单次写盘失败即打死 relay 进程（soak1 终崩实录：ENOENT 沿 Timeout 栈裸抛）。
-  // 一处包住即 addPeer/removePeer/touchPeer/importPeers/renamePeer 五腿同防护；
-  // 内存 peers 不受影响，下次增删/改名（或 touchPeer 60s 节流拍）自然重试落盘。
-  const persistPeers = (): void => {
-    try {
-      const obj: Record<string, PeerEntry> = {};
-      for (const [k, v] of peers) obj[k] = v;
-      writeFileSync(peersPath, JSON.stringify(obj, null, 2), "utf-8");
-    } catch (err) {
-      // 尽力而为＋告警（同 clearTenantCred 范式，补日志面）
-      console.error(`[cloud-identity] peers 落盘失败（尽力而为，内存态不受影响，下次变更重试）: ${err instanceof Error ? err.message : String(err)}`);
+  // 异常沿 Timeout 栈裸抛出逃。判词订正（互审B P2，PR #219 评论 7344716586）：
+  // 「单次写盘失败即打死 relay 进程」仅对 in-proc harness 形态成立（soak1 宿主即此
+  // ——无兜底注入即进程死，终崩实录 ENOENT 沿 Timeout 栈裸抛）；产线入口 index.ts:72-77
+  // 自 #29 起 uncaughtException 兜底＝记 [uncaught] 栈继续跑，故产线修前真实行为＝
+  // resumePhone 中途夭折＋[uncaught] 栈，进程不死。修法不受判词影响：三腿对称包住仍
+  // 必要（resume 中断本身即断档事故面）。一处包住即 addPeer/removePeer/touchPeer/
+  // importPeers/renamePeer 五腿同防护；内存 peers 不受影响，下次增删/改名（或
+  // touchPeer 60s 节流拍）自然重试落盘。
+  // P3-④：writeFileSync → fs-safe.atomicWriteJson（tmp+rename，POSIX 同目录 rename
+  // 原子，消除半写窗口——devices.ts/org.ts 已用同款）。
+  // P3-③：连续失败计数（dispatch-queue saveDispatchQueue dqRetry 先例式）——x3 起
+  // 文案升格「磁盘满/权限？」高噪提示（磁盘满时单次告警即沉默是旧事故模式）；
+  // 成功即清零并留一行恢复日志（soak 取证对表）。失败面恒走 console.error：
+  // test-cloud.ts §25 断言只钩 error 面的「peers 落盘失败」行（勿改 warn）。
+  // 不做定时器退避重试（与 dispatch-queue 的差异，记回执）：peers 五腿全部由设备/
+  // 用户动作驱动，touchPeer 60s 拍即活舰队天然重试面；dispatch-queue 入队是孤事件
+  // 才需要 timer 兜底。失败写静待下一动作重放，最坏窗口＝删peer 失败后全舰队永久
+  // 离线（重启回退该笔，非丢失语义）。
+  let peerPersistFailures = 0;
+  const persistPeers = (): boolean => {
+    const obj: Record<string, PeerEntry> = {};
+    for (const [k, v] of peers) obj[k] = v;
+    // atomicWriteJson 自带 [fs-safe] 错误日志与 tmp 清理，此处按返回值计数升级噪声
+    const ok = atomicWriteJson(peersPath, JSON.stringify(obj, null, 2));
+    if (ok) {
+      if (peerPersistFailures > 0) console.log(`[cloud-identity] peers 落盘恢复（此前连续失败 x${peerPersistFailures}）`);
+      peerPersistFailures = 0;
+      return true;
     }
+    peerPersistFailures++;
+    if (peerPersistFailures >= 3) {
+      console.error(`[cloud-identity] peers 落盘失败 x${peerPersistFailures}（磁盘满/权限？）——内存态权威但重启将回退到最后一次成功落盘`);
+    } else {
+      console.error(`[cloud-identity] peers 落盘失败（第 ${peerPersistFailures} 次，尽力而为，内存态不受影响，下次变更/60s 节流拍重试）`);
+    }
+    return false;
   };
   let lastPeerFlush = 0;
 
@@ -143,7 +174,7 @@ export function loadOrCreateIdentity(dataDir: string): CloudIdentity {
         peers.set(dev, { pubkey: entry.pubkey, name: entry.name, meta: entry.meta, paired_at: entry.paired_at ?? Date.now() });
         n++;
       }
-      if (n) persistPeers();
+      if (n && !persistPeers()) return -1; // P3-②：落盘失败哨兵（内存已导入，重启回退；见接口注释）
       return n;
     },
     renamePeer(dev, name) {
