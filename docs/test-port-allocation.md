@@ -9,8 +9,12 @@
 1. **能随机就随机（新套件首选）**：绑定口用 `18000 + Math.floor(Math.random() * 2000)`
    （18000-19999 段），URL 从变量推导。先例：`tests/test-awaituser.ts:132`（注释在案：
    「固定 8799 实测被前次子进程泄漏占用」）。随机口对「同套件跨 worktree 并行」是
-   **概率性隔离**（~1/2000/对，较旧带改善 15-100 倍，非零——18000-19999 带内有
-   在住绑定者，见下注记），固定口对该场景无解。
+   **概率性隔离**（~1/2000/对，非零——18000-19999 带内有在住绑定者，见下注记），
+   固定口对该场景无解。较旧带的改善幅度按口径可推导（互审 A P3-4 修正，原「15-100
+   倍」下界无出处已废）：同式窗宽比 **5×~50×**（旧随机窗 40-400 槽→新窗 2000 槽，
+   2000/400～2000/40）；对固定口撞口概率约 **11.9×~13.8×**（旧带固定口地带 22/400=5.5%
+   （表建时点 19/400=4.75%）→新带固定在住 8/2000=0.4%，r2 级联重算）；**聚合轴非
+   改善轴**（在住者彼此全并行逐对求和 ≈10.4%/轮〔r2 重算，原 6.3% 低报〕，见下注记末句）。
    - 就绪探针必须验身份：spawn 子进程的套件，探活走 `GET /api/relay-name?token=<自家token>`
      （token 闸：错 token 401）——裸 TCP connect 验不了身份，口被他人持有时探针假绿、
      后续断言全打到别人的 relay 上（11-30 夜 272 实锤：8800+random(400) 抽中 8821 被
@@ -18,14 +22,51 @@
    - 旧带迁移注记（2026-12-02 port-band-migrate）：`test-272-source-name.ts`
      （旧 `8800+random(400)`，与固定口地带重叠的肇事点）与 `test-lan-boot.ts`（旧
      `4200+random(3000)`，跨 4200-7199 未登记带）已迁入本段，探针同步改 token 握手。
-   - 带内在住者注记（2026-12-02 port-band-88xx-sweep 实勘，互审B P2）：随机带非真空——
-     固定口 18787（本表登记）/18899（test-retired-live）/18901（test-board-persist-channel）/
-     18923（scripts/diag-blank-webkit.mjs）/18925（relay/scripts/diag-dev125-replay-ts.ts）＋
-     同带随机 `scripts/test-release-supply.sh:51`、`deploy/ecs-cc-apk/test_serve.py:336`、
-     `test-reviewfindings.ts:246`（18800+random(400)）、`relay/scripts/repro-alive.ts:16`
-     （18820+random(400)）。互审清单中 18931/18731-33 当前
-     tip 实勘未命中（以实勘为准）。随机口与上述在住者互撞概率 ~1/2000/对——概率性
-     隔离非免疫；在住者记账起单引用本注记。
+   - 带内在住者注记（2026-12-02 port-band-88xx-sweep 实勘＋port-band-ledger-fix 补登＋
+     r2 返修补登 18731-33，互审 B P2-①/A·B 双路 P1）：随机带非真空——**真绑定者 20**
+     （绑定形态口径见约定 4；逐条 file:line 复核于 2026-12-02/r2）：
+     ①固定口 8：18787（test-m-graceful，本表登记）/18899（test-retired-live）/
+       18901（test-board-persist-channel）/18923（scripts/diag-blank-webkit.mjs）/
+       18925（relay/scripts/diag-dev125-replay-ts.ts）/18731/18732/18733
+       （scripts/test-patrol-standalone.sh:65/:100/:117 三腿 stub-bridge——:62
+       `http.server.HTTPServer(("127.0.0.1", argv[1]))` 真绑定，同 diag 类手动脚本；
+       9ebc25f2〔2026-11-28 #171〕入仓早于 sweep；r2 补登〔互审 A/B 双路 P1〕）；
+     ②同带随机 8：`relay/tests/test-watchagent.ts:166-170`（18790+(pid%500)，in-proc
+       startServer）/`test-linkquality.ts:162-166`（18300+random(500)，startServer）/
+       `test-dutywire.ts:190-192`（18400+random(400)，startServer）/
+       `test-reviewfindings.ts:246`（18800+random(400)，startServer）/`relay/scripts/
+       repro-alive.ts:16`（18820+random(400)，脚本起真 relay、REPRO_PORT 可覆写）/
+       `relay/tests/test-plugin-e2e.mjs:10-19`（19400+random(90)，spawn 子进程持
+       CCR_PORT 绑定真 relay）/`scripts/test-release-supply.sh:51`（18000+random(2000)）/
+       `deploy/ecs-cc-apk/test_serve.py:336`（18000+(pid+ts)%2000）——窄窗对 ①8 固定口
+       逐套件对齐（r2，互审 A P3-2；每抽 1/窗宽 命中窗内各口）：watchagent[18790,19289]
+       盖 18899/18901/18923/18925（4 口，~1/500）；linkquality[18300,18799] 盖 18731/
+       18732/18733/18787（4 口，~1/500）；dutywire[18400,18799] 盖同 4 口（~1/400）；
+       reviewfindings[18800,19199] 与 repro-alive[18820,19219] 各盖 18899/18901/18923/
+       18925（4 口，~1/400）；plugin-e2e[19400,19489] 盖 0 口；全宽 6 者（release-supply/
+       test_serve/awaituser/272/lan-boot/readonlykill）盖全部 8 口（各口 ~1/2000）；
+     ③同式约定-1 4：`test-awaituser.ts:132`（18000+random(2000)，startServer）/
+       `test-272-source-name.ts:73`（spawn 真 relay）/`test-lan-boot.ts:56`（spawn 真
+       relay）/`test-readonlykill.ts:100`（CCR_PORT 随机＋startServer）。
+     互审清单中 18931 当前 tip 实勘未命中（18xxx 宽式全仓字面量唯一命中为本文件自身）；
+     18731-33 系 r1 复扫宽式 `8[89][0-9][0-9]` 对 18xxx 带结构性失明所致漏网（r2 已补登
+     于①，互审 A/B 双路 P1）。随机口与固定在住者互撞概率：全宽带者 ~1/2000/对口、窄窗
+     带者对窗内口 ~1/400~1/500（见上逐套件对齐）——概率性隔离非免疫；**聚合轴（r2 重算，
+     互审 A P1/B P2-1：原「(C(12,2)+12×5)/2000≈6.3%」按全带宽假设低报）**：12 个随机
+     绑定者两两＋对 8 固定口，按实际窗宽逐对求和（每对 P=overlap/(w₁·w₂)；随机×固定=
+     口在窗内则 1/w）≈**208/2000≈10.4%/轮**——推导：随机×固定 140/2000（窄窗 5 组
+     92/2000〔watchagent 4 口/500＋linkquality 4 口/500＋dutywire 4 口/400＋
+     reviewfindings 4 口/400＋repro-alive 4 口/400，折 16+16+20+20+20〕＋全宽 6 组
+     6×8/2000=48＋plugin-e2e 0）；随机×随机 68/2000（全宽×全宽 15 对＋全宽×窄窗 36 对
+     均恰 1/2000；窄窗×窄窗 ≈17/2000：linkquality×dutywire、watchagent×reviewfindings、
+     watchagent×repro-alive 各 1/500，reviewfindings×repro-alive 380/(400·400)≈1/421，
+     watchagent×linkquality 10/(500·500)=1/25000、watchagent×dutywire 10/(500·400)=
+     1/20000，余 9 对窗不相交=0）。粗口径 C(20,2)/2000≈9.5% 仅量级参考（含 28 对不可能
+     互撞的固定-固定对）；test_serve 为 ECS 面不属本仓矩阵，剔除则 189/2000≈9.45%/轮
+     （其贡献 8+11=19/2000）。10.4% ≈旧带固定口地带撞口 5.5% 的 1.9×（同为 10⁻¹ 量级
+     但约两倍——「在住者彼此」轴非改善反劣化，窄窗堆叠＋固定口增至 8 所致）；新带的
+     改善在「新来者 vs 稀疏在住」轴（8/2000=0.4% vs 旧带 22/400=5.5%），不在「在住者
+     彼此」轴，带内真绑定者再增则聚合风险近似线性上升。在住者记账起单引用本注记。
 2. **必须固定口（可复现/断言引用口值）**：在 8790-8899 段取**无主口**，在本表登记，
    一口一套件。同口第二使用者即互撞事故。
 3. **8787 永远不占**：生产 relay 口。`loadConfig()` 缺省 `CCR_PORT ?? 8787`——未钉
@@ -61,12 +102,12 @@
 | 8848 | test-t1a-relay-tenant | 无脚本直跑 | 桥；原 8795 与 relfix-s4 互撞（DEV-130 迁） |
 | 8851 | test-account | matrix | 桥；原 8799（DEV-130 迁） |
 | 8871 | test-tauritrust | 无脚本直跑 | |
-| 18787 | test-m-graceful | 无脚本直跑 | 固定口落在随机带内（port-band-88xx-sweep 互审A P3-2 登记起）；真绑定=:139 `net.createServer().listen(18787)`（CLI 探活依赖），:76 为 mock 参数值 |
 | 8893 | test-artifacts | 无脚本直跑 | |
 | 8896 | test-artifact-view | 无脚本直跑 | |
 | 8897 | test-subfanout | matrix | |
 | 8941 | test-conn-stability | 无脚本直跑 | spawn 真 relay；**该套件当前无法从 tests/ 直跑**（`relayDir` 正则按 `scripts/` 路径拷贝残留→spawn ENOTDIR，见判定表），修单留账 |
-| 8942 | test-tauritrust | 无脚本直跑 | cfg 口（是否绑定待修 conn-stability 时一并核） |
+| 8942 | test-tauritrust | 无脚本直跑 | cfg 口（是否绑定待修 conn-stability 时一并核）；r2 亲核（互审 A P2 判定依据）：全文件唯一「8942」命中＝:1 单号注释 `t-8942b92a`（非口值），实际钉口 CCR_PORT=8871（:41）——非绑定（约定 4）实证落定，行保留为表成员计数锚 |
+| 18787 | test-m-graceful | 无脚本直跑 | 固定口落在随机带内（port-band-88xx-sweep 互审A P3-2 登记起；行号互审A P3-1 修正）；真绑定=:137 `net.createServer().listen(18787)`（CLI 探活依赖），:76 为 mock 参数值 |
 
 ## 留单（改不动/待办）
 
@@ -79,10 +120,37 @@
 - **同套件跨 worktree 并行**：固定口对此无解（两 agent 各自 worktree 跑同一套件必撞）；
   随机口段是唯一概率性隔离形态（~1/2000/对，非免疫——见约定 1 带内在住者注记），
   新套件按约定 1 走。
-- **88xx/89xx 未登记带随机口存量（已迁毕，2026-12-02 port-band-88xx-sweep 销项）**：
-  原 6 处随机绑定口在 88xx/89xx 带与固定口地带重叠——`8890+random(60)`
-  （cardterm/cardlifer2/orphancard/dutybackoffr2，覆盖登记口 8893/8896/8897＝3/60=5%）、
-  `8930+random(40)`（seatlive，覆盖 8941）、`8950+random(40)`（cardterm-review3）——
-  撞固定口概率与 272 案 20/400=5% **同级**（风险在覆盖面不在概率），已全部迁入约定 1
-  的 18000-19999 段（~1/2000/对 概率性隔离，见约定 1 带内在住者注记）。全仓复扫
-  `8[89]\d0 +` 漏网为零（`test-lan-peers.ts:378` 为 mDNS feed 数据字段非绑定，不动）。
+- **88xx/89xx 未登记带随机口存量（已迁毕，2026-12-02 port-band-88xx-sweep 销项；
+  口径与定量修正 2026-12-02 port-band-ledger-fix，互审 B P2-②/A P3-2·3；r2 返修
+  2026-12-02——补登 18731-33＋级联重算＋18xxx 复扫式＋A P2 口径统一，互审 A/B P1·A P2）**：
+  原 6 处——`8890+random(60)`（cardterm:34/cardlifer2:34/orphancard:149/dutybackoffr2:37）、
+  `8930+random(40)`（seatlive:36）、`8950+random(40)`（cardterm-review3:45）——**经互审
+  实勘均为非绑定者**：六文件无 startServer/.listen/startCloudServer，cfg.port 唯一消费点
+  `resolveEnvScope`（permission-audit.ts:47）对 88xx 段与 18000 段同落 sandbox 分支
+  （约定 4）。迁移搬的是惰性字面量，**价值＝式样统一＋防未来加绑定时引入真互撞面**
+  （对 6 套件自身的现实互撞面为零）。原「撞固定口概率」句属「若绑定」的反事实口径，
+  修正后留作对照锚：8890+random(60)∈[8890,8949] 对现行表覆盖 8893/8896/8897/**8941**/
+  **8942**＝**5/60≈8.3%**（r2 口径统一〔互审 A P2——r1 的 4/60≈6.7% 剔 8942 而同段 22
+  计入，同段异口径〕：两数同取「现行表成员」口径方可复现；8942 虽经亲核非绑定（见登记
+  表行），物理撞口面口径须再逐核 8893/8896/8897 绑定性，不取；原记 3/60=5% 低报漏 8941）；
+  真绑定者实锤对照＝272 案：现行登记表 [8800,9200) 固定口实数 **22**（8801-8803
+  为 DEV-136 补登，表建时点 19）→ **22/400=5.5%**（建表时点 19/400=4.75%；原句 20/400=5%
+  建表时点口径但与现行表不符且不可复现，已废）。已全部迁入约定 1 的 18000-19999 段
+  （在住者全景与聚合轴见约定 1 带内在住者注记）。
+  复扫口径（互审 B P3-②＋r2 补 18xxx 宽式，可复现）：双模式全仓扫描＋逐条甄别——旧带
+  `8[89][0-9][0-9]`（88xx/89xx）＋新带 `\b1[89][0-9]{3}\b`（18000-19999；r1 旧宽式对
+  18xxx 结构性失明＝18731-33 漏网根因，r2 补）。旧带甄别剔除项同前——mDNS feed 数据
+  字段（`test-lan-peers.ts:378`，非绑定不动）、cfg 字面量非绑定（约定 4）、ECS 远端面、
+  UUID/SHA 干扰——→ 88xx/89xx 随机绑定残留为零（r1 结论维持）。r2 新带重扫（代码面
+  ts/tsx/mjs/js/sh/py/json/yml，排除 node_modules/.git/本文件；md 文档面命中仅审计/
+  评审记录引用非代码，另计）：命中全部归类，**18xxx 带未登记真绑定残留为零**——
+  ①已登记 20 全景成员（含各随机式内 18000/19999 带界字面量）；②迁移六套件表达式
+  （18000+random(2000)，非绑定，上文已销项）；③cfg/env 字面量非绑定（约定 4：permerr:78
+  18999／inject-probe:36 18996／gatefix:27 18997／273-askuser:86 18973／273-askuser-e2e:28
+  18974／watchagent:199 18995 与 :309 18790 客户端定位 env／reviewfindings:237
+  mkCfg(18855)／dutywire:298 mkCfg(18810)）；④数值巧合非口值（ctxwm:100 18_694 token
+  水位断言、bench-read-mode:27/:35 19193 行数注释、engine-brand:28 与 session-domain.js:1386
+  SVG 路径坐标内 19724、nacl.js 19914/18958 密码库常量）；⑤构建产物镜像（desktop-tauri
+  resources/relay.mjs 同 nacl 两值，纯产物面）。
+  留观（互审 B P3-④）：6 迁移套件无 port 断言——日后若加 startServer/spawn 绑定口，
+  撞口仅以偶发 flaky（EADDRINUSE/静默串台）显影，改动前先查本表登记。
