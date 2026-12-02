@@ -71,7 +71,11 @@ ok(sd.includes("[data-relay-name-input]") && sd.includes("data-relay-name-save")
   // 约定 1（docs/test-port-allocation.md）：随机口一律 18000-19999 段——旧 8800+random(400)
   // 带与固定口地带（8790-8899 登记 20+ 口）重叠，11-30 夜实锤抽中 8821 被 soak 持有互撞。
   const port = 18000 + Math.floor(Math.random() * 2000);
-  const token = `test-token-${port}`;
+  // token 掺 nonce（PR #217 互审B P3-①）：确定性 test-token-${port} 在「上跑泄漏的子进程
+  // ＋本次同口重抽（p=1/2000）」时必撞——泄漏进程认得同款 token，探针 200/WS 全过，
+  // 断言走向分叉（其 dataDir 已删→ENOENT 误导红；尚在→全断言假绿）。掺 Date.now 每跑
+  // 必新，泄漏旧进程恒 401，token 闸只放自家子进程。
+  const token = `test-token-${port}-${Date.now().toString(36)}`;
   const TSX_CLI = join(RELAY_DIR, "node_modules", "tsx", "dist", "cli.mjs");
   const env = { ...process.env } as Record<string, string>;
   delete env.CCR_EMPLOYEE_CONFIG_DIR;
@@ -109,6 +113,9 @@ ok(sd.includes("[data-relay-name-input]") && sd.includes("data-relay-name-save")
       if (!up) await new Promise((r) => setTimeout(r, 300));
     }
     ok(up, "C1 relay 子进程就绪（随机端口 " + port + "（18000-19999 带）＋token 握手验自家子进程，安全 env 全套）");
+    // 活性双保险（PR #217 互审B P3-① 备选修法）：探针 200 时自家子进程必须仍活——若被
+    // 泄漏旧进程冒名顶替（token 撞车），fresh child 已 EADDRINUSE exit(1)，此断言兜底红。
+    ok(!up || child.exitCode === null, "C1b 探针 200 时子进程仍活（child.exitCode===null——撞车假绿兜底）");
 
     // ws 客户端：收帧收集器
     const frames: Array<Record<string, unknown>> = [];
