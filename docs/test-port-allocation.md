@@ -10,6 +10,13 @@
    （18000-19999 段），URL 从变量推导。先例：`tests/test-awaituser.ts:132`（注释在案：
    「固定 8799 实测被前次子进程泄漏占用」）。随机口对「同套件跨 worktree 并行」也免疫
    ——固定口做不到这一点。
+   - 就绪探针必须验身份：spawn 子进程的套件，探活走 `GET /api/relay-name?token=<自家token>`
+     （token 闸：错 token 401）——裸 TCP connect 验不了身份，口被他人持有时探针假绿、
+     后续断言全打到别人的 relay 上（11-30 夜 272 实锤：8800+random(400) 抽中 8821 被
+     bench-s3-r3-storm 持有，WS 连 soak relay 吃 401，审计红 1）。
+   - 旧带迁移注记（2026-12-02 port-band-migrate）：`test-272-source-name.ts`
+     （旧 `8800+random(400)`，与固定口地带重叠的肇事点）与 `test-lan-boot.ts`（旧
+     `4200+random(3000)`，跨 4200-7199 未登记带）已迁入本段，探针同步改 token 握手。
 2. **必须固定口（可复现/断言引用口值）**：在 8790-8899 段取**无主口**，在本表登记，
    一口一套件。同口第二使用者即互撞事故。
 3. **8787 永远不占**：生产 relay 口。`loadConfig()` 缺省 `CCR_PORT ?? 8787`——未钉
@@ -61,3 +68,8 @@
   `port: 0` 或注释标注「非绑定」属机械批量，留单。
 - **同套件跨 worktree 并行**：固定口对此无解（两 agent 各自 worktree 跑同一套件必撞）；
   随机口段是唯一免疫形态，新套件按约定 1 走。
+- **88xx 未登记带随机口存量**（port-band-migrate 实勘，未迁待单）：6 处随机绑定口仍
+  在 88xx 带与固定口地带重叠——`8890+random(60)`（cardterm/cardlifer2/orphancard/
+  dutybackoffr2，覆盖登记口 8893/8896/8897）、`8930+random(40)`（seatlive，覆盖 8941）、
+  `8950+random(40)`（cardterm-review3）。同类互撞风险（撞固定口概率低于 272 案但同型），
+  迁移属机械批量，待立单。

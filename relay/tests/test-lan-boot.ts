@@ -18,7 +18,6 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, type ChildProcess } from "node:child_process";
-import net from "node:net";
 import Bonjour from "bonjour-service";
 import { devId } from "../src/e2e.js";
 import type { BonjourSocketOpts } from "../src/mdns.js";
@@ -52,7 +51,9 @@ console.log("CONNV4D-FIX1 LAN BOOT（真实启动序：index 进程→真组播�
 // ---------- 2. 真实启动序 e2e：真 index 进程 → 真组播 → TXT v2 身份 ----------
 {
   const dataDir = mkdtempSync(join(tmpdir(), "cc-connv4d-boot-"));
-  const port = 4200 + Math.floor(Math.random() * 3000);
+  // 约定 1（docs/test-port-allocation.md）：随机口一律 18000-19999 段——旧 4200+random(3000)
+  // 带跨 4200-7199 常用服务口地带（未登记带），与 272 同批迁入登记随机段。
+  const port = 18000 + Math.floor(Math.random() * 2000);
   const token = `test-token-boot-${port}`;
   const TSX_CLI = join(RELAY_DIR, "node_modules", "tsx", "dist", "cli.mjs");
   const env = { ...process.env } as Record<string, string>;
@@ -83,19 +84,22 @@ console.log("CONNV4D-FIX1 LAN BOOT（真实启动序：index 进程→真组播�
   browser.on?.("txt-update", (s: { name?: string; txt?: Record<string, unknown> }) => { seen.push(s); });
 
   try {
-    // TCP 探活（272 同款——比 HTTP /health 稳）
-    const probe = () => new Promise<boolean>((res) => {
-      const sock = net.connect(port, "127.0.0.1");
-      sock.once("connect", () => { sock.destroy(); res(true); });
-      sock.once("error", () => res(false));
-    });
+    // 就绪探针＝token 握手（272 同款）：裸 TCP connect 验不了身份——口被他人持有时
+    // spawn 绑口失败但探针照过，后续断言全打到别人的 relay 上（11-30 夜 272 实锤 401）。
+    // /api/relay-name 带 token 闸（错 token 401）GET 纯读回显——200 才算自家子进程就绪。
+    const probe = async () => {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/api/relay-name?token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(1500) });
+        return r.status === 200;
+      } catch { return false; }
+    };
     let up = false;
     const deadline = Date.now() + 45_000;
     while (Date.now() < deadline && !up) {
       up = await probe();
       if (!up) await wait(300);
     }
-    assert(up, "index 子进程就绪（listen " + port + "，安全 env 全套+真 mDNS 广播开）");
+    assert(up, "index 子进程就绪（listen " + port + "（18000-19999 带）＋token 握手验自家子进程，安全 env 全套+真 mDNS 广播开）");
 
     // 等 advertise 到达：服务名匹配 + TXT 带身份（P1-1 靶——修复前 TXT 恒 {v:"2"} 空
     // 帧，dev/pk 永不到达即超时红；修复后 identity 预构造先于 listen，首帧即全量）
