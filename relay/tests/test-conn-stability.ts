@@ -85,8 +85,14 @@ function ownRelayAlive(groupPid: number): boolean {
 async function ownRelayServes(groupPid: number): Promise<boolean> {
   // 应用层腿（应答面）：GET /api/relay-name?token=自家 token——自家 relay 200 / 错
   // token 401 / 他人持口 404·超时·非 200。它分辨「127.0.0.1 连接路由到的应答者
-  // 是不是自家」——specific+wildcard 双 LISTEN 形态下唯一可分辨层。token 文件在
-  // listen 后落盘：未落本轮 false，轮询自愈（自愈不了=自家 relay 真没起来，诚实红）。
+  // 是不是自家」——specific+wildcard 双 LISTEN 形态下唯一可分辨层。
+  // 平台口径：ps -o pgid=/lsof -t darwin/linux 双支持；他平台 spawnSync 报错 →
+  // 身份腿 false → 诚实红不崩（套件无 CI 矩阵〔docs 登记「无脚本直跑」〕，开发机
+  // darwin 直跑为主）。残余复合窗（互审 A 路 P2-2）：双 LISTEN ∧ 应答器恰好裸回
+  // 200 的盲形态下 up1 可假绿——同轮尾部 wsOk 断言（真 token 握手）必红兜底，
+  // 套件总判定无假绿面。token 文件在 loadConfig 阶段落盘（进程启动早期、早于
+  // listen——config.ts:88-97）：未落本轮 false，轮询自愈（自愈不了=自家 relay 真没
+  // 起来，诚实红）。
   if (!ownRelayAlive(groupPid)) return false;
   const tokenPath = join(DATA, "token");
   if (!existsSync(tokenPath)) return false;
@@ -119,7 +125,14 @@ async function startRelay(): Promise<{ proc: ReturnType<typeof spawn>; pid: numb
   // （杀 tsx 父不连坐孙=端口仍占，「kill 后端口空」假红——进程树坑实录）
   const proc = spawn(process.execPath, [join(relayDir, "node_modules", ".bin", "tsx"), "src/index.ts"], {
     cwd: relayDir,
-    env: { ...process.env, CCR_DATA_DIR: DATA, CCR_PORT: String(PORT), CCR_NO_TITLE_GEN: "1", CCR_STORAGE_READ_MODE: "json" },
+    // 环境隔离三钉（互审 B 路 P1-1/P2-1＋272 先例）：①CCR_CLOUD_URL=""——空串完全禁用
+    // 云桥（config.ts：不设默认连生产 wss://cc.humumu.online/cloud，每轮直跑都注册一次性
+    // 云身份并持 WS 整轮——e2e 隔离军规，本套件 ENOTDIR 时代从未活跑过故未显形）；
+    // ②CCR_TOKEN=""——防运行壳导出过 CCR_TOKEN（≥8 字符）时 relay 用 env token 不写
+    // token 文件（config.ts:90-92）→ 本套件 existsSync(token) 断言链条件假红；
+    // ③CCR_NO_BRIDGE_MIRROR="1"——隔离 DATA ≠ hookHome 时默认会把 hooks 配置镜像进
+    // 用户真 ~/.claude（index.ts:543），测试不碰用户家目录（test-272:89 同款三钉先例）。
+    env: { ...process.env, CCR_DATA_DIR: DATA, CCR_PORT: String(PORT), CCR_NO_TITLE_GEN: "1", CCR_STORAGE_READ_MODE: "json", CCR_CLOUD_URL: "", CCR_TOKEN: "", CCR_NO_BRIDGE_MIRROR: "1" },
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
   });
