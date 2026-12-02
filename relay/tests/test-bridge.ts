@@ -1,4 +1,9 @@
 // hooks 桥接全链路测试：模拟 bridge-hook.mjs 的 POST 序列 + WS 客户端命令
+// [w-graykeys-immunity] 灰度键免疫须首位 import：boot-env 文件应用发生在下方 src
+// 静态 import（ws-server→storage/status→boot-env 链）求值期，只有更早的模块能在
+// 应用前改道＋清扫（机制/口径见 gray-keys.ts 头注；local3red 诊断 §四-5 转修⑤）
+import { printGrayKeysImmunity } from "./gray-keys.js";
+import { normKey } from "../src/summarizer.js"; // 45e2 手植账本 msgKey 对齐（审查 A-P2-1 随批修）
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -54,6 +59,9 @@ const fakeLog = (): string[][] => {
 
 // [w-local3red-fixes ④] 环境指纹哨兵：先于本套件 env 设置打「继承态」指纹（local3red 诊断 §四-4）
 printEnvFingerprint("bridge");
+// [w-graykeys-immunity] 灰度五键双通道免疫自证：env 继承键名＋文件通道改道实况
+// （免疫已在首位 import 执行，此处只留证据行——下次本机红免考古）
+printGrayKeysImmunity("bridge");
 // [w-local3red-fixes ①] hook 事件 cwd 用固定假路径：worktree 落 /private/tmp 时 process.cwd()
 // 命中 isSandboxCwd 判据②（/^\/(private\/)?tmp\//）被 handleEvent 首行吞事件（#275S 沙盒
 // 护栏对测试 worktree 误伤——local3red 诊断形态二主根因）。假路径不命中任何判据，套件对
@@ -82,6 +90,17 @@ rmSync(INJECT_LOG, { force: true });
 // 孤儿扫描（34 段）用临时 projects 根，防止测试扫到真实 ~/.claude/projects
 const PROOT = fileURLToPath(new URL("../data/test-projects/", import.meta.url));
 process.env.CCR_PROJECTS_ROOT = PROOT;
+// 外部引擎 sessions 根隔离（w-graykeys-immunity 实勘补面）：engineScanners 缺省每
+// 5s（CCR_ENGINE_SCAN_MS 缺省）实扫宿主 ~/.codex/sessions 等真实转录目录——本机
+// 实测 [adopt-gate] 拒收 stale-8d/14d/80d 的真实 codex 会话且每轮不同（宿主活动实
+// 时变化），负载突发随时打穿时敏断言（45e/45e2 看门狗相位、30a 的 150ms 窗实测
+// 中招）。engineRoot 的 CCR_*_SESSIONS_ROOT 覆盖变量即为此设计的沙盒旋钮
+// （engine-rollouts.ts:37「测试沙盒用」）；指到空测试目录＝scan() 静默返回空
+// （根目录不存在/空不报错，设计语义），断言不再跟宿主活动赛跑。
+const ENGINE_ROOT = fileURLToPath(new URL("../data/test-engine-sessions/", import.meta.url));
+rmSync(ENGINE_ROOT, { recursive: true, force: true });
+mkdirSync(ENGINE_ROOT, { recursive: true });
+for (const k of ["CCR_CODEX_SESSIONS_ROOT", "CCR_TRAE_SESSIONS_ROOT", "CCR_QWEN_SESSIONS_ROOT", "CCR_CODEBUDDY_SESSIONS_ROOT", "CCR_ZCODE_SESSIONS_ROOT"]) process.env[k] = ENGINE_ROOT;
 rmSync(PROOT, { recursive: true, force: true });
 // 34 段断言删除墓碑：先清上一轮残留，保证测试幂等
 rmSync(fileURLToPath(new URL("../data/deleted-ext.json", import.meta.url)), { force: true });
@@ -1697,12 +1716,59 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
     assert(!logs45().some((t) => t.includes("连续不可用")), "45e no give-up log anymore");
     // e2. given_up（模拟 tries 上限放弃）翻空闲 DONE：unknown 仍自愈直发（3099 行放行
     //     + 清计数绕 tries 闸，2026-10-10 空闲自愈语义保留）
+    // [w-graykeys-immunity] 前提补种：本断言的前提是「MSG1 仍在 pending 滞留」——
+    // 45e 窗内看门狗可真实跑完 3 发进 giveup 终局（enter-sent 不落第 3 发日志但进
+    // INJECT_LOG，enters=8 实测），随后 pending 被静默出队（45e2-diag 实证 pending=[]
+    // ＋stuckWatch 被 #211 全额重置分支删除——四跑两绿两红同环境复现，与本批灰度
+    // 键/引擎隔离无关的既有相位面）。此处重建夹具前提：给自愈链一条确定在场的
+    // 滞留消息，不掩产品行为。
+    mgr.setExternalPending(sid, [{ text: MSG1, ts: Date.now() - 9000 }]);
+    // [随批修·审查 A-P2-1/B-3a] giveup 后事清扫＋账本对齐：
+    // ① 45e 窗内 giveup 挂下的 scheduleStuckFail 15s 失败定时器不清，与自愈首拍
+    //    只余秒级余量（负载下可反转，反方审查实测口径）——显式拆除；
+    // ② 手植条目补 msgKey=normKey(MSG1)：缺 msgKey 时 ledgerFor 判换代即重置，
+    //    given_up/tries=3 首拍失效——sweep 的 given_up 放行闸（sweepStuckInputs
+    //    「given_up && status!==DONE → continue」）实际未被踩到，断言退化成普通
+    //    滞留路径（既有失真，A-P2-1）。对齐后真走：放行闸→guardedStuckEnter
+    //    unknown+DONE 清计数自愈口（tries 归零后 fire 的特异性分支）。
+    const b45e2 = bridge as unknown as {
+      stuckWatch: Map<string, { lastTry: number; tries: number; skips: number; given_up: boolean; msgKey: string }>;
+      stuckFailTimers: Map<string, ReturnType<typeof setTimeout>>;
+    };
+    const failT45 = b45e2.stuckFailTimers.get(sid);
+    if (failT45) { clearTimeout(failT45); b45e2.stuckFailTimers.delete(sid); }
+    b45e2.stuckWatch.set(sid, { lastTry: 0, tries: 3, skips: 0, given_up: true, msgKey: normKey(MSG1) });
     mgr.setExternalStatus(sid, "DONE", "闲");
     (bridge as unknown as { stuckWatch: Map<string, { lastTry: number; tries: number; skips: number; given_up: boolean }> })
       .stuckWatch.set(sid, { lastTry: 0, tries: 3, skips: 0, given_up: true });
     const beforeE2 = enters45();
     await wait(8000);
-    assert(enters45() > beforeE2, "45e2 given_up + DONE + unknown → self-heal direct enter");
+    // [w-graykeys-immunity] 失败现场转储：本断言是「giveup 不得落 45e 窗内」的相位敏
+    // 感面（四跑实证：giveup 落窗⇔此处红），红时带看门狗全量现场出门，免下次考古
+    const e2 = enters45();
+    if (!(e2 > beforeE2)) {
+      const st45 = mgr.snapshot().find((s) => s.session_id === sid);
+      const b45 = bridge as unknown as {
+        stuckWatch: Map<string, unknown>;
+        stuckGuarding: Set<string>;
+        flushing: Set<string>;
+        inputQueue: Map<string, unknown[]>;
+        stuckFailTimers: Map<string, unknown>;
+      };
+      console.log(
+        "[45e2-diag] enters=" + e2 + " state=" + JSON.stringify({
+          status: st45?.status,
+          cli_pid: st45?.cli_pid,
+          pending: (st45?.pending_inputs ?? []).map((p) => ({ text: String(p.text).slice(0, 16), ts: p.ts })),
+          stuckWatch: b45.stuckWatch.get(sid) ?? null,
+          stuckGuarding: b45.stuckGuarding.has(sid),
+          flushing: b45.flushing.has(sid),
+          inputQueueLen: b45.inputQueue.get(sid)?.length ?? 0,
+          stuckFailTimer: !!b45.stuckFailTimers.get(sid),
+        }),
+      );
+    }
+    assert(e2 > beforeE2, "45e2 given_up + DONE + unknown → self-heal direct enter");
     mgr.setExternalStatus(sid, "WORKING", "跑");
     process.env.CCR_FAKE_PEEK_FILE = PEEK;
     await settle();
