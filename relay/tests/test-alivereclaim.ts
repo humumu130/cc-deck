@@ -18,6 +18,10 @@ import { SessionManager } from "../src/session-manager.js";
 import { Bridge } from "../src/bridge.js";
 import { loadConfig } from "../src/config.js";
 import type { BridgeEvent } from "../src/types.js";
+import { printEnvFingerprint } from "./env-fingerprint.js";
+
+// [w-local3red-fixes ④] 环境指纹哨兵：先于沙盒 env 设置打「继承态」指纹（local3red 诊断 §四-4）
+printEnvFingerprint("alivereclaim");
 
 let pass = 0;
 let fail = 0;
@@ -65,6 +69,11 @@ const proto = Bridge.prototype as unknown as {
 // 词级 claude 匹配靠伪 snap 的 command 字段——lsof 只验 cwd 与存活，两条件都真）
 const ME = process.pid;
 const MY_CWD = process.cwd();
+// [w-local3red-fixes ①] §B/§P 走 bridge.handleEvent 的事件 cwd 用固定假路径：worktree 落
+// /private/tmp 时 MY_CWD 命中 isSandboxCwd 判据②被 handleEvent 首行吞事件（B1/B2/B3a/P3
+// 四红形态——local3red 诊断 §三）。§A 直调段仍用 MY_CWD 真值：reconcilePidsFromCwd 按
+// lsof 解出的 pid 真实 cwd 匹配卡（测试进程自身），假路径会破坏 §A 的存活匹配。
+const EV_CWD = "/home/user/proj-demo";
 
 console.log("§A 件一：cwd 兜底定位（argv 无 sid 形态的活终端重接管）");
 // A1 活进程重接管（1026 rea 型：DONE+无 pid+CLI 空闲 → 四源全空的死卡）
@@ -120,7 +129,7 @@ console.log("§A 件一：cwd 兜底定位（argv 无 sid 形态的活终端重�
 console.log("§B 件二：工具事件翻活（半接管窗口——转录/工具帧在推而状态停 DONE）");
 // 最小 hook 事件构造（dispatch 走 PreToolUse/PostToolUse handler，可选字段补全）
 const mkEv = (event: string, sid: string): BridgeEvent => ({
-  event, session_id: sid, cli_pid: ME, cwd: MY_CWD,
+  event, session_id: sid, cli_pid: ME, cwd: EV_CWD, // [①] 假路径免疫（见上 const EV_CWD）
   tool_name: "Bash", tool_input: { command: "echo hi" },
   transcript_path: join(DATA, "tr.jsonl"),
   hook_event_name: event,
@@ -193,7 +202,7 @@ writeFileSync(join(DATA, "tr.jsonl"), "");
   const s = cards.get(id)!;
   s.state.status = "DONE";
   s.state.cli_pid = ME;
-  const mkUps = (ev: string, sid: string) => ({ event: ev, session_id: sid, cwd: MY_CWD, prompt: "主链回合", permission_mode: "default", cli_pid: ME, hook_event_name: ev } as unknown as Parameters<typeof bridge.handleEvent>[0]);
+  const mkUps = (ev: string, sid: string) => ({ event: ev, session_id: sid, cwd: EV_CWD, prompt: "主链回合", permission_mode: "default", cli_pid: ME, hook_event_name: ev } as unknown as Parameters<typeof bridge.handleEvent>[0]); // [①] 假路径免疫
   await bridge.handleEvent(mkUps("UserPromptSubmit", "ar-ups"));
   ok(s.state.status === "WORKING", `P3 UserPromptSubmit 到达 DONE → 翻 WORKING（实 ${s.state.status}）——hook 帧样本主链锚`);
 }

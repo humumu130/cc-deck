@@ -13,6 +13,7 @@ import { createPairingCodes } from "../src/pairing.js";
 import { devId, generateKeyPair } from "../src/e2e.js";
 import type { BridgeEvent, Command, CommandAckPayload, Envelope, LogEntry, SessionState, WaitingPayload } from "../src/types.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
+import { printEnvFingerprint } from "./env-fingerprint.js";
 
 function assert(cond: boolean, msg: string): void {
   if (!cond) {
@@ -51,7 +52,17 @@ const fakeLog = (): string[][] => {
   return out;
 };
 
-process.env.CCR_PORT ||= "8798"; // 多 worktree 并行跑套件时可用 CCR_PORT 错开端口（默认 8798）
+// [w-local3red-fixes ④] 环境指纹哨兵：先于本套件 env 设置打「继承态」指纹（local3red 诊断 §四-4）
+printEnvFingerprint("bridge");
+// [w-local3red-fixes ①] hook 事件 cwd 用固定假路径：worktree 落 /private/tmp 时 process.cwd()
+// 命中 isSandboxCwd 判据②（/^\/(private\/)?tmp\//）被 handleEvent 首行吞事件（#275S 沙盒
+// 护栏对测试 worktree 误伤——local3red 诊断形态二主根因）。假路径不命中任何判据，套件对
+// 本机任意 worktree 位置免疫（ensureExternal 不校验存在性；A4 先例 /tmp/no-such-cwd-xyz 同理）
+const EV_CWD = "/home/user/proj-demo";
+// [w-local3red-fixes ②] CCR_PORT 强赋值：派生 worker 会话 env 自带 CCR_PORT=8787（生产口），
+// 原 ||= 保留泄漏值→测试实例抢生产口 EADDRINUSE 秒退（local3red 诊断形态一）。并行错开
+// 端口的覆写键迁 CCR_TEST_PORT（原 CCR_PORT 覆写键退役——仓内无调用方，test:75r 用 env -u 不受影响）
+process.env.CCR_PORT = process.env.CCR_TEST_PORT || "8798"; // 并行错开端口：CCR_TEST_PORT=x npm run test:bridge
 process.env.CCR_TOKEN = "test-token-123";
 process.env.CCR_BRIDGE_TOKEN = "bridge-token-456";
 process.env.CCR_NO_TITLE_GEN = "1";
@@ -116,7 +127,7 @@ function hook(ev: Partial<BridgeEvent> & { event: string }, token = cfg.bridgeTo
   return fetch(`${http}/bridge/hook`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-bridge-token": token },
-    body: JSON.stringify({ session_id: "cli-1", cwd: process.cwd(), ...ev }),
+    body: JSON.stringify({ session_id: "cli-1", cwd: EV_CWD, ...ev }), // [①] 假路径免疫（见上 const EV_CWD）
   }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
 }
 
