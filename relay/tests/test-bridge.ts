@@ -3,6 +3,7 @@
 // 静态 import（ws-server→storage/status→boot-env 链）求值期，只有更早的模块能在
 // 应用前改道＋清扫（机制/口径见 gray-keys.ts 头注；local3red 诊断 §四-5 转修⑤）
 import { printGrayKeysImmunity } from "./gray-keys.js";
+import { normKey } from "../src/summarizer.js"; // 45e2 手植账本 msgKey 对齐（审查 A-P2-1 随批修）
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -1720,8 +1721,23 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
     // INJECT_LOG，enters=8 实测），随后 pending 被静默出队（45e2-diag 实证 pending=[]
     // ＋stuckWatch 被 #211 全额重置分支删除——四跑两绿两红同环境复现，与本批灰度
     // 键/引擎隔离无关的既有相位面）。此处重建夹具前提：给自愈链一条确定在场的
-    // 滞留消息，不掩产品行为（清空路径各有专属断言段覆盖）。
+    // 滞留消息，不掩产品行为。
     mgr.setExternalPending(sid, [{ text: MSG1, ts: Date.now() - 9000 }]);
+    // [随批修·审查 A-P2-1/B-3a] giveup 后事清扫＋账本对齐：
+    // ① 45e 窗内 giveup 挂下的 scheduleStuckFail 15s 失败定时器不清，与自愈首拍
+    //    只余秒级余量（负载下可反转，反方审查实测口径）——显式拆除；
+    // ② 手植条目补 msgKey=normKey(MSG1)：缺 msgKey 时 ledgerFor 判换代即重置，
+    //    given_up/tries=3 首拍失效——sweep 的 given_up 放行闸（sweepStuckInputs
+    //    「given_up && status!==DONE → continue」）实际未被踩到，断言退化成普通
+    //    滞留路径（既有失真，A-P2-1）。对齐后真走：放行闸→guardedStuckEnter
+    //    unknown+DONE 清计数自愈口（tries 归零后 fire 的特异性分支）。
+    const b45e2 = bridge as unknown as {
+      stuckWatch: Map<string, { lastTry: number; tries: number; skips: number; given_up: boolean; msgKey: string }>;
+      stuckFailTimers: Map<string, ReturnType<typeof setTimeout>>;
+    };
+    const failT45 = b45e2.stuckFailTimers.get(sid);
+    if (failT45) { clearTimeout(failT45); b45e2.stuckFailTimers.delete(sid); }
+    b45e2.stuckWatch.set(sid, { lastTry: 0, tries: 3, skips: 0, given_up: true, msgKey: normKey(MSG1) });
     mgr.setExternalStatus(sid, "DONE", "闲");
     (bridge as unknown as { stuckWatch: Map<string, { lastTry: number; tries: number; skips: number; given_up: boolean }> })
       .stuckWatch.set(sid, { lastTry: 0, tries: 3, skips: 0, given_up: true });
