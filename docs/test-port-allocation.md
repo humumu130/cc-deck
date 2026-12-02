@@ -138,16 +138,17 @@
 | 8893 | test-artifacts | 无脚本直跑 | |
 | 8896 | test-artifact-view | 无脚本直跑 | |
 | 8897 | test-subfanout | matrix | |
-| 8941 | test-conn-stability | 无脚本直跑 | spawn 真 relay；**该套件当前无法从 tests/ 直跑**（`relayDir` 正则按 `scripts/` 路径拷贝残留→spawn ENOTDIR，见判定表），修单留账 |
-| 8942 | test-tauritrust | 无脚本直跑 | cfg 口（是否绑定待修 conn-stability 时一并核）；r2 亲核（互审 A P2 判定依据）：全文件唯一「8942」命中＝:1 单号注释 `t-8942b92a`（非口值），实际钉口 CCR_PORT=8871（:41）——非绑定（约定 4）实证落定，行保留为表成员计数锚 |
+| 8941 | test-conn-stability | 无脚本直跑 | spawn 真 relay；relayDir 直跑根修毕（2026-12-02 conn-stability-probe-fix：`fileURLToPath(new URL(".."))` 上溯式替换 `/scripts/` 残留正则，原 spawn ENOTDIR 直崩）；就绪/空口断言同批挂探针验身份三层腿（lock pid 活+pgid 自家组／lsof 持口者==lock pid／`/api/relay-name` 应答自家 token——约定 1 / PR #217；两轮对抗实证：竞态假绿窗与 macOS specific+wildcard 双 LISTEN 假绿面均被 token 应答腿封死） |
+| 8942 | test-tauritrust | 无脚本直跑 | 非绑定（约定 4）实证落定——原「是否绑定待修 conn-stability 时一并核」挂起项销项（2026-12-02 conn-stability-probe-fix 复核与 r2 亲核〔互审 A P2〕一致）：全文件唯一「8942」命中＝:1 单号注释 `t-8942b92a`（非口值），实际钉口 CCR_PORT=8871（:41 startServer）——行保留为表成员计数锚 |
 | 18787 | test-m-graceful | 无脚本直跑 | 固定口落在随机带内（port-band-88xx-sweep 互审A P3-2 登记起；行号互审A P3-1 修正）；真绑定=:137 `net.createServer().listen(18787)`（CLI 探活依赖），:76 为 mock 参数值 |
 
 ## 留单（改不动/待办）
 
-- **test-conn-stability spawn 路径断**：`tests/test-conn-stability.ts:37` 的
-  `relayDir` 推导正则 `/\/scripts\/.*$/` 是从 scripts/ 时代拷来的，文件在 tests/ 下
-  永不匹配 → spawn ENOTDIR。修复＝改 `tests/` 正则或迁回 scripts/（涉 CI 矩阵口径，
-  非顺手改，留单）。
+- **test-conn-stability spawn 路径断（已销项，2026-12-02 conn-stability-probe-fix）**：
+  原 `relayDir` 推导正则 `/\/scripts\/.*$/` 是 scripts/ 时代拷贝残留，文件在 tests/ 下
+  永不匹配 → spawn ENOTDIR 直崩（DEV-130 起留单）——已改 `fileURLToPath(new URL(".."))`
+  上溯式根修（test-awaituser.ts:430 同款仓库先例），tests/ 直跑全绿；就绪/空口断言同批
+  挂探针验身份三层腿（见登记表 8941 行）。
 - **cfg 字面量 8797 大扫除**：17+ 套件 cfg `port: 8797` 不绑定但误导排障；统一改
   `port: 0` 或注释标注「非绑定」属机械批量，留单。
 - **同套件跨 worktree 并行**：固定口对此无解（两 agent 各自 worktree 跑同一套件必撞）；

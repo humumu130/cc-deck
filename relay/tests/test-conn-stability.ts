@@ -6,7 +6,16 @@
 //     零退避链（onForeground 清退避+看门狗 5s 拉立即）+connEvents 断连台账结构锚
 //   C 打点：五分类挂点锚（net-drop/server-close/protocol/hb-timeout/resume-broken）
 //     +环形 cap 20+复通 durMs 补写+关于页只读口
-import { spawn } from "node:child_process";
+//   本批（conn-stability-probe-fix，2026-12-02）：①relayDir 直跑根修（原 /scripts/ 正则
+//     是 scripts/ 时代残留，tests/ 下永不匹配 → relayDir=文件全路径 → spawn cwd ENOTDIR
+//     直崩，自 DEV-130 起留单）；②就绪/空口断言挂「探针验身份」锚（docs 端口约定 1 /
+//     PR #217 确立的约定），三层腿缺一不可：lock pid 活且 pgid==自家 spawn 组（进程
+//     树归属）＋lsof 持口者==lock pid（口面归属）＋GET /api/relay-name 应答自家 token
+//     （应用层应答归属——两轮对抗实验实锤：lock 先写后撞口有竞态假绿窗口；macOS
+//     「specific+wildcard 双 LISTEN」形态 lsof 也见自家 pid，唯应用层应答分得清
+//     「127.0.0.1 路由到的应答者是谁」）。他人占 8941 时探针红（环境实红非假绿）；
+//     kill 后断言以自家 lock pid 为对象（ESRCH=死透），不误报他人持口者。
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -26,7 +35,9 @@ async function waitFor(fn: () => boolean, ms = 10000, every = 100): Promise<bool
   return fn();
 }
 function portListening(port: number, host = "127.0.0.1"): Promise<boolean> {
-  // connect 探（非 listen 绑）：listen 成功=端口空闲（探针自己绑上）会误报就绪
+  // connect 探（非 listen 绑）：listen 成功=端口空闲（探针自己绑上）会误报就绪。
+  // 仅作「口通」观察腿——验不了身份（口被他人持有时探针假绿，11-30 夜 272 实锤），
+  // 就绪判定一律走 ownRelayServes 三层身份锚（ownRelayAlive 进程腿在内）。
   return new Promise((resolve) => {
     const s = connect(port, host, () => { s.destroy(); resolve(true); });
     s.once("error", () => resolve(false));
@@ -34,7 +45,72 @@ function portListening(port: number, host = "127.0.0.1"): Promise<boolean> {
   });
 }
 
-const relayDir = join(fileURLToPath(import.meta.url).replace(/\/scripts\/.*$/, ""));
+function pgidOf(pid: number): number | null {
+  // pgid 探（ps -o pgid=，darwin/linux 双支持）：lock pid 是否属自家 spawn 组——
+  // detached spawn 下 r.pid 即组长（pgid），孙进程继承之；他人/残留进程的 pgid
+  // 必不等于自家组 id → 身份锚成立。
+  try {
+    const out = spawnSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8" });
+    const m = (out.stdout || "").trim().split(/\s+/)[0];
+    return m && /^\d+$/.test(m) ? Number(m) : null;
+  } catch { return null; }
+}
+
+function portHolderPids(): number[] {
+  // 8941 LISTEN 持口者 pid 集（lsof -t；常规单持口一元素，多持有者返回全集）
+  try {
+    const out = spawnSync("lsof", ["-nP", "-iTCP:" + PORT, "-sTCP:LISTEN", "-t"], { encoding: "utf8" });
+    return (out.stdout || "").trim().split(/\s+/).filter((s) => /^\d+$/.test(s)).map(Number);
+  } catch { return []; }
+}
+
+function ownRelayAlive(groupPid: number): boolean {
+  // 身份腿（进程面，同步）：① 自家隔离 DATA（tmpdir+Date.now()，他人不可写）落有
+  // relay.lock ② lock pid 活 ③ lock pid 的 pgid==自家 spawn 组（detached 组长）。
+  // 注意：这组腿有竞态窗口（lock 写入早于 listen 撞口——12-02 对抗实验实锤：假持有
+  // 者占 8941 时 relay spawn 后 727ms 探针曾假绿，自身 EADDRINUSE→exit(1)〔ws-server:
+  // 2051〕尚未及崩）；且 lsof 持口腿单独也封不死 macOS「specific+wildcard 双 LISTEN」
+  // 形态（假持有者绑 127.0.0.1，自家 wildcard listen 也成功——lsof 见自家 pid，但
+  // 127.0.0.1 connect 被路由到假持有者）。故就绪判定必须再叠加 ownRelayServes 应用
+  // 层腿（docs 端口约定 1 正典探针，272/lan-boot/xmsg-e2e 三先例同款）。
+  const lockPath = join(DATA, "relay.lock");
+  if (!existsSync(lockPath)) return false;
+  const pid = Number(readFileSync(lockPath, "utf8").trim());
+  if (!(pid > 0)) return false;
+  try { process.kill(pid, 0); } catch { return false; }
+  if (pgidOf(pid) !== groupPid) return false;
+  return portHolderPids().includes(pid);
+}
+
+async function ownRelayServes(groupPid: number): Promise<boolean> {
+  // 应用层腿（应答面）：GET /api/relay-name?token=自家 token——自家 relay 200 / 错
+  // token 401 / 他人持口 404·超时·非 200。它分辨「127.0.0.1 连接路由到的应答者
+  // 是不是自家」——specific+wildcard 双 LISTEN 形态下唯一可分辨层。token 文件在
+  // listen 后落盘：未落本轮 false，轮询自愈（自愈不了=自家 relay 真没起来，诚实红）。
+  if (!ownRelayAlive(groupPid)) return false;
+  const tokenPath = join(DATA, "token");
+  if (!existsSync(tokenPath)) return false;
+  const token = readFileSync(tokenPath, "utf8").trim();
+  try {
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/relay-name?token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(800) });
+    return r.status === 200;
+  } catch { return false; }
+}
+
+async function waitForOwnRelay(groupPid: number, rounds: number, everyMs = 100): Promise<boolean> {
+  // 就绪等待：口通 && 进程身份腿 && 应用层应答腿（替换原裸 portListening 轮询——
+  // 他人占口/竞态窗口/双 LISTEN 路由面假绿全根除）
+  for (let i = 0; i < rounds; i++) {
+    if ((await portListening(PORT)) && (await ownRelayServes(groupPid))) return true;
+    await wait(everyMs);
+  }
+  return (await portListening(PORT)) && (await ownRelayServes(groupPid));
+}
+
+// relay/（cwd 无关锚——new URL 上溯两级，test-awaituser.ts:430 同款仓库先例；原
+// /\/scripts\/.*$/ 是 scripts/ 时代拷贝残留，文件在 tests/ 下永不匹配 → relayDir=
+// 文件自身全路径 → spawn cwd ENOTDIR，本套件自 DEV-130 起留单红断，本批根修）
+const relayDir = fileURLToPath(new URL("..", import.meta.url));
 const PORT = 8941;
 const DATA = join(tmpdir(), "ccr-conn-stability-" + Date.now());
 
@@ -59,22 +135,34 @@ async function main() {
   console.log("A 电脑端 relay 死亡→接管（真进程实测）:");
   const t0 = Date.now();
   const r1 = await startRelay();
-  let up1 = false;
-  for (let i = 0; i < 100 && !up1; i++) { up1 = await portListening(PORT); if (!up1) await wait(100); }
-  ok(up1, `relay 首起端口就绪（${Date.now() - t0}ms——冷启动数字入回执）`);
+  const up1 = await waitForOwnRelay(r1.pid, 100);
+  ok(up1, `relay 首起就绪（探针验身份：lsof 持口==lock pid+pgid=${r1.pid} 自家组+token 应答——${Date.now() - t0}ms 冷启动数字入回执）`);
   const lock1 = readFileSync(join(DATA, "relay.lock"), "utf8").trim();
   ok(Number(lock1) > 0, `单实例锁写入（lock=${lock1.slice(0, 6)}…——tsx 树孙进程 pid，非 wrapper pid）`);
+  ok(await ownRelayServes(r1.pid), "身份锚显式断言：/api/relay-name 应答自家 token（lsof 持口+pgid 组+应用层应答三层——竞态与双 LISTEN 假绿面关死，他人占口时此断言红而非假绿，docs 约定 1/PR #217）");
   // kill -9：模拟崩溃/断电——不清锁（最坏形态：wipe 不执行的硬死）
   try { process.kill(-r1.pid, "SIGKILL"); } catch { try { r1.proc.kill("SIGKILL"); } catch {} } // 整组杀
-  for (let i = 0; i < 50; i++) { if (!(await portListening(PORT))) break; await wait(100); }
-  ok(!(await portListening(PORT)), "kill -9 后端口空（进程硬死）");
+  // 死透断言以自家 lock pid 为对象（原「端口空」裸探：他人占口时假红——断言对象换自家
+  // 实例，pid ESRCH=真 relay 孙进程死透，即原「杀 tsx 父不连坐孙=端口仍占」坑的直接证据）
+  let dead1 = false;
+  for (let i = 0; i < 50; i++) {
+    try { process.kill(Number(lock1), 0); await wait(100); } catch { dead1 = true; break; }
+  }
+  ok(dead1, "kill -9 后自家 lock pid 死透（posix kill ESRCH——以自家实例为对象，不误报他人持口者）");
+  if (await portListening(PORT)) {
+    // 自家 pid 已 ESRCH 仍口通 ⇒ 持口者非自家：他人/残留进程形态，定性记录不断言红
+    // （固定口跨 worktree 无解=docs 留单第三条，任务书明示不根治、不改端带）
+    const holders = portHolderPids();
+    console.log(`  NOTE 8941 口通但自家 pid 已 ESRCH——持口者 pid=${holders.join(",") || "?"}（他人/残留进程持有，环境定性记录——r2 复起将撞口）`);
+  } else {
+    console.log("  ok kill -9 后 8941 释放（无他人持口）");
+  }
   ok(existsSync(join(DATA, "relay.lock")), "陈锁残留（wipe 未及执行的断电形态——#37 场景）");
   // 再起：pid 验活应放行接管（posix kill(dead_pid,0)=ESRCH）
   const t2 = Date.now();
   const r2 = await startRelay();
-  let up2 = false;
-  for (let i = 0; i < 150 && !up2; i++) { up2 = await portListening(PORT); if (!up2) await wait(100); }
-  ok(up2, `新 relay 起在陈锁上（pid 验活放行接管——断后连不上根因面排除；复活 ${Date.now() - t2}ms）`);
+  const up2 = await waitForOwnRelay(r2.pid, 150);
+  ok(up2, `新 relay 起在陈锁上（pid 验活放行接管——断后连不上根因面排除；探针验身份三层全过；复活 ${Date.now() - t2}ms）`);
   const lock2 = readFileSync(join(DATA, "relay.lock"), "utf8").trim();
   ok(Number(lock2) > 0 && lock2 !== lock1, "锁被新进程接管覆写（孙 pid ≠ 旧锁 pid）");
 
