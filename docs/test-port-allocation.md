@@ -73,6 +73,13 @@
    `CCR_PORT` 就 `startServer()` 的套件在开发机上会撞生产（CI runner 无生产不受影响）。
    开发机上 `~/.cc-deck/relay-env.json` 若带 `CCR_PORT` 会被 `loadConfig` 吃进（历史
    「test-bridge 默认 8798」 folklore 的真实来源），套件自钉 env 才是确定性来源。
+   **test-bridge 覆写键＝`CCR_TEST_PORT`（#220 迁移登记，2026-12-02）**：
+   `test-bridge.ts:65` 强赋值
+   `process.env.CCR_PORT = process.env.CCR_TEST_PORT || "8798"`（仓内自钉 8798，
+   外部 `CCR_PORT` 不再穿透）；并行错开：`CCR_TEST_PORT=x npm run test:bridge`。
+   原 `CCR_PORT` 覆写键已退役（强赋值吃掉外部值、仓内无调用方；test:75r 用
+   env -u 免疫不受影响）——旧习惯 `CCR_PORT=x npm run test:bridge` 静默失效
+   （仍落 8798），后来者勿再踩。
 4. **cfg 字面量 `port:` ≠ 绑定**：`{ port: 8797, ... }` 只构造 `RelayConfig` 不监听；
    只有 `startServer()` / `startCloudServer()` / spawn 真 relay（`CCR_PORT` 注入子进程
    `src/index.ts`）才占口。排查互撞时只看绑定者。
@@ -85,7 +92,7 @@
 | 8792/8793 | test-delta-projection | matrix | 桥/relay |
 | 8795/8796 | test-relfix-s4 | 无脚本直跑 | 桥 8795＋LAN relay 8796 |
 | 8797 | test-cloud | matrix | 桥；17+ 套件 cfg 字面量 8797 但**不绑定**（ folklore，见约定 4） |
-| 8798 | test-005-cloud | watch | 桥；test-bridge 在开发机经 relay-env.json 落此口（非仓库内绑定） |
+| 8798 | test-005-cloud＋test-bridge | watch/matrix | 桥；**同口两绑定者**：test-bridge #220 起仓库内自钉 8798（`test-bridge.ts:65` CCR_PORT 强赋值；原「经 relay-env.json 落此口、非仓库内绑定」口径已过时）——与 test-005-cloud（watch 层常驻口）本机并行即 EADDRINUSE，错开走 `CCR_TEST_PORT`（约定 3） |
 | 8799 | test-ws | matrix | `CCR_PORT` 口；原 8799 五家互撞（account/approve-card/clidead/fb14/snapshot-parity），DEV-130 已迁出五家（snapshot-parity 的 8799 relay 腿同批迁 8842——DEV-130 审查 P3-1 记数笔误，DEV-136 改） |
 | 8801/8802 | test-settings-ws | matrix | spawn 真 relay 三块之 A/B（startServer 进程退出即释放）；DEV-136 实勘补登 |
 | 8803 | test-settings-ws | matrix | C 块 spawn 真 relay（startServer 进程退出即释放）。原与 test-readonlykill（tmux 腿）同口两绑定者（DEV-136 实勘补登）——DEV-148 迁 readonlykill 去随机段（约定 1），复归一口一套件；boardlife cfg 字面量 8803 不绑定（约定 4，代码注记在案） |
