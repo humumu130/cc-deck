@@ -6,7 +6,9 @@
 //   ④ 幂等 24h 同窗：同 msg_id 重发零重投（补发腿的安全性锚）+ outbox 落盘往返
 //   ⑤ 回程口：省略 session → 对端值班位（dutyTarget 解析）+ no-duty-target 拒绝面
 //   ⑥ CCR_XMSG off：帧静默回落（零 xmsg 审计/零卡）+ org CLI 模板 bash 语法闸
-// 端口：桥 8796，子机 8871/8872/8873（8891 被他仓 harness 常驻占用——1029 实测；与 8797-8799 沙盒错开）。
+// 端口：桥 8796；子机口 18000-19999 随机带互错开（约定 1，2026-12-02 自 8871/8872/8873
+// 固定口迁出：8871 与 test-tauritrust 双注册、8872/8873 零登记——固定口对「同套件跨
+// worktree 并行」无隔离面，随机带为概率性隔离 ~1/2000/对口）。
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
@@ -45,6 +47,16 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 const BRIDGE_PORT = 8796;
 const TOKEN = "xmsg-e2e-token";
 const ADMIN_KEY = "xmsg-e2e-admin-0123456789abcdef";
+// 子机口随机带（约定 1：18000+random(2000)，Set 保证三口互错开）＋token 掺 nonce
+// （PR #222 互审B P2-① 转单）：确定性 `tok-${name}-xmsg-e2e`＋固定口在「上跑泄漏的
+// peer＋下跑同口」时必撞——WS/hook/org 全打到陈旧 peer 上（其 dataDir 已删→误导红；
+// 尚在→断言假绿）。掺 Date.now 每跑必新，泄漏旧 peer 恒 401，token 闸只放自家子进程。
+const NONCE = Date.now().toString(36);
+const PEER_PORTS = (() => {
+  const s = new Set<number>();
+  while (s.size < 3) s.add(18000 + Math.floor(Math.random() * 2000));
+  return [...s];
+})();
 const dir = mkdtempSync(join(tmpdir(), "cc-xmsg-e2e-"));
 const HERE = process.cwd();
 process.chdir(dir);
@@ -61,6 +73,8 @@ interface Peer {
   dev: string;
   pid: number;
   port: number;
+  token: string;
+  btok: string;
   proc: ReturnType<typeof spawn> | null;
   injectLog: string;
 }
@@ -82,8 +96,6 @@ function bootPeer(name: string, port: number, invite: string, xmsg: boolean): Pe
     CCR_ORG_DIR: orgDir,
     CLAUDE_CONFIG_DIR: ccfg,
     CCR_PORT: String(port),
-    CCR_TOKEN: `tok-${name}-xmsg-e2e`, // loadConfig 要求 ≥8 字符（"tok-A" 5 字符被弃用→随机 token→401）
-    CCR_BRIDGE_TOKEN: `btok-${name}-xmsg-e2e`,
     CCR_CLOUD_URL: `ws://127.0.0.1:${BRIDGE_PORT}/cloud`,
     CCR_CLOUD_TOKEN: TOKEN,
     CCR_TENANT: "1",
@@ -105,16 +117,22 @@ function bootPeer(name: string, port: number, invite: string, xmsg: boolean): Pe
     CCR_EVENTS_ARCHIVE: "off",
   };
   if (xmsg) env.CCR_XMSG = "1";
+  // token 掺 nonce（顶部注）：派生一次存 Peer，下游 WS/hook/org 全走引用——旧代码三处
+  // 各自重派生同款字面量，掺 nonce 后重派生必失配（401），单点存储是正确性前提
+  const token = `tok-${name}-xmsg-e2e-${NONCE}`; // loadConfig 要求 ≥8 字符（"tok-A" 5 字符被弃用→随机 token→401）
+  const btok = `btok-${name}-xmsg-e2e-${NONCE}`;
+  env.CCR_TOKEN = token;
+  env.CCR_BRIDGE_TOKEN = btok;
   const proc = spawn("npx", ["tsx", join(ROOT, "xmsg-e2e-peer.ts")], { env, cwd: HERE, stdio: ["ignore", "pipe", "pipe"] });
   proc.stdout!.on("data", (d: Buffer) => { const s = String(d).trim(); if (s) console.log(`[${name}] ${s.slice(0, 160)}`); });
   proc.stderr!.on("data", (d: Buffer) => { const s = String(d).trim(); if (s && !/ExperimentalWarning|--trace/.test(s)) console.log(`[${name}!] ${s.slice(0, 160)}`); });
-  return { name, dataDir, orgDir, devfile, dev: "", pid: 0, port, proc, injectLog };
+  return { name, dataDir, orgDir, devfile, dev: "", pid: 0, port, token, btok, proc, injectLog };
 }
 
 // ---------- LAN ws 命令驱动（ccops 同链） ----------
 function wsCmd(peer: Peer, type: string, payload: Record<string, unknown>, timeoutMs = 8000): Promise<any> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${peer.port}/ws?token=tok-${peer.name}-xmsg-e2e`);
+    const ws = new WebSocket(`ws://127.0.0.1:${peer.port}/ws?token=${encodeURIComponent(peer.token)}`);
     const cid = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const t = setTimeout(() => { ws.close(); reject(new Error("ws 命令超时")); }, timeoutMs);
     ws.on("open", () => ws.send(JSON.stringify({ command_id: cid, type, payload, ts: Date.now() })));
@@ -174,13 +192,36 @@ const invB = invCode;
 const invD = invCode;
 
 console.log("== 三机自举（A/B xmsg 开，D 关） ==");
-const A = bootPeer("A", 8871, invA, true);
-const B = bootPeer("B", 8872, invB, true);
-const D = bootPeer("D", 8873, invD, false);
+const A = bootPeer("A", PEER_PORTS[0]!, invA, true);
+const B = bootPeer("B", PEER_PORTS[1]!, invB, true);
+const D = bootPeer("D", PEER_PORTS[2]!, invD, false);
 const peers = [A, B, D];
+// 收尾护栏（PR #222 互审B P2-①：原裸 kill 只在脚本尾部，中途崩即泄漏三 peer）：
+// top-level await 中途 throw/未决 rejection 时 Node 直接退进程、尾部收尾段不可达——
+// exit 钩子兜底 kill（settings-ws:148 信号转发先例同款；Node 对默认处置的 SIGINT/
+// SIGTERM 不跑 exit 钩子，先转发 exit 才进钩子）。
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => process.exit(1));
+process.on("exit", () => {
+  for (const p of peers) { try { p.proc?.kill("SIGTERM"); } catch { /* 已退 */ } }
+});
+// 就绪探针＝token 握手验身份（约定 1：spawn 子进程套件探活走 /api/relay-name?token=
+// ——错 token 401；devfile 存在性只证「子进程跑到过写文件」，验不了「端口上应答者
+// 认我家 token」，随机带在住者/冒名者恒 401 不算就绪——272 同款）。fetch 全程 catch
+// 不裸崩。
+const probeReady = async (p: Peer): Promise<boolean> => {
+  try {
+    const r = await fetch(`http://127.0.0.1:${p.port}/api/relay-name?token=${encodeURIComponent(p.token)}`, { signal: AbortSignal.timeout(1500) });
+    return r.status === 200;
+  } catch { return false; }
+};
 for (const p of peers) {
-  const ok = await waitFor(() => existsSync(p.devfile), 20_000, 150);
-  if (!ok) throw new Error(`${p.name} devfile 未出现`);
+  const deadline = Date.now() + 20_000;
+  let up = false;
+  while (!up && Date.now() < deadline) { up = existsSync(p.devfile) && await probeReady(p); if (!up) await wait(150); }
+  if (!up) throw new Error(`${p.name} 未就绪（devfile＋token 探针 20s 超时，口 ${p.port}）`);
+  // 活性双保险（272 C1b 同款）：探针 200 时子进程必须仍活——口被冒名顶替时 fresh
+  // child 已 EADDRINUSE exit(1)，此断言兜底红（撞车假绿兜底）。
+  assert(p.proc?.exitCode === null, `${p.name} 探针 200 时子进程仍活（exitCode===null，随机口 ${p.port}）`);
   const meta = readJson<{ dev: string; pid: number }>(p.devfile, { dev: "", pid: 0 });
   p.dev = meta.dev; p.pid = meta.pid;
   assert(p.dev.startsWith("rl-"), `${p.name} 自举完成 dev=${p.dev}`);
@@ -222,7 +263,7 @@ console.log("== B 建外部会话（fake pid + 假注入器） ==");
 async function hook(peer: Peer, ev: Record<string, unknown>): Promise<void> {
   const r = await fetch(`http://127.0.0.1:${peer.port}/bridge/hook`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-bridge-token": `btok-${peer.name}-xmsg-e2e` },
+    headers: { "content-type": "application/json", "x-bridge-token": peer.btok },
     body: JSON.stringify({ session_id: "cli-xmsg", cwd: SESSION_CWD, ...ev }),
   });
   if (!r.ok) throw new Error(`hook ${ev.event} -> ${r.status}`);
@@ -392,7 +433,7 @@ const st6 = await xmsgStatus(A, mid6);
 assert(st6.state === "sent" || st6.state === "pending", `A→D 无回执滞留（实测 ${st6.state}，ttl 后 failed:ttl-expired 收口）`);
 
 console.log("== ⑤ org dispatch --remote（HTTP 面=CLI 同漏斗） ==");
-const orgR = await fetch(`http://127.0.0.1:${A.port}/api/org?token=tok-A-xmsg-e2e`, {
+const orgR = await fetch(`http://127.0.0.1:${A.port}/api/org?token=${encodeURIComponent(A.token)}`, {
   method: "POST", headers: { "content-type": "application/json" },
   body: JSON.stringify({ action: "dispatch-remote", dev: B.dev, anchor: "/tmp/xmsg-e2e-anchor", prompt: "跨机派单任务书正文" }),
 }).then((r) => r.json());
@@ -424,6 +465,7 @@ console.log("== org CLI 模板 bash 语法闸（${ 转义回归） ==");
 }
 
 console.log("== 收尾 ==");
+// 正常路径收尾（中途崩的兜底 kill 见上方 exit 钩子护栏——两路都到，重复 kill 无害）
 for (const p of peers) p.proc?.kill("SIGTERM");
 wsX.close(); wsR.close(); wsP.close(); adm.close();
 await wait(600);
