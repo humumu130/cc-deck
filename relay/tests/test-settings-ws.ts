@@ -173,13 +173,18 @@ async function bootRelay(block: string, port: number, dataDir: string, envExtra:
   // 幂等补写 ~/.claude/settings.json（键缺失时）——钉不存在的临时路径让它走
   // skip-no-dir 零写盘（目录勿预建；test-bridge 的 CLAUDE_CONFIG_DIR 先例同款）
   env.CLAUDE_CONFIG_DIR = join(dataDir, "claude-cfg");
+  // token 掺 nonce（PR #222 互审B P2-①/互审A P3 转单）：确定性 `test-token-${port}` 在
+  // 「上跑泄漏的 relay＋本轮同固定口」时必撞同 token——泄漏进程认得旧 token，health 探
+  // 针（无 token 闸）与 WS 断言全打到别人 relay 上。掺 Date.now 每跑必新，泄漏旧进程
+  // 恒 401。既有双闸（下方端口预检＋health 轮询内 exitCode 硬红）语义/时窗不动。
+  const token = `test-token-${port}-${Date.now().toString(36)}`;
   const child = spawn(process.execPath, [TSX_CLI, "src/index.ts"], {
     cwd: RELAY_DIR,
     detached: true, // 独立进程组：负 pid 信号可整组收干净（wrapper + tsx 孙进程）
     env: {
       ...env,
       CCR_PORT: String(port),
-      CCR_TOKEN: `test-token-${port}`,
+      CCR_TOKEN: token,
       CCR_DATA_DIR: dataDir,
       CCR_ORG_DIR: join(dataDir, "org"),
       CCR_ORG_BIN_DIR: join(dataDir, "bin"),
@@ -217,7 +222,7 @@ async function bootRelay(block: string, port: number, dataDir: string, envExtra:
     }
     try {
       const r = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) });
-      if (r.ok) return { child, token: `test-token-${port}`, log: () => out };
+      if (r.ok) return { child, token, log: () => out };
     } catch {}
     await wait(200);
   }

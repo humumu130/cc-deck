@@ -23,8 +23,9 @@
      （旧 `8800+random(400)`，与固定口地带重叠的肇事点）与 `test-lan-boot.ts`（旧
      `4200+random(3000)`，跨 4200-7199 未登记带）已迁入本段，探针同步改 token 握手。
    - 带内在住者注记（2026-12-02 port-band-88xx-sweep 实勘＋port-band-ledger-fix 补登＋
-     r2 返修补登 18731-33，互审 B P2-①/A·B 双路 P1）：随机带非真空——**真绑定者 20**
-     （绑定形态口径见约定 4；逐条 file:line 复核于 2026-12-02/r2）：
+     r2 返修补登 18731-33，互审 B P2-①/A·B 双路 P1）：随机带非真空——**真绑定者 23**
+     （绑定形态口径见约定 4；r2 时点 20，2026-12-02 xmsg-nonce-followup 增 xmsg-e2e 三口
+     →23，聚合分解的时点口径见文末增量注记；逐条 file:line 复核于 2026-12-02/r2）：
      ①固定口 8：18787（test-m-graceful，本表登记）/18899（test-retired-live）/
        18901（test-board-persist-channel）/18923（scripts/diag-blank-webkit.mjs）/
        18925（relay/scripts/diag-dev125-replay-ts.ts）/18731/18732/18733
@@ -45,9 +46,11 @@
        reviewfindings[18800,19199] 与 repro-alive[18820,19219] 各盖 18899/18901/18923/
        18925（4 口，~1/400）；plugin-e2e[19400,19489] 盖 0 口；全宽 6 者（release-supply/
        test_serve/awaituser/272/lan-boot/readonlykill）盖全部 8 口（各口 ~1/2000）；
-     ③同式约定-1 4：`test-awaituser.ts:132`（18000+random(2000)，startServer）/
+     ③同式约定-1 5（口数 7）：`test-awaituser.ts:132`（18000+random(2000)，startServer）/
        `test-272-source-name.ts:73`（spawn 真 relay）/`test-lan-boot.ts:56`（spawn 真
-       relay）/`test-readonlykill.ts:100`（CCR_PORT 随机＋startServer）。
+       relay）/`test-readonlykill.ts:100`（CCR_PORT 随机＋startServer）/`test-xmsg-e2e.ts`
+       （三子机口 Set 互错开，spawn 真 relay——2026-12-02 xmsg-nonce-followup 自 8871-8873
+       固定口迁入，PR #222 互审B P2-①；token 同批掺 nonce＋就绪探针验身份＋活性断言）。
      互审清单中 18931 当前 tip 实勘未命中（18xxx 宽式全仓字面量唯一命中为本文件自身）；
      18731-33 系 r1 复扫宽式 `8[89][0-9][0-9]` 对 18xxx 带结构性失明所致漏网（r2 已补登
      于①，互审 A/B 双路 P1）。随机口与固定在住者互撞概率：全宽带者 ~1/2000/对口、窄窗
@@ -67,6 +70,11 @@
      但约两倍——「在住者彼此」轴非改善反劣化，窄窗堆叠＋固定口增至 8 所致）；新带的
      改善在「新来者 vs 稀疏在住」轴（8/2000=0.4% vs 旧带 22/400=5.5%），不在「在住者
      彼此」轴，带内真绑定者再增则聚合风险近似线性上升。在住者记账起单引用本注记。
+     增量注记（2026-12-02 xmsg-nonce-followup）：test-xmsg-e2e 三子机口自 8871-8873
+     固定口迁入本带（成员 20→23，见③；其 8871 原与 test-tauritrust 双注册、8872/8873
+     零登记，登记表 8871 行已注迁出）——上文聚合轴 ≈10.4%/轮 与 208/2000 逐对分解为
+     20 成员时点口径，三口增量未级联重算，留 port-ledger 链补算（计数与分解一致性以
+     补算为准）。
 2. **必须固定口（可复现/断言引用口值）**：在 8790-8899 段取**无主口**，在本表登记，
    一口一套件。同口第二使用者即互撞事故。
 3. **8787 永远不占**：生产 relay 口。`loadConfig()` 缺省 `CCR_PORT ?? 8787`——未钉
@@ -101,7 +109,7 @@
 | 8847 | test-inject-revive | 无脚本直跑 | 原 8823（DEV-130 迁，与 S3 云桥夜间互撞实锤口） |
 | 8848 | test-t1a-relay-tenant | 无脚本直跑 | 桥；原 8795 与 relfix-s4 互撞（DEV-130 迁） |
 | 8851 | test-account | matrix | 桥；原 8799（DEV-130 迁） |
-| 8871 | test-tauritrust | 无脚本直跑 | |
+| 8871 | test-tauritrust | 无脚本直跑 | xmsg-e2e 原同口第二绑定者（bootPeer 固定口，未登记）；2026-12-02 xmsg-nonce-followup 迁随机带（约定 1）后归 tauritrust 独占 |
 | 8893 | test-artifacts | 无脚本直跑 | |
 | 8896 | test-artifact-view | 无脚本直跑 | |
 | 8897 | test-subfanout | matrix | |
