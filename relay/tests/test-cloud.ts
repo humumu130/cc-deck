@@ -1199,6 +1199,33 @@ assert(
   dumb.close();
 }
 
+// ---------- 25) DEV-156 persistPeers 容错对称化：写盘失败告警不上抛（五调用腿全覆盖） ----------
+// 失败注入：cloud-peers.json 预置为同名目录 → writeFileSync 落 EISDIR。修前该形状
+// 在 route-retry 定时器腿/桥重连腿裸抛打死 relay（soak1 终崩实录）；修后五腿
+// （addPeer/removePeer/touchPeer/importPeers/renamePeer）一律告警落面、内存态权威。
+{
+  const warnLines: string[] = [];
+  const origErr = console.error;
+  console.error = (...a: unknown[]) => { warnLines.push(a.map(String).join(" ")); };
+  try {
+    const badDir = mkdtempSync(join(tmpdir(), "cc-cloud-id-bad-"));
+    mkdirSync(join(badDir, "cloud-peers.json")); // 目录占位 = 永久写失败
+    const badId = loadOrCreateIdentity(badDir);
+    const dev = "ph-" + "9".repeat(16);
+    badId.addPeer(dev, { pubkey: "k", paired_at: Date.now() }); // 腿1
+    badId.touchPeer(dev); // 腿2（首拍即过 60s 节流窗）
+    badId.importPeers([{ dev: "ph-" + "8".repeat(16), pubkey: "k2" }]); // 腿3
+    badId.renamePeer(dev, "手机A"); // 腿4
+    badId.removePeer(dev); // 腿5
+    assert(badId.peers.size === 1, "25 写盘失败后内存 peers 不受影响（内存态权威，importPeers 条目在册）");
+    const hits = warnLines.filter((l) => l.includes("[cloud-identity] peers 落盘失败")).length;
+    assert(hits === 5, `25 五调用腿写盘失败全部告警落面且不上抛（EISDIR 注入，hits=${hits}）`);
+    rmSync(badDir, { recursive: true, force: true });
+  } finally {
+    console.error = origErr;
+  }
+}
+
 // ---------- 清理 ----------
 phoneWs4.close();
 webWs.close();
