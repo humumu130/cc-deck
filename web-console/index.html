@@ -12712,7 +12712,11 @@ $("gpPeersImportFile").onchange = function () {
       if (!ctx) { toast("无在线连接，无法导入"); return; }
       const ack = await commandAck(ctx, "COMMAND_PEERS_IMPORT", { peers: list });
       if (!ack || !ack.ok) { toast((ack && ack.error) || "导入失败"); return; }
-      toast("已导入 " + (ack.imported || 0) + " 台设备");
+      // imported:-1 哨兵（types.ts 契约，#229 遗留①）：内存已合并但 cloud-peers.json
+      // 落盘失败、ok 仍 true、重启将回退该批——读哨兵弹回退提示，不再显示「已导入
+      // -1 台设备」；≥0 路径文案不变
+      if (ack.imported === -1) toast("导入成功但落盘失败，重启后该批导入将回退");
+      else toast("已导入 " + (ack.imported || 0) + " 台设备");
       refreshPeers();
     })();
   };
