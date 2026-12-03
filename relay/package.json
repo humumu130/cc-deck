@@ -19,6 +19,7 @@
     "check:db-cutover": "node scripts/check-db-cutover.mjs",
     "test:bridge": "tsx tests/test-bridge.ts",
     "test:stuckwindow": "tsx tests/test-bridge-stuckwindow.ts",
+    "test:conn-stability": "tsx tests/test-conn-stability.ts",
     "test:s3-r1-netfail": "tsx tests/test-s3-r1-netfail.ts",
     "test:todo-env": "tsx tests/test-todo-env.ts",
     "test:waiting-deadlock": "tsx tests/test-waiting-deadlock.ts",

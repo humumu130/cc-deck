@@ -25,6 +25,7 @@
     "test:autorevive",
     "test:bridge",
     "test:stuckwindow",
+    "test:conn-stability",
     "test:bus",
     "test:cardlife",
     "test:subagent",
