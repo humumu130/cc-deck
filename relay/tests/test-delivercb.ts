@@ -43,6 +43,8 @@ const DATA = mkdtempSync(join(tmpdir(), "ccr-data-dcb-"));
 process.env.CCR_STORAGE_READ_MODE = "json"; // 台账语义断言钉 json（test-leader L6 同因）
 process.env.CCR_ORG_DIR = ORG;
 process.env.CCR_DATA_DIR = DATA;
+// wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+process.env.CCR_WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-dcb-"));
 process.env.CCR_PROJECTS_ROOT = mkdtempSync(join(tmpdir(), "ccr-proj-dcb-")) + "/";
 process.env.CCR_NO_TITLE_GEN = "1";
 process.env.CCR_PM_DUTY = "0"; // duty 关：本测断言直达注入面，喂活链不介入（test-leader 同款隔离）

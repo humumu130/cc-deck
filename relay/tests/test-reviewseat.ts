@@ -55,8 +55,11 @@ const makeFakeFactory = () =>
 
 const ORG = mkdtempSync(join(tmpdir(), "rs-org-"));
 const DATA = mkdtempSync(join(tmpdir(), "rs-data-"));
+// wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+const WT_ROOT = mkdtempSync(join(tmpdir(), "rs-wt-"));
 process.env.CCR_STORAGE_READ_MODE = "json";
 process.env.CCR_ORG_DIR = ORG;
+process.env.CCR_WT_ROOT = WT_ROOT;
 process.env.CCR_NO_TITLE_GEN = "1";
 delete process.env.CCR_CWD;
 

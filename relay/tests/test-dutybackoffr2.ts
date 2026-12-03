@@ -22,6 +22,11 @@ let pass = 0, fail = 0;
 const ok = (c: boolean, n: string, extra = "") => { if (c) { pass++; console.log("  ✓ " + n); } else { fail++; console.error("✗ " + n + (extra ? "｜" + extra : "")); } };
 
 const dirs: string[] = [];
+// wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）——
+// 模块顶一次钉满全程：sandbox() 的 prev 快照捕获的是钉扎值，cleanup 还原后仍是钉扎值
+const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-dbr2-"));
+process.env.CCR_WT_ROOT = WT_ROOT;
+dirs.push(WT_ROOT);
 function sandbox(tag: string) {
   const dataDir = mkdtempSync(join(tmpdir(), `ccr-dbr2-${tag}-`));
   const orgDir = mkdtempSync(join(tmpdir(), `ccr-dbr2-org-${tag}-`));

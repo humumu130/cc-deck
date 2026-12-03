@@ -89,12 +89,15 @@ function rawRows(org: string): Array<Record<string, unknown>> {
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-boardv2-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-boardv2-"));
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-boardv2-"));
   const prevOrg = process.env.CCR_ORG_DIR;
   const prevRead = process.env.CCR_STORAGE_READ_MODE;
   const prevTitle = process.env.CCR_NO_TITLE_GEN;
   process.env.CCR_STORAGE_READ_MODE = "json"; // 夹具 json 形态（test-dispatch 同款钉档）
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_NO_TITLE_GEN = "1";
+  process.env.CCR_WT_ROOT = WT_ROOT; // 与 ORG/DATA 同口径：钉满进程生命周期不还原（下方 finally 注记）
   let exit = 0;
   let mgrRef: SessionManager | null = null; // P1-1 返修：finally 杀晚到清扫轮要拿句柄
   try {
@@ -344,6 +347,7 @@ async function main() {
     void prevOrg; void prevRead; void prevTitle; // 保留捕获变量（改钉满口径后不再还原）
     try { rmSync(ORG, { recursive: true, force: true }); } catch { /* 清理尽力而为 */ }
     try { rmSync(DATA, { recursive: true, force: true }); } catch { /* 清理尽力而为 */ }
+    try { rmSync(WT_ROOT, { recursive: true, force: true }); } catch { /* 清理尽力而为 */ }
   }
   console.log(`\nboardv2: ${pass} passed, ${fail} failed`);
   if (fail > 0 || exit !== 0) process.exit(1);

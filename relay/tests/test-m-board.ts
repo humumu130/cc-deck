@@ -63,20 +63,23 @@ const makeFakeFactory = (created: SpawnRec[]) =>
   };
 
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["CCR_ORG_DIR", "CCR_DATA_DIR", "CCR_STORAGE_READ_MODE", "CCR_NO_LEADER", "CCR_NO_TITLE_GEN", "CCR_PATROL_DOING_STALE_MIN", "CCR_PATROL", "CCR_ARTIFACTS_DIR"] as const;
+const ENV_KEYS = ["CCR_ORG_DIR", "CCR_DATA_DIR", "CCR_STORAGE_READ_MODE", "CCR_NO_LEADER", "CCR_NO_TITLE_GEN", "CCR_PATROL_DOING_STALE_MIN", "CCR_PATROL", "CCR_ARTIFACTS_DIR", "CCR_WT_ROOT"] as const;
 for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
 const dirs: string[] = [];
 
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-mboard-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-mboard-"));
-  dirs.push(ORG, DATA);
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-mboard-"));
+  dirs.push(ORG, DATA, WT_ROOT);
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_DATA_DIR = DATA;
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_NO_LEADER = "1";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_ARTIFACTS_DIR = join(DATA, "artifacts");
+  process.env.CCR_WT_ROOT = WT_ROOT;
   mkdirSync(join(DATA, "artifacts"), { recursive: true });
   delete process.env.CCR_PATROL_DOING_STALE_MIN;
   try {

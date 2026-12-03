@@ -46,10 +46,14 @@ const makeFakeFactory = (created: SpawnRec[]) =>
 
 function main() {
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-beads-"));
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-beads-"));
   const prevOrg = process.env.CCR_ORG_DIR;
   const prevTitleGen = process.env.CCR_NO_TITLE_GEN;
+  const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_ORG_DIR = mkdtempSync(join(tmpdir(), "ccr-org-beads-"));
   process.env.CCR_NO_TITLE_GEN = "1";
+  process.env.CCR_WT_ROOT = WT_ROOT;
   try {
     const cfg: RelayConfig = {
       port: 8797, token: "t", tokenGenerated: false, defaultCwd: "", // 非绑定：mock 字面量（port 经 resolveEnvScope 分 sandbox 审计类，勿改 0）
@@ -141,7 +145,10 @@ function main() {
     else process.env.CCR_ORG_DIR = prevOrg;
     if (prevTitleGen === undefined) delete process.env.CCR_NO_TITLE_GEN;
     else process.env.CCR_NO_TITLE_GEN = prevTitleGen;
+    if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT;
+    else process.env.CCR_WT_ROOT = prevWtRoot;
     rmSync(DATA, { recursive: true, force: true });
+    rmSync(WT_ROOT, { recursive: true, force: true });
   }
   console.log(`\nBeads 派单前置检查：${pass} passed, ${fail} failed`);
   process.exit(fail === 0 ? 0 : 1);

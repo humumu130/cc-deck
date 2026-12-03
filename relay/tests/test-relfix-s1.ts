@@ -66,15 +66,19 @@ const makeFakeFactory = () =>
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-s1-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-s1-"));
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-s1-"));
   const prevOrg = process.env.CCR_ORG_DIR;
   const prevMode = process.env.CCR_STORAGE_READ_MODE;
   const prevTitleGen = process.env.CCR_NO_TITLE_GEN;
   const prevCwd = process.env.CCR_CWD;
   const prevPort = process.env.CCR_PORT;
+  const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_PORT = "8791"; // 显式错开（worker 会话自带生产 env 坑实录）
+  process.env.CCR_WT_ROOT = WT_ROOT;
   delete process.env.CCR_CWD;
   try {
     const cfg: RelayConfig = {
@@ -156,6 +160,7 @@ async function main() {
     if (prevTitleGen === undefined) delete process.env.CCR_NO_TITLE_GEN; else process.env.CCR_NO_TITLE_GEN = prevTitleGen;
     if (prevCwd === undefined) delete process.env.CCR_CWD; else process.env.CCR_CWD = prevCwd;
     if (prevPort === undefined) delete process.env.CCR_PORT; else process.env.CCR_PORT = prevPort;
+    if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT; else process.env.CCR_WT_ROOT = prevWtRoot;
   }
 }
 

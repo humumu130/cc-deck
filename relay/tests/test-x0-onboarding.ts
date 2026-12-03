@@ -80,7 +80,7 @@ const makeFakeFactory = (created: SpawnRec[]) =>
 
 // 环境保存/恢复（进程级全局面，尾部统一还原）
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["CCR_ORG_DIR", "CCR_STORAGE_READ_MODE", "CCR_NO_TITLE_GEN", "CCR_DATA_DIR", "CCR_PM_DUTY", "CCR_X0_PROBE", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "CLAUDE_CODE_EXPERAMENTAL_AGENT_TEAMS", "CCR_CWD"] as const;
+const ENV_KEYS = ["CCR_ORG_DIR", "CCR_STORAGE_READ_MODE", "CCR_NO_TITLE_GEN", "CCR_DATA_DIR", "CCR_PM_DUTY", "CCR_X0_PROBE", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "CLAUDE_CODE_EXPERAMENTAL_AGENT_TEAMS", "CCR_CWD", "CCR_WT_ROOT"] as const;
 for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
 const dirs: string[] = [];
 
@@ -94,12 +94,15 @@ type MgrInternals = {
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-x0-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-x0-"));
-  dirs.push(ORG, DATA);
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-x0-"));
+  dirs.push(ORG, DATA, WT_ROOT);
   process.env.CCR_STORAGE_READ_MODE = "json";
   // p2-batch2：duty 值守显式关（duty-chain 缺省开后喂活链介入回合收口——leader-weave 修②同款）
   process.env.CCR_PM_DUTY = "0";
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_NO_TITLE_GEN = "1";
+  process.env.CCR_WT_ROOT = WT_ROOT;
   delete process.env.CCR_X0_PROBE;
   try {
     const cfg: RelayConfig = {

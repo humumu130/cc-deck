@@ -101,13 +101,17 @@ const readJson = (p: string): unknown => {
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-disp-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-disp-"));
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-disp-"));
   const prevOrg = process.env.CCR_ORG_DIR;
   const prevTitleGen = process.env.CCR_NO_TITLE_GEN;
   const prevCwdEnv = process.env.CCR_CWD;
   const prevInitMs = process.env.CCR_RESUME_INIT_MS; // 提到 try 外：finally 恢复用（审查修正）
+  const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_STORAGE_READ_MODE = "json"; // 显式钉档（SQLITE-FLIP 后缺省=sqlite，fixture 是 json 形态——缺省读空库；75-R 回归发现的漏网连带面）
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_NO_TITLE_GEN = "1";
+  process.env.CCR_WT_ROOT = WT_ROOT;
   delete process.env.CCR_CWD;
   try {
     const cfg: RelayConfig = {
@@ -1221,8 +1225,11 @@ async function main() {
     if (prevInitMs !== undefined) {
       if (prevInitMs) process.env.CCR_RESUME_INIT_MS = prevInitMs; else delete process.env.CCR_RESUME_INIT_MS;
     }
+    if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT;
+    else process.env.CCR_WT_ROOT = prevWtRoot;
     rmSync(ORG, { recursive: true, force: true });
     rmSync(DATA, { recursive: true, force: true });
+    rmSync(WT_ROOT, { recursive: true, force: true });
   }
 }
 
