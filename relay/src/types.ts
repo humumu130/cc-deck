@@ -1586,8 +1586,10 @@ export interface CommandAckPayload {
    * 消费方判导入失败须看 -1 而非 ok），重启将回退该批导入。≥0＝真实导入数（已存在
    * 条目跳过不计），导入数恒 ≥0 故 -1 无歧义；ack 结构保持不改（session-manager
    * setCloud 结构类型钉死 importPeers: (entries)=>number，-1 是零扩面唯一解）。
-   * 仓内消费方：web-console 导入页 `ack.imported || 0` 会把 -1 显示成「已导入 -1
-   * 台设备」（误导性遗留，改面超本单范围，留用户拍板）；手机端在外部仓库不可证伪。 */
+   * 仓内消费方：web-console 导入页显示面已修（index.html:12715-12719）——
+   * `ack.imported === -1` 走专道 toast「导入成功但落盘失败，重启后该批导入将回退」，
+   * 不再把 -1 显示成「已导入 -1 台设备」（#233 互审A 核实，注记随修同步）；手机端
+   * 在外部仓库不可证伪。 */
   imported?: number; // 仅 COMMAND_PEERS_IMPORT 携带：实际导入条数；-1＝落盘失败哨兵（见上）
   // #25b 仅 COMMAND_CLOUD_INFO：本机 relay 云桥身份（cloud:false = 未配云桥）
   cloudInfo?: { cloud: boolean; bridge?: string; bt?: string; rd?: string; rk?: string };

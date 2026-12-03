@@ -1797,8 +1797,11 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
     //    stuckFailTimers cast 同款手法）：3 发自然路径受 sweep 相位×限速窗调制，
     //    直调 tries 2→3 跃迁是确定性的，本段聚焦定时器终局本身。
     mgr.setExternalPending(sid, [{ text: MSG1, ts: Date.now() - 9000 }]);
-    // e2b 自愈链窗内若再跑满 tries，其 giveup 定时器会与本段竞态清 pending——先拆
-    // （同 B-3a 后事清扫手法），保证本段终局只由自家定时器驱动
+    // （#230 互审B 订正：原注称「e2b 窗内再跑满 tries，giveup 定时器会与本段竞态清
+    // pending」——该竞态不可达。e2b 走 guardedStuckEnter unknown+DONE 自愈口，每拍
+    // 先清计数再发（bridge :4621 tries 归 0 → fireStuckEnter :4522 tries 恒 ≤1），
+    // tries===3 跃迁（:4526）不发生、scheduleStuckFail（:4530）不会被调，15s 定时器
+    // 根本挂不上。下方拆除语句保留为无害防御性清扫（同 B-3a 后事手法），非竞态所迫）
     const staleT45 = b45e2.stuckFailTimers.get(sid);
     if (staleT45) { clearTimeout(staleT45); b45e2.stuckFailTimers.delete(sid); }
     b45e2.stuckWatch.set(sid, { lastTry: Date.now(), tries: 2, skips: 0, given_up: false, msgKey: normKey(MSG1) });
@@ -1815,7 +1818,11 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
     assert(failLogsG().length === 0, "45g no failure log during grace");
     await waitLog(() => pendG() === 0, 15_000); // 到期轮询：15s 到点后 15s 预算（负载迟到余量）
     assert(pendG() === 0, "45g timer expiry clears pending bubble");
-    assert(failLogsG().length >= 1 && failLogsG().some((t) => t.includes("请到终端窗口确认后重发")), "45g per-text failure log lands in session stream");
+    // #230 互审B：「请到终端窗口确认后重发」是 tries/skips 两型 giveup 共用的模板尾
+    //（bridge :4556 `消息未能送达终端（${why}）：…——请到终端窗口确认后重发`），单断言
+    // 不分辨 why——追加钉死 giveup 路径 why 短语（:4530 传入「已自动重试 3 次仍滞留
+    // 输入框」；skips 型为 :4574「多次验证均未见消息进入终端」，不落此短语）。
+    assert(failLogsG().length >= 1 && failLogsG().some((t) => t.includes("请到终端窗口确认后重发")) && failLogsG().some((t) => t.includes("已自动重试 3 次仍滞留输入框")), "45g per-text failure log lands in session stream (pinned to giveup why)");
     assert(!b45e2.stuckFailTimers.has(sid), "45g timer self-removes after firing");
     await settle();
     // f. CCR_TYPE_GUARD=off → 不快照直接补发
