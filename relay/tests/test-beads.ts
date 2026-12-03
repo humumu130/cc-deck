@@ -116,10 +116,16 @@ function main() {
     // 台账双面：收敛视图（同 id 去重留最后）=running；原始文件 dispatched+running 两行同 id
     const conv4 = readDispatchLog().filter((d) => d.id === (ok4?.dispatch_id ?? "_"));
     assert(conv4.length === 1 && conv4[0]?.status === "running", "B4⑦ 台账收敛视图=running（正常派单链终态）");
+    // existing-reds-3fix：旧断言「原始两行」过时——W-BOARDV2(#111) 起派单链在真
+    // dispatched 行前必落一行选席决策留痕（event=dispatch-seat-scan，status 也是
+    // dispatched，同 id 段链；实测本场景原始三行＝seat-scan/dispatch-spawned/running
+    // ，收敛视图被真 dispatched 行立即覆盖故 B4⑦ 不受影响）。断言语义不变：主链
+    // spine（dispatched→running append-only 完整有序）——只剔除黑板留痕行。
     const raw4 = readFileSync(dispatchLogPath(), "utf-8").split("\n").filter(Boolean)
-      .map((l) => JSON.parse(l) as { id: string; status: string }).filter((d) => d.id === (ok4?.dispatch_id ?? "_"));
+      .map((l) => JSON.parse(l) as { id: string; status: string; event?: string })
+      .filter((d) => d.id === (ok4?.dispatch_id ?? "_") && d.event !== "dispatch-seat-scan");
     assert(raw4.length === 2 && raw4[0]?.status === "dispatched" && raw4[1]?.status === "running",
-      "B4⑧ 台账原始两行 dispatched+running 同 id（append-only 链完整）");
+      "B4⑧ 台账主链两行 dispatched+running 同 id（append-only 链完整，黑板留痕行不计）");
 
     // ---------- B5 缺 entry_id 新卡派单不检查 ----------
     console.log("B5 新卡派单不检查");
