@@ -60,6 +60,7 @@ async function main() {
   process.env.CCR_PERMISSION_POLICY = "off"; // P81 kill-switch off：自定义 role（visual-reviewer）不被 unknown_role_mapping 闸拒——岗位轴与权限轴正交的前提（词表外 role=岗位引用）
   delete process.env.CCR_CWD;
   try {
+    // 非绑定：mock 字面量（port 经 resolveEnvScope 分 sandbox 审计类，勿改 0）
     const cfg: RelayConfig = { port: 8797, token: "t", tokenGenerated: false, defaultCwd: "", model: "m", bridgeToken: "bt", dataDir: DATA, cloudUrls: [], cloudToken: "", cloudUrl: "", employeeConfigDir: null, accountToken: "" };
     const bus = new EventBus({ persistPath: join(DATA, "events.ndjson") });
     const mgr = new SessionManager(bus, cfg);

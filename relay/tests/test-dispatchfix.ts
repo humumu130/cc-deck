@@ -115,7 +115,7 @@ async function main() {
   process.env.CCR_NO_HEADLESS_SPAWN = "1"; // S1/S2 关（S3/S5 开）
   try {
     const cfg: RelayConfig = {
-      port: 8797, token: "t", tokenGenerated: false, defaultCwd: "",
+      port: 8797, token: "t", tokenGenerated: false, defaultCwd: "", // 非绑定：mock 字面量（port 经 resolveEnvScope 分 sandbox 审计类，勿改 0）
       model: "test-model", bridgeToken: "bt", dataDir: DATA,
       cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
     };

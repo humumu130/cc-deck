@@ -150,7 +150,7 @@ try {
   try {
     setLightConfirmTrusted(true); // 轻立项信任直通：create 即 active（C12 既有范式）
     const cfg: RelayConfig = {
-      port: 8797, token: "t", tokenGenerated: false, defaultCwd: "",
+      port: 8797, token: "t", tokenGenerated: false, defaultCwd: "", // 非绑定：mock 字面量（port 经 resolveEnvScope 分 sandbox 审计类，勿改 0）
       model: "test-model", bridgeToken: "bt", dataDir: DATA,
       cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
     };
@@ -265,7 +265,7 @@ try {
     // ---------- O7 段⑤CLI 出单真链路（python3 源件直跑+归因端到端） ----------
     console.log("O7 CLI 出单（--gid/--entry 透传）");
     assert(existsSync(CLI_SRC), "O7① CLI 源件在位（cc-plugins/plugins/cc-deck/bin/acceptance）");
-    const cliEnv = { ...process.env, CCR_NO_CLOUD: "1", CCR_ACCEPTANCE_DIR: ACC, CCR_PORT: "8797", CCR_DATA_DIR: DATA };
+    const cliEnv = { ...process.env, CCR_NO_CLOUD: "1", CCR_ACCEPTANCE_DIR: ACC, CCR_PORT: "8797", CCR_DATA_DIR: DATA }; // 非绑定：CLI 只读它打印 LAN 链接串，无监听
     const cli = spawnSync("python3", [CLI_SRC, mdPath, "--gid", gid, "--entry", mainId], { env: cliEnv, encoding: "utf-8" });
     const accDirEntries = existsSync(ACC) ? readdirSync(ACC) : [];
     const sheetId = accDirEntries.find((f) => f.endsWith(".json") && !f.endsWith(".results.json"))?.replace(/\.json$/, "") ?? "";

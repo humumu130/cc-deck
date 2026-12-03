@@ -68,7 +68,7 @@ function send(mgr: SessionManager, command_id: string, type: string, payload: Re
 // SessionManager 态不跨进程存活——新实例=新进程的内存态；env 态由调用方布置）。
 function bootRelayGen(dataDir: string, created: SpawnRec[]): SessionManager {
   const cfg: RelayConfig = {
-    port: 8797, token: "t", tokenGenerated: false, defaultCwd: "",
+    port: 8797, token: "t", tokenGenerated: false, defaultCwd: "", // 非绑定：mock 字面量（port 经 resolveEnvScope 分 sandbox 审计类，勿改 0）
     model: "test-model", bridgeToken: "bt", dataDir,
     cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
   };
