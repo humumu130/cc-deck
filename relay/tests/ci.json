@@ -24,6 +24,7 @@
     "test:artifacts-dead",
     "test:autorevive",
     "test:bridge",
+    "test:stuckwindow",
     "test:bus",
     "test:cardlife",
     "test:subagent",
