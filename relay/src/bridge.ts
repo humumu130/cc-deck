@@ -3071,8 +3071,10 @@ export class Bridge {
       // #276 件三：水合墙穿孔——首读（offset 丢失＝重启/轮转后的重建水合）只重建
       // 不翻活，空闲活会话（转录无增量，!firstRead 块永不进）重启后 DONE 恒死
       //（1026 rea 实证：tail 帧在流、updated_at 在动、status 永不翻＝半接管）。
-      // 穿孔以「进程活」为翻活证据（非转录增量）：findAliveCliProcess 含 #276 cwd
-      // 兜底源，直接 claude 形态也能命中；找不到进程不翻（终态语义保持，死卡不误翻）
+      // 穿孔以「进程活」为翻活证据（非转录增量）：findAliveCliProcess 三源链＝cli_pid
+      // 注册 → pidCache → ps 快照 argv sid 匹配（--resume/--session-id 形态；无 cwd
+      // 兜底源——#276 cwd 段属 reconcilePidsFromProcesses 定位链，不经本穿孔）；找不
+      // 到进程不翻（终态语义保持，死卡不误翻）
       if (firstRead) this.reviveOnHydrate(id);
       if (!firstRead) {
         if (this.lastGrow.size > 200) this.lastGrow.clear(); // 兜底上限（普通会话也在记账）
