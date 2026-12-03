@@ -94,6 +94,7 @@
     "test:experience": "tsx tests/test-experience.ts",
     "test:experience-broadcast": "tsx tests/test-experience-broadcast.ts",
     "test:role-templates": "tsx tests/test-role-templates.ts",
+    "test:role-builder": "tsx tests/test-role-builder.ts",
     "test:worker-plugins": "tsx tests/test-worker-plugins.ts",
     "test:worker-plugins-e2e": "tsx tests/test-worker-plugins-e2e.ts",
     "test:team-rules": "tsx tests/test-team-rules.ts",
