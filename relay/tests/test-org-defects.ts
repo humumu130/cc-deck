@@ -8,7 +8,7 @@
 // 惯例对齐 test-dispatch：fake agentFactory / CCR_ORG_DIR+CCR_DATA_DIR 隔离 / 断言累计。
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
@@ -390,25 +390,45 @@ async function main() {
 
     // ---------- 收尾 ----------
     console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
+    // [orgdefects-cleanup r2] 清理自证断言（P1-2 验证法重证）：finally 清场后 lstat 级复核
+    // 五路径零残留——lstatSync 不跟随符号链接，悬空链（实体已删）也能如实计数；旧
+    // existsSync/find -type d 系 stat 跟随式判定，悬空链上恒 false＝r1 回执虚证的盲区根源。
+    // 本断言组自身不动文件系统（只读复核），置于 return 前即 finally 之前跑没意义（还没清），
+    // 故以闭包形态延后到 finally 尾执行（见 finally 内 verifyClean）。
+    const verifyClean = () => {
+      const paths = [ORG, DATA, WT_ROOT, ART, advData, physWt, advWt].filter((p) => p !== "");
+      const leaked = paths.filter((p) => { try { lstatSync(p); return true; } catch { return false; } });
+      if (leaked.length > 0) {
+        console.error(`  ✗ lstat 级零残留自证失败（泄漏 ${leaked.length}：${leaked.join(", ")}）`);
+        fail++;
+      } else {
+        pass++;
+        console.log("  ✓ lstat 级零残留自证（7 路径：四基目录＋advData＋physWt＋advWt 链）");
+      }
+    };
     // [orgdefects-cleanup 件①] 根修：原 process.exit(fail > 0 ? 1 : 0) 置于 try 内——Node 语义
     // 下 process.exit 立即终止进程，finally 的清理**永不执行**，每跑必泄临时目录（修前实录
     // 每绿跑泄 5：四基目录＋physWt 实体）。退出码判定移出 main() 生命周期：返回失败计数，
     // 尾部 then 形态先走完 finally 再退。退出码语义不变（fail>0 → 1；throw 路径仍走 Node
     // unhandled rejection 非零退出）。
-    return fail;
+    return { fail, verifyClean };
   } finally {
     process.env = prev as NodeJS.ProcessEnv;
     try { rmSync(ORG, { recursive: true, force: true }); } catch {}
     try { rmSync(DATA, { recursive: true, force: true }); } catch {}
     try { rmSync(WT_ROOT, { recursive: true, force: true }); } catch {}
     try { rmSync(ART, { recursive: true, force: true }); } catch {}
-    // [orgdefects-cleanup 件①] adv2 三路径归口（空串守卫=未建即 throw 的早退路径）：
-    // physWt 实体目录＋advWt 符号链接（rmSync force 不跟随，删链即净）＋advData。
+    // [orgdefects-cleanup 件①+r2] adv2 三路径归口（空串守卫=未建即 throw 的早退路径）：
+    // advData＋physWt 实体目录照 rmSync；advWt 符号链接删法 r2 改 unlinkSync——原 rmSync
+    // 双态全失效（node v22/v24 实测：悬空链上 force/recursive 均静默 no-op；未悬空链上
+    // 无 recursive 的 rmSync 抛 ERR_FS_EISDIR 被 catch 吞——「rmSync force 不跟随，删链
+    // 即净」系 r1 错误断言，本订正）。unlinkSync 直接对目录项 unlink，链之悬空与否均删净。
     try { if (advData) rmSync(advData, { recursive: true, force: true }); } catch {}
     try { if (physWt) rmSync(physWt, { recursive: true, force: true }); } catch {}
-    try { if (advWt) rmSync(advWt, { force: true }); } catch {}
+    try { if (advWt) unlinkSync(advWt); } catch {}
   }
 }
 
-// [orgdefects-cleanup 件①] then 形态：main() 的 finally 先清场，退出码随后落定。
-main().then((fails) => process.exit(fails > 0 ? 1 : 0));
+// [orgdefects-cleanup 件①+r2] then 形态：main() 的 finally 先清场，尾部再跑 lstat 级
+// 零残留自证（verifyClean 只读复核，不影响退出码语义之前的清场完成性），退出码随后落定。
+main().then(({ fail: fails, verifyClean }) => { verifyClean(); process.exit(fails > 0 ? 1 : 0); });
