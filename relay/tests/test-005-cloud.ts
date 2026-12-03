@@ -4,7 +4,9 @@
 // 覆盖：① 密封层与 relay/src/e2e.ts 双向互操作 ② 输码配对（明文 pair_req+pubkey → 密封
 // pair_ack）③ 密封 hello → SNAPSHOT ④ 密封命令 → COMMAND_ACK ⑤ 断线 last_seq 恰量补发
 // ⑥ 未配对 rogue 仅收明文 pair_nack。
-// 端口 8798（与 test-cloud.ts 的 8797 错开，可并行）；数据目录临时隔离，不碰 relay/data。
+// 端口 8798（与 test-cloud.ts 的 8797 错开，可并行；同口第二绑定者＝test-bridge.ts:73 仓内
+// 自钉 CCR_PORT=8798〔CCR_TEST_PORT 可错开〕——本机与其并行须对侧错开，登记表 8798 行在案，
+// ccr 互审B P3 补注）；数据目录临时隔离，不碰 relay/data。
 import { mkdirSync, mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
