@@ -65,7 +65,7 @@ async function main(): Promise<void> {
 
   console.log("D. 行为验证（真 sqlite 档：短路耗时+失配重导入+域缓存同引用）");
   {
-    const { ensureStore, readDispatchFromDbCached } = await import("../src/storage/read-mode.js");
+    const { ensureStore, readDispatchFromDbCached, flushShadowImportForTest, isShadowImportPending } = await import("../src/storage/read-mode.js");
     const root = mkdtempSync(join(tmpdir(), "sqlitefix-"));
     const dataDir = join(root, "data");
     const orgDir = join(root, "org");
@@ -81,20 +81,34 @@ async function main(): Promise<void> {
       const t0 = Date.now();
       const port = ensureStore({ dataDir, orgDir, tasksDir: join(dataDir, "tasks") });
       const firstMs = Date.now() - t0;
-      assert(firstMs < 10_000, `首建导入完成（${firstMs}ms——含 open+migrate+七域灌）`);
+      assert(firstMs < 10_000, `首建冷路径完成（${firstMs}ms——open+migrate+后台导入已调度，bootfast3 导入异步化）`);
+      // flush 栅栏（sqlitefix 测试面）：首轮后台导入收尾→shadowSigCache 落签名。原版无栅栏，
+      // 三轮同步连跑期间首建导入恒在飞（shadowSigCache 恒空+shadowDirty 恒在），第二/三轮
+      // 实际同走「失配+已在飞」路——时序排序是两个噪声变量的伪比较（毫秒竞态假红根：
+      // #230/#231×2/主线 47067928582 三案同源，本地 11 轮 2 红 ≈18%）。
+      await flushShadowImportForTest(dataDir);
+      assert(!isShadowImportPending(dataDir), "首轮后台导入收尾（flush 后 pending 清——短路前提就绪）");
       // 命中短路：源未变第二轮应显著快于首建（签名 stat ~<50ms 级）
       const t1 = Date.now();
-      ensureStore({ dataDir, orgDir, tasksDir: join(dataDir, "tasks") });
+      const secondPort = ensureStore({ dataDir, orgDir, tasksDir: join(dataDir, "tasks") });
       const secondMs = Date.now() - t1;
       assert(secondMs < Math.max(50, firstMs / 5), `命中短路快（第二轮 ${secondMs}ms（首建 ${firstMs}ms）——读路径零同步导入）`);
-      // 失配重导入：touch org.json（mtime 变）→ 第三轮真跑导入（语义保持）
+      assert(secondPort === port && !isShadowImportPending(dataDir), "短路回缓存端口且零调度（签名命中直返 cached——短路防重导入行为验证）");
+      // 失配重导入：touch org.json（mtime 变）→ 第三轮走失配分支调度后台重导入（语义保持）。
+      // 断言形态加固（修断言不修时钟，2026-12-03）：原 `thirdMs >= secondMs` 以耗时排序证
+      // 「真重导入发生了」，但两轮皆 stat 签名+调度/直返的亚毫秒操作，Date.now() 毫秒截断下
+      // 次序随机翻转（快机 0ms≥1ms 假红）。改行为断言：失配轮调度同步可观察（pending 立真）
+      // +flush 后跑完未吞（pending 清）——短路防重导入语义双向锁定，零 sleep。
       const orgJson = join(orgDir, "org.json");
       const now = new Date();
       utimesSync(orgJson, now, new Date(now.getTime() + 1000));
       const t2 = Date.now();
-      ensureStore({ dataDir, orgDir, tasksDir: join(dataDir, "tasks") });
+      const thirdPort = ensureStore({ dataDir, orgDir, tasksDir: join(dataDir, "tasks") });
       const thirdMs = Date.now() - t2;
-      assert(thirdMs >= secondMs, `源变失配重导入（第三轮 ${thirdMs}ms ≥ 短路 ${secondMs}ms——新鲜度语义不破）`);
+      assert(thirdPort === port, `失配轮仍回缓存端口（第三轮 ${thirdMs}ms——重导入后台化，读路径恒零同步导入）`);
+      assert(isShadowImportPending(dataDir), "源变失配重导入已调度（touch 后 pending 立真——新鲜度语义不破：源变必触发重导入）");
+      await flushShadowImportForTest(dataDir);
+      assert(!isShadowImportPending(dataDir), "失配重导入跑完未吞（flush 后 pending 清——重导入闭环）");
       // dispatch 域缓存（sqlitefix-R1 P2④ 口径更新）：出口恒 slice 拷贝（防调用方
       // 原地改污染缓存）——「零重跑」断言从同引用改为值等价+防改不可回写：r2 改了
       // 不影响 r1/后续读；变更后内容更新。
