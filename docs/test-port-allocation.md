@@ -215,3 +215,16 @@ cast 直驱 `sweepStuckInputs()`，会话经 `mgr.ensureExternal` 进程内直�
   resources/relay.mjs 同 nacl 两值，纯产物面）。
   留观（互审 B P3-④）：6 迁移套件无 port 断言——日后若加 startServer/spawn 绑定口，
   撞口仅以偶发 flaky（EADDRINUSE/静默串台）显影，改动前先查本表登记。
+- **环境指纹哨兵防扩散护栏（local3red 互审 B 路 P3「哨兵对更敏感字段无防扩散栏」，2026-12-03
+  orgdefects-cleanup 补栏；r2 措辞订正：r1 栏文「现只打键名不打值」与实况不符）**：
+  `relay/tests/env-fingerprint.ts`（#220 哨兵，bridge/alivereclaim/org-defects 三键头部一行）
+  的输出面**分两口径**：CCR_* 泄漏键与灰度键只打**键名**不打值（密钥纪律主口径——
+  CCR_TOKEN 等值永不落输出）；TMPDIR/PWD/isSandboxCwd(PWD) 布尔三字段打**值**（路径与
+  布尔判定——local3red 诊断的两大环境形态变量，打值才可回溯，且路径类无密钥面）。
+  本栏即护栏约定，任何对哨兵输出面的扩展受三约束：
+  ①**键名/值分口径沿用**（密钥纪律——CCR_*/灰度键等环境变量族只键名；新字段若非环境
+  变量族，比照 TMPDIR/PWD 先问有无密钥面再定）；②新增指纹字段先过敏感性自问（token/
+  secret 之外的会话环境数据即止步）；③GRAY_KEY_NAMES 系三处同步点镜像之一（`boot-env.ts
+  GRAY_KEYS`／`relay/tests/gray-keys.ts GRAY_KEYS`／`env-fingerprint.ts GRAY_KEY_NAMES`，
+  见 gray-keys.ts 头注），改一处必核其余两处。
+  代码级强护栏（输出维度白名单化断言，越栏字段即红）为可能后续加固，另立单拍板。
