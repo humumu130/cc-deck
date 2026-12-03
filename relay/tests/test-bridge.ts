@@ -1792,7 +1792,7 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
     //    零断言）：giveup（tries→3 跃迁）挂 15s 宽限定时器，到期撤下「排队中」气泡
     //    （清 pending）＋逐条失败日志（会话事件流）；宽限中窗不误杀。15s 为产品硬
     //    编码（无 env 压缩旋钮，bridge scheduleStuckFail 的 15_000 字面量），走真
-    //    时钟：中窗 8s 断「仍在 pending」，后 10s 轮询窗等终局（防负载迟到假阴）。
+    //    时钟：中窗 8s 断「仍在 pending」，后 15s 轮询窗等终局（防负载迟到假阴）。
     //    giveup 触发用直调 fireStuckEnter（私有方法 cast，套件既有 stuckWatch/
     //    stuckFailTimers cast 同款手法）：3 发自然路径受 sweep 相位×限速窗调制，
     //    直调 tries 2→3 跃迁是确定性的，本段聚焦定时器终局本身。
