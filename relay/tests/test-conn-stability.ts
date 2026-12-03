@@ -11,10 +11,19 @@
 //     直崩，自 DEV-130 起留单）；②就绪/空口断言挂「探针验身份」锚（docs 端口约定 1 /
 //     PR #217 确立的约定），三层腿缺一不可：lock pid 活且 pgid==自家 spawn 组（进程
 //     树归属）＋lsof 持口者==lock pid（口面归属）＋GET /api/relay-name 应答自家 token
-//     （应用层应答归属——两轮对抗实验实锤：lock 先写后撞口有竞态假绿窗口；macOS
-//     「specific+wildcard 双 LISTEN」形态 lsof 也见自家 pid，唯应用层应答分得清
-//     「127.0.0.1 路由到的应答者是谁」）。他人占 8941 时探针红（环境实红非假绿）；
-//     kill 后断言以自家 lock pid 为对象（ESRCH=死透），不误报他人持口者。
+//     （应用层应答归属——12-02 对抗实验归因两层分开标：实测主因＝macOS「specific+
+//     wildcard 双 LISTEN」形态（lsof 也见自家 pid，727ms 假绿由此完全解释）；「lock
+//     早写〔index.ts:110〕后撞口、EADDRINUSE 待崩」竞态窗＝理论面（代码面成立、
+//     未被该实验直接实证），唯应用层应答分得清「127.0.0.1 路由到的应答者是谁」）。
+//     他人占 8941 时探针红（环境实红非假绿）；kill 后断言以自家 lock pid 为对象
+//     （ESRCH=死透），不误报他人持口者。
+//   本批（conn-stability-hardening，2026-12-03，#228 互审C P2-2）：异常路径兜底——
+//     relay 未及写锁即死（典型 worktree 缺 node_modules → tsx 模块缺失子进程秒死）
+//     时旧形态裸读 lock 栈崩、跳过 kill/清理（DATA 残留＋极窄「活而未写锁挂起」
+//     病理形态 detached 逃逸持 8941 毒化后续轮）。修法＝组合：up 假时 skip relay
+//     依赖断言（诚实红名单）＋main try/catch/finally 无条件清杀+清盘+诚实退出码。
+//     件3 措辞三处同批（401/404 订正、URL 上溯一级、727ms 归因分层见上）；-1 哨兵
+//     显示修复在同批 web-console/index.html（#229 遗留①）。
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
@@ -27,6 +36,17 @@ let pass = 0, fail = 0;
 function ok(cond: boolean, name: string): void {
   if (cond) { pass++; console.log("  ok " + name); }
   else { fail++; console.log("  FAIL " + name); }
+}
+// P2-2 兜底记账（#228 互审C，2026-12-03）：已 spawn relay 组登记——异常路径（relay
+// 未及写锁即死：典型 worktree 缺 node_modules → tsx 模块缺失、子进程秒死不落 lock；
+// 极窄病理形态 relay 活而未写锁挂起）下，旧形态裸 readFileSync(lock/token) 未捕获
+// 栈崩 → 跳过 kill/清理 → DATA 残留＋detached relay 逃逸持 8941 毒化后续轮。主链
+// 修法见 runSuite 内 skip 分支；本登记＋main 的 finally 构成无条件清杀清盘网。
+const spawned: Array<{ pid: number; proc: ReturnType<typeof spawn> }> = [];
+function killGroup(g: { pid: number; proc: ReturnType<typeof spawn> }): void {
+  // 整组杀（杀 tsx 父不连坐孙=端口仍占，startRelay 同款）＋proc 兜底；死透 ESRCH
+  // 双层捕获=幂等，正常路径 finally 重复清杀无害
+  try { process.kill(-g.pid, "SIGKILL"); } catch { try { g.proc.kill("SIGKILL"); } catch {} }
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(fn: () => boolean, ms = 10000, every = 100): Promise<boolean> {
@@ -67,12 +87,14 @@ function portHolderPids(): number[] {
 function ownRelayAlive(groupPid: number): boolean {
   // 身份腿（进程面，同步）：① 自家隔离 DATA（tmpdir+Date.now()，他人不可写）落有
   // relay.lock ② lock pid 活 ③ lock pid 的 pgid==自家 spawn 组（detached 组长）。
-  // 注意：这组腿有竞态窗口（lock 写入早于 listen 撞口——12-02 对抗实验实锤：假持有
-  // 者占 8941 时 relay spawn 后 727ms 探针曾假绿，自身 EADDRINUSE→exit(1)〔ws-server:
-  // 2051〕尚未及崩）；且 lsof 持口腿单独也封不死 macOS「specific+wildcard 双 LISTEN」
-  // 形态（假持有者绑 127.0.0.1，自家 wildcard listen 也成功——lsof 见自家 pid，但
-  // 127.0.0.1 connect 被路由到假持有者）。故就绪判定必须再叠加 ownRelayServes 应用
-  // 层腿（docs 端口约定 1 正典探针，272/lan-boot/xmsg-e2e 三先例同款）。
+  // 注意：这组腿有失真面（12-02 对抗实验归因订正——两层分开标，勿混归因）：①实测
+  // 主因＝macOS「specific+wildcard 双 LISTEN」形态（假持有者绑 127.0.0.1，自家
+  // wildcard listen 也成功——lsof 见自家 pid，但 127.0.0.1 connect 被路由到假持有
+  // 者；假持有者占 8941 时 relay spawn 后 727ms 探针假绿由此完全解释）；②理论竞态
+  // 窗（代码面成立〔lock 早写 index.ts:110、早于 listen〕、未被该实验直接实证）＝
+  // 自身 EADDRINUSE→exit(1)〔ws-server:2051〕尚未及崩的窗口。故就绪判定必须再叠
+  // 加 ownRelayServes 应用层腿（docs 端口约定 1 正典探针，272/lan-boot/xmsg-e2e 三
+  // 先例同款）。
   const lockPath = join(DATA, "relay.lock");
   if (!existsSync(lockPath)) return false;
   const pid = Number(readFileSync(lockPath, "utf8").trim());
@@ -84,8 +106,10 @@ function ownRelayAlive(groupPid: number): boolean {
 
 async function ownRelayServes(groupPid: number): Promise<boolean> {
   // 应用层腿（应答面）：GET /api/relay-name?token=自家 token——自家 relay 200 / 错
-  // token 401 / 他人持口 404·超时·非 200。它分辨「127.0.0.1 连接路由到的应答者
-  // 是不是自家」——specific+wildcard 双 LISTEN 形态下唯一可分辨层。
+  // token 401（真他人 relay 持口亦 401——ws-server:767 token 精确等值闸；404 仅适
+  // 用于无该路由的非 relay 服务）/ 超时。它分辨「127.0.0.1 连接路由到的应答者
+  // 是不是自家」——specific+wildcard 双 LISTEN 形态下唯一可分辨层（判定只认非
+  // 200，上述应答形态差异不影响布尔）。
   // 平台口径：ps -o pgid=/lsof -t darwin/linux 双支持；他平台 spawnSync 报错 →
   // 身份腿 false → 诚实红不崩（套件无 CI 矩阵〔docs 登记「无脚本直跑」〕，开发机
   // darwin 直跑为主）。残余复合窗（互审 A 路 P2-2）：双 LISTEN ∧ 应答器恰好裸回
@@ -113,7 +137,8 @@ async function waitForOwnRelay(groupPid: number, rounds: number, everyMs = 100):
   return (await portListening(PORT)) && (await ownRelayServes(groupPid));
 }
 
-// relay/（cwd 无关锚——new URL 上溯两级，test-awaituser.ts:430 同款仓库先例；原
+// relay/（cwd 无关锚——new URL("..", fileUrl) 目录层级上溯一级（文件自身再占一级，
+// tests/ 文件→relay/ 按级数计两级），test-awaituser.ts:430 同款仓库先例；原
 // /\/scripts\/.*$/ 是 scripts/ 时代拷贝残留，文件在 tests/ 下永不匹配 → relayDir=
 // 文件自身全路径 → spawn cwd ENOTDIR，本套件自 DEV-130 起留单红断，本批根修）
 const relayDir = fileURLToPath(new URL("..", import.meta.url));
@@ -141,57 +166,73 @@ async function startRelay(): Promise<{ proc: ReturnType<typeof spawn>; pid: numb
   return { proc, pid: proc.pid! };
 }
 
-async function main() {
+async function runSuite(): Promise<void> {
   mkdirSync(DATA, { recursive: true });
 
   // ============ A 电脑端：真进程 kill 复活链 ============
   console.log("A 电脑端 relay 死亡→接管（真进程实测）:");
   const t0 = Date.now();
   const r1 = await startRelay();
+  spawned.push(r1); // P2-2：组登记——异常路径 finally 按此清杀（含极窄挂起形态逃逸预防）
   const up1 = await waitForOwnRelay(r1.pid, 100);
   ok(up1, `relay 首起就绪（探针验身份：lsof 持口==lock pid+pgid=${r1.pid} 自家组+token 应答——${Date.now() - t0}ms 冷启动数字入回执）`);
-  const lock1 = readFileSync(join(DATA, "relay.lock"), "utf8").trim();
-  ok(Number(lock1) > 0, `单实例锁写入（lock=${lock1.slice(0, 6)}…——tsx 树孙进程 pid，非 wrapper pid）`);
-  ok(await ownRelayServes(r1.pid), "身份锚显式断言：/api/relay-name 应答自家 token（lsof 持口+pgid 组+应用层应答三层——竞态与双 LISTEN 假绿面关死，他人占口时此断言红而非假绿，docs 约定 1/PR #217）");
-  // kill -9：模拟崩溃/断电——不清锁（最坏形态：wipe 不执行的硬死）
-  try { process.kill(-r1.pid, "SIGKILL"); } catch { try { r1.proc.kill("SIGKILL"); } catch {} } // 整组杀
-  // 死透断言以自家 lock pid 为对象（原「端口空」裸探：他人占口时假红——断言对象换自家
-  // 实例，pid ESRCH=真 relay 孙进程死透，即原「杀 tsx 父不连坐孙=端口仍占」坑的直接证据）
-  let dead1 = false;
-  for (let i = 0; i < 50; i++) {
-    try { process.kill(Number(lock1), 0); await wait(100); } catch { dead1 = true; break; }
-  }
-  ok(dead1, "kill -9 后自家 lock pid 死透（posix kill ESRCH——以自家实例为对象，不误报他人持口者）");
-  if (await portListening(PORT)) {
-    // 自家 pid 已 ESRCH 仍口通 ⇒ 持口者非自家：他人/残留进程形态，定性记录不断言红
-    // （固定口跨 worktree 无解=docs 留单第三条，任务书明示不根治、不改端带）
-    const holders = portHolderPids();
-    console.log(`  NOTE 8941 口通但自家 pid 已 ESRCH——持口者 pid=${holders.join(",") || "?"}（他人/残留进程持有，环境定性记录——r2 复起将撞口）`);
-  } else {
-    console.log("  ok kill -9 后 8941 释放（无他人持口）");
-  }
-  ok(existsSync(join(DATA, "relay.lock")), "陈锁残留（wipe 未及执行的断电形态——#37 场景）");
-  // 再起：pid 验活应放行接管（posix kill(dead_pid,0)=ESRCH）
-  const t2 = Date.now();
-  const r2 = await startRelay();
-  const up2 = await waitForOwnRelay(r2.pid, 150);
-  ok(up2, `新 relay 起在陈锁上（pid 验活放行接管——断后连不上根因面排除；探针验身份三层全过；复活 ${Date.now() - t2}ms）`);
-  const lock2 = readFileSync(join(DATA, "relay.lock"), "utf8").trim();
-  ok(Number(lock2) > 0 && lock2 !== lock1, "锁被新进程接管覆写（孙 pid ≠ 旧锁 pid）");
+  if (up1) {
+    const lock1 = readFileSync(join(DATA, "relay.lock"), "utf8").trim();
+    ok(Number(lock1) > 0, `单实例锁写入（lock=${lock1.slice(0, 6)}…——tsx 树孙进程 pid，非 wrapper pid）`);
+    ok(await ownRelayServes(r1.pid), "身份锚显式断言：/api/relay-name 应答自家 token（lsof 持口+pgid 组+应用层应答三层——竞态与双 LISTEN 假绿面关死，他人占口时此断言红而非假绿，docs 约定 1/PR #217）");
+    // kill -9：模拟崩溃/断电——不清锁（最坏形态：wipe 不执行的硬死）
+    try { process.kill(-r1.pid, "SIGKILL"); } catch { try { r1.proc.kill("SIGKILL"); } catch {} } // 整组杀
+    // 死透断言以自家 lock pid 为对象（原「端口空」裸探：他人占口时假红——断言对象换自家
+    // 实例，pid ESRCH=真 relay 孙进程死透，即原「杀 tsx 父不连坐孙=端口仍占」坑的直接证据）
+    let dead1 = false;
+    for (let i = 0; i < 50; i++) {
+      try { process.kill(Number(lock1), 0); await wait(100); } catch { dead1 = true; break; }
+    }
+    ok(dead1, "kill -9 后自家 lock pid 死透（posix kill ESRCH——以自家实例为对象，不误报他人持口者）");
+    if (await portListening(PORT)) {
+      // 自家 pid 已 ESRCH 仍口通 ⇒ 持口者非自家：他人/残留进程形态，定性记录不断言红
+      // （固定口跨 worktree 无解=docs 留单第三条，任务书明示不根治、不改端带）
+      const holders = portHolderPids();
+      console.log(`  NOTE 8941 口通但自家 pid 已 ESRCH——持口者 pid=${holders.join(",") || "?"}（他人/残留进程持有，环境定性记录——r2 复起将撞口）`);
+    } else {
+      console.log("  ok kill -9 后 8941 释放（无他人持口）");
+    }
+    ok(existsSync(join(DATA, "relay.lock")), "陈锁残留（wipe 未及执行的断电形态——#37 场景）");
+    // 再起：pid 验活应放行接管（posix kill(dead_pid,0)=ESRCH）
+    const t2 = Date.now();
+    const r2 = await startRelay();
+    spawned.push(r2); // P2-2：组登记（同 r1）
+    const up2 = await waitForOwnRelay(r2.pid, 150);
+    ok(up2, `新 relay 起在陈锁上（pid 验活放行接管——断后连不上根因面排除；探针验身份三层全过；复活 ${Date.now() - t2}ms）`);
+    if (up2) {
+      const lock2 = readFileSync(join(DATA, "relay.lock"), "utf8").trim();
+      ok(Number(lock2) > 0 && lock2 !== lock1, "锁被新进程接管覆写（孙 pid ≠ 旧锁 pid）");
 
-  // token 复用：二连握手（supervise 重拉后 webview 用旧 token 直连的场景）
-  const token = readFileSync(join(DATA, "token"), "utf8").trim();
-  const wsOk = await new Promise<boolean>((resolve) => {
-    try {
-      const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?token=${token}`);
-      const timer = setTimeout(() => { try { ws.close(); } catch {} resolve(false); }, 4000);
-      ws.on("open", () => { clearTimeout(timer); ws.close(); resolve(true); });
-      ws.on("error", () => { clearTimeout(timer); resolve(false); });
-    } catch { resolve(false); }
-  });
-  ok(wsOk, "旧 token 对新 relay 握手成功（#158-批3 token 无条件落库链——webview 无需重配）");
-  try { process.kill(-r2.pid, "SIGTERM"); } catch { try { r2.proc.kill("SIGTERM"); } catch {} } // 整组杀
-  await wait(300);
+      // token 复用：二连握手（supervise 重拉后 webview 用旧 token 直连的场景）
+      const token = readFileSync(join(DATA, "token"), "utf8").trim();
+      const wsOk = await new Promise<boolean>((resolve) => {
+        try {
+          const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?token=${token}`);
+          const timer = setTimeout(() => { try { ws.close(); } catch {} resolve(false); }, 4000);
+          ws.on("open", () => { clearTimeout(timer); ws.close(); resolve(true); });
+          ws.on("error", () => { clearTimeout(timer); resolve(false); });
+        } catch { resolve(false); }
+      });
+      ok(wsOk, "旧 token 对新 relay 握手成功（#158-批3 token 无条件落库链——webview 无需重配）");
+    } else {
+      // r2 未就绪：skip r2 依赖断言（up2 已 FAIL 计数——诚实红）——lock2/token 裸读
+      // 在此形态是栈崩面；r2 组不在此清杀，finally 统一清杀（逃逸预防同 r1）
+      console.log("  SKIP r2 后续依赖断言（新 relay 未就绪——lock/token 裸读栈崩面由 skip 兜底；r2 组清杀见 finally）");
+    }
+    try { process.kill(-r2.pid, "SIGTERM"); } catch { try { r2.proc.kill("SIGTERM"); } catch {} } // 整组杀
+    await wait(300);
+  } else {
+    // relay 未就绪（未及写锁即死——典型 worktree 缺 node_modules → tsx 模块缺失秒
+    // 死；或极窄病理形态活而未写锁挂起）：skip A 段 relay 依赖断言——up1 已 FAIL
+    // 计数（诚实红名单形态），后续 lock/token 裸读在此形态必栈崩；B/C 文件锚段不
+    // 依赖 relay 照跑。r1 组不在此清杀——finally 统一清杀（含挂起形态逃逸持口预防）。
+    console.log("  SKIP A 段 relay 依赖断言（relay 未就绪：未及写锁即死（典型缺 node_modules）或活而未写锁挂起——裸读栈崩面由 skip+finally 双兜底接管；r1 组清杀见 finally）");
+  }
   // 壳侧 supervise 链（读码结论锚——cargo 测不可行，代码证据行号）：
   //   main.rs supervise_embedded_relay（#66）：1.5s 拍 try_wait 收割死句柄→端口空+WANT→
   //   重拉（2→32s 指数退避+60s 稳定清零+外部 relay 让位）；setup 尾部无条件常驻挂载。
@@ -225,8 +266,25 @@ async function main() {
   const sp = readFileSync(join(relayDir, "..", "expo-app", "src", "screens", "SettingsPage.tsx"), "utf8");
   ok(sp.includes("最近断连（排障参考）") && sp.includes("s 恢复") && sp.includes("未恢复"), "关于弹窗「最近断连」段（时刻·分类·恢复时长三要素）");
 
-  try { rmSync(DATA, { recursive: true, force: true }); } catch {}
-  console.log(`\n========== conn-stability 套件：${pass} 通过 / ${fail} 失败 ==========`);
-  process.exit(fail > 0 ? 1 : 0);
+}
+
+async function main(): Promise<void> {
+  // P2-2 兜底主网（#228 互审C，2026-12-03）：runSuite 任何未预期异常（含历史 ENOTDIR
+  // 直崩形态、文件锚缺失）不再栈崩——catch 记诚实红，finally 无条件清杀全部已 spawn
+  // 组＋清 DATA＋按 fail/errored 出退出码。异常路径退出形态三不：不栈崩、不残留
+  // DATA、不逃逸持口进程（正常路径全绿时 finally 幂等无害——不改任何断言语义与
+  // 输出；rmSync/汇总/退出码自 runSuite 尾部原位移入，正常路径行为等价）。
+  let errored = false;
+  try {
+    await runSuite();
+  } catch (e) {
+    errored = true;
+    console.error("  ERROR 套件异常路径触发（try/catch 兜底接管——非栈崩形态，证据入回执异常路径节）:", e instanceof Error ? (e.stack || e.message) : e);
+  } finally {
+    for (const g of spawned) killGroup(g);
+    try { rmSync(DATA, { recursive: true, force: true }); } catch {}
+    console.log(`\n========== conn-stability 套件：${pass} 通过 / ${fail} 失败 ==========`);
+    process.exit(fail > 0 || errored ? 1 : 0);
+  }
 }
 void main();
