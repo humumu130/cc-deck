@@ -305,4 +305,5 @@ main().then(
   () => {},
   (e) => { console.error("SUITE-ERR:", e); process.exit(1); },
 );
-process.on("exit", () => { try { rmSync(ORG, { recursive: true, force: true }); } catch {} try { rmSync(DATA, { recursive: true, force: true }); } catch {} });
+// wtpin-followup：WT_ROOT 入 exit 钩清场（P2-1 清场对称——活清理缺 WT_ROOT＝每跑净泄留一只）
+process.on("exit", () => { try { rmSync(ORG, { recursive: true, force: true }); } catch {} try { rmSync(DATA, { recursive: true, force: true }); } catch {} try { rmSync(WT_ROOT, { recursive: true, force: true }); } catch {} });

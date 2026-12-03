@@ -286,4 +286,5 @@ const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " +
 console.log(`\n== test-dutybackoff 汇总：${pass} ok / ${fail} FAIL ==`);
 rmSync(ORG, { recursive: true, force: true });
 rmSync(DATA, { recursive: true, force: true });
+rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-followup：本批钉扎根入清场（P2-1 清场对称）
 process.exit(fail ? 1 : 0);

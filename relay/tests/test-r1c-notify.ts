@@ -71,11 +71,16 @@ function bootReconcile(m: SessionManager) {
 async function main() {
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-r1c-"));
   const CWD = mkdtempSync(join(tmpdir(), "ccr-cwd-r1c-"));
+  // wtpin-followup：WT 根钉扎（N4 closeDispatch→notifyDispatchClosed→收口清锁扫描，次链
+  // 同主链每跑触发——不钉则扫机器全局 /private/tmp 兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-r1c-"));
   const prevOrg = process.env.CCR_ORG_DIR;
   const prevTitleGen = process.env.CCR_NO_TITLE_GEN;
   const prevCwdEnv = process.env.CCR_CWD;
+  const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_ORG_DIR = mkdtempSync(join(tmpdir(), "ccr-org-r1c-"));
   process.env.CCR_NO_TITLE_GEN = "1";
+  process.env.CCR_WT_ROOT = WT_ROOT;
   delete process.env.CCR_CWD;
   try {
     const cfg: RelayConfig = {
@@ -578,7 +583,10 @@ async function main() {
     else process.env.CCR_NO_TITLE_GEN = prevTitleGen;
     if (prevCwdEnv === undefined) delete process.env.CCR_CWD;
     else process.env.CCR_CWD = prevCwdEnv;
+    if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT;
+    else process.env.CCR_WT_ROOT = prevWtRoot;
     rmSync(DATA, { recursive: true, force: true });
+    rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-followup：钉扎根清场（P2-1 同款对称）
   }
   console.log(`\nR1c notification 真链路：${pass} passed, ${fail} failed`);
   process.exit(fail === 0 ? 0 : 1);

@@ -45,6 +45,12 @@ function seedFrame(dataDir: string, sid: string, ts: number, type = "SESSION_HEA
   appendFileSync(join(dataDir, "events.ndjson"), JSON.stringify({ seq: Math.floor(ts / 1000), session_id: sid, ts, type, payload: {} }) + "\n");
 }
 
+// wtpin-followup：WT 根钉扎（E 组 notifyDispatchClosed 直调→收口清锁扫描，次链同主链每跑触发——
+// 不钉则扫机器全局 /private/tmp 兄弟 worktree）——模块顶一次钉满全程：sandbox() 的 prev
+// 全量快照捕获的是钉扎值，restore() 还原后仍是钉扎值（dutybackoffr2 同款）
+const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-dutywire-wt-"));
+process.env.CCR_WT_ROOT = WT_ROOT;
+
 function sandbox(tag: string): { dataDir: string; prev: Record<string, string | undefined> } {
   const dataDir = mkdtempSync(join(tmpdir(), `ccr-dutywire-${tag}-`));
   const prev: Record<string, string | undefined> = { ...process.env } as Record<string, string | undefined>;
@@ -333,6 +339,7 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n========== dutywire 套件：${pass} 通过 / ${fail} 失败 ==========`);
+  rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-followup：钉扎根清场（本套件 sandbox 场景目录属既有泄留档，不扩修）
   if (fail > 0) process.exit(1);
 }
 

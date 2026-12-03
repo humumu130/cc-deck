@@ -364,5 +364,6 @@ const REPORT2 = join(DATA, "patrol-report-2.json");
 // ---------- 清场 ----------
 rmSync(DATA, { recursive: true, force: true });
 rmSync(ORG, { recursive: true, force: true });
+rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-followup：本批钉扎根入清场（P2-1 清场对称）
 console.log(failures === 0 ? "\nwatchagent: ALL PASS" : `\nwatchagent: ${failures} FAIL`);
 process.exit(failures === 0 ? 0 : 1);
