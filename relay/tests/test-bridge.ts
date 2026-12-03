@@ -2236,7 +2236,10 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   const logsOf = (sid: string) => events.filter((e) => e.type === "SESSION_LOG" && e.session_id === extId(sid)).map((e) => String((e.payload as { text: string }).text));
 
   // ① DONE + CLI 存活（本测试进程）→ 走正常注入，绝不开恢复新窗
-  await hook({ event: "UserPromptSubmit", session_id: "cli-50a", prompt: "存活会话回合", cli_pid: process.pid, cwd: "/tmp" });
+  // [bcr2 件①] (c) EV_CWD 化：原 "/tmp"（无尾斜杠）恰不命中 isSandboxCwd 尾斜杠正则＝门邻漏网形（#238 互审B 补册）。
+  // 零依赖实证：本段断言全 pid 基（"50 alive CLI gets direct inject" 查 fakeLog[process.pid]、"never goes resume
+  // path" 查日志文本），直注 argv 不带 cwd（injector.ts 的 cd 合成仅在 resumeSession），cwd 仅落卡元数据
+  await hook({ event: "UserPromptSubmit", session_id: "cli-50a", prompt: "存活会话回合", cli_pid: process.pid, cwd: EV_CWD });
   mgr.setExternalStatus(extId("cli-50a"), "DONE", "完成");
   const a50 = send("COMMAND_EXT_INPUT", { session_id: extId("cli-50a"), text: "还活着别恢复" });
   assert((await waitAck(a50)).ok, "50 alive-DONE EXT_INPUT acked");
@@ -2253,7 +2256,9 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   process.env.CCR_TEST_PLATFORM = "darwin";
   process.env.CCR_OSASCRIPT_CMD = fileURLToPath(new URL("./fake-injector.mjs", import.meta.url));
   process.env.CCR_RESUME_VERIFY_MS = "1200";
-  await hook({ event: "UserPromptSubmit", session_id: "cli-50b", prompt: "死定位会话", cli_pid: dead.pid, cwd: "/tmp" });
+  // [bcr2 件②] (c) EV_CWD 化：恢复路径 resumeSession 合成 `cd '<cwd>' && claude --resume …` 进 osascript 文本，
+  // 但断言 appleLog().includes("claude --resume") 是子串形态（非 cd 前缀精确匹配），EV_CWD 等价不破
+  await hook({ event: "UserPromptSubmit", session_id: "cli-50b", prompt: "死定位会话", cli_pid: dead.pid, cwd: EV_CWD });
   mgr.setExternalStatus(extId("cli-50b"), "DONE", "完成");
   const b50 = send("COMMAND_EXT_INPUT", { session_id: extId("cli-50b"), text: "恢复带原因" });
   assert((await waitAck(b50)).ok, "50 dead-DONE EXT_INPUT acked");
@@ -2305,7 +2310,8 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
 
   // ⑤ 状态瞬翻（WAITING↔WORKING）不清看门狗计数：given_up 粘滞，不再无限补发刷日志
   const enters50c = () => fakeLog().filter((a) => a[0] === "5077" && a[1] === "").length;
-  await hook({ event: "UserPromptSubmit", session_id: "cli-50c", prompt: "粘滞计数回合", cli_pid: 5077, cwd: "/tmp" });
+  // [bcr2 件③] (c) EV_CWD 化：断言 enters50c() 按魔数 pid "5077" 计 fakeLog 回车数，cwd 零触点
+  await hook({ event: "UserPromptSubmit", session_id: "cli-50c", prompt: "粘滞计数回合", cli_pid: 5077, cwd: EV_CWD });
   // 快照换成本段滞留消息（PEEK 文件全局共享，内容随阶段改写）
   writeFileSync(PEEK50, ["✶ Working…", "─".repeat(40), "❯ 粘滞的滞留消息", "─".repeat(40), "  ⏵⏵ bypass permissions on"].join("\n"));
   mgr.setExternalPending(extId("cli-50c"), [{ text: "粘滞的滞留消息", ts: Date.now() - 9000 }]);
@@ -2341,7 +2347,11 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   const TMPIMG = join(cfg.dataDir, "..", "tmp");
   rmSync(TMPIMG, { recursive: true, force: true });
   const sid54 = extId("cli-54");
-  mgr.ensureExternal(sid54, "/tmp", "图片链路测试", "cli-54");
+  // [bcr2 件④] (c) EV_CWD 化——位置参数形态（前批按 `cwd: "/tmp"` 字样 grep 漏册的本体）：
+  // 断言全在落盘目录（cfg.dataDir 派生）/注入文（pid 5477 基）/pending 回显；卡 cwd 消费面
+  // reconcilePidsFromCwd 无「cwd==该值」的活 claude 进程可配（54/62/144/157 卡同 cwd 分组
+  // 歧义整组不配，两值同构），locateTranscriptByCwd 被 CCR_NO_TERM_LINE=1 关停
+  mgr.ensureExternal(sid54, EV_CWD, "图片链路测试", "cli-54");
   mgr.setExternalCliPid(sid54, 5477);
   mgr.setExternalStatus(sid54, "WORKING", "测试中"); // WORKING：DONE+死 pid 会走 resume 分支绕开注入
   // 最小合法 PNG 头（魔数 89 50 4E 47 …）——扩展名嗅探靠它判 .png
@@ -2428,7 +2438,8 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   const TMP62 = join(cfg.dataDir, "..", "tmp");
   rmSync(TMP62, { recursive: true, force: true });
   const sid62 = extId("cli-62");
-  mgr.ensureExternal(sid62, "/tmp", "文件链路测试", "cli-62");
+  // [bcr2 件⑤] (c) EV_CWD 化——位置参数形态：消费面分析同件④（落盘/pid/回显断言，cwd 零依赖）
+  mgr.ensureExternal(sid62, EV_CWD, "文件链路测试", "cli-62");
   mgr.setExternalCliPid(sid62, 6277);
   mgr.setExternalStatus(sid62, "WORKING", "测试中");
   const docB64 = Buffer.from("# 发文件测试\nhello from phone", "utf-8").toString("base64");
@@ -2484,7 +2495,9 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   const { spawn } = await import("node:child_process");
   const dead144 = spawn(process.execPath, ["-e", "process.exit(0)"]);
   await new Promise<void>((r) => dead144.once("exit", () => r()));
-  await hook({ event: "UserPromptSubmit", session_id: "cli-144", prompt: "重启回放僵尸", cli_pid: dead144.pid, cwd: "/tmp", permission_mode: "default" });
+  // [bcr2 件⑥] (c) EV_CWD 化：sweepWorkingIdle 零 cwd 触点（pid 存活＋时间窗判定，awk 实证 0 处），
+  // 断言＝状态收敛 DONE/disconnected 与 updated_at 保旧值，cwd 零依赖
+  await hook({ event: "UserPromptSubmit", session_id: "cli-144", prompt: "重启回放僵尸", cli_pid: dead144.pid, cwd: EV_CWD, permission_mode: "default" });
   await wait(150);
   const id144 = extId("cli-144");
   // 模拟重启回放态：hook/转录内存表清空 + updated_at 拨回 2 小时前
@@ -2509,15 +2522,24 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   const T157 = join(cfg.dataDir, "test-transcript-157.jsonl");
   const old157 = Date.now() - 2 * 3600_000;
   const iso = (t: number) => new Date(t).toISOString();
+  // [bcr2 件⑦⑧] (c) EV_CWD 化（下方两条 user 行的 cwd 字段）：pushAssistantTexts 不解析行 cwd（实证：
+  // 其消费面无 cwd 解析，唯一行 cwd 消费者 readCwdFromTail 仅属 adoptOrphans——本段转录在
+  // cfg.dataDir，对 CCR_PROJECTS_ROOT=PROOT 沙盒扫描不可见，且有 15s 新鲜窗跳过；本段也不调
+  // adoptOrphans）；断言＝todos 回放/usage 水合/updated_at≈old157，行 cwd 零依赖
   writeFileSync(T157, [
-    JSON.stringify({ timestamp: iso(old157 - 60_000), type: "user", message: "水合回合", cwd: "/tmp" }),
+    JSON.stringify({ timestamp: iso(old157 - 60_000), type: "user", message: "水合回合", cwd: EV_CWD }),
     JSON.stringify({ timestamp: iso(old157 - 30_000), type: "assistant", message: { role: "assistant", usage: { input_tokens: 10, output_tokens: 5 }, model: "glm-test", content: [{ type: "tool_use", id: "c157", name: "TaskCreate", input: { subject: "水合任务", description: "d" } }] } }),
-    JSON.stringify({ timestamp: iso(old157), type: "user", message: { content: [{ type: "tool_result", tool_use_id: "c157", content: "Task #9 created successfully" }] }, cwd: "/tmp" }),
+    JSON.stringify({ timestamp: iso(old157), type: "user", message: { content: [{ type: "tool_result", tool_use_id: "c157", content: "Task #9 created successfully" }] }, cwd: EV_CWD }),
     // 尾随换行必须有：lastTs 扫描窗口截至 raw.lastIndexOf("\n")，缺末行换行会把
     // 最后一行（真实末次活动时刻）切出窗口（生产转录逐行 appendFileSync 恒带 \n）
   ].join("\n") + "\n", "utf-8");
   const id157 = "ext-cli-157";
-  mgr.ensureExternal(id157, "/tmp", "水合回合", "cli-157", old157 - 120_000);
+  // [bcr2 件⑨] (c) EV_CWD 化——位置参数形态。reconcile 两端真值警戒（#220 互审A 先例）核验：本段
+  // 无配位命中依赖——水合路径 reviveOnHydrate→findAliveCliProcess 三源（cli_pid/缓存/argv --resume）
+  // 均不含 cwd 配位（实现实证）；reconcilePidsFromCwd 侧卡 cwd 与真进程 cwd 需精确相等才配，
+  // 本机无 cwd=="/tmp" 亦无 cwd==EV_CWD 的 claude 进程（且同 cwd 多卡分组歧义整组不配）——
+  // 两值同构「不配位」，改后行为等价；断言＝todos/usage/updated_at≈old157
+  mgr.ensureExternal(id157, EV_CWD, "水合回合", "cli-157", old157 - 120_000);
   mgr.setExternalStatus(id157, "DONE", "完成");
   // 模拟重启回放态：updated_at = 真实最后活动（2h 前），水合内存表全空
   mgr.getExternal(id157)!.updated_at = old157;
