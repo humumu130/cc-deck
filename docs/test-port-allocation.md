@@ -142,6 +142,13 @@
 | 8942 | test-tauritrust | 无脚本直跑 | 非绑定（约定 4）实证落定——原「是否绑定待修 conn-stability 时一并核」挂起项销项（2026-12-02 conn-stability-probe-fix 复核与 r2 亲核〔互审 A P2〕一致）：全文件唯一「8942」命中＝:1 单号注释 `t-8942b92a`（非口值），实际钉口 CCR_PORT=8871（:41 startServer）——行保留为表成员计数锚 |
 | 18787 | test-m-graceful | 无脚本直跑 | 固定口落在随机带内（port-band-88xx-sweep 互审A P3-2 登记起；行号互审A P3-1 修正）；真绑定=:137 `net.createServer().listen(18787)`（CLI 探活依赖），:76 为 mock 参数值 |
 
+表尾注记（零口形态，2026-12-03 stuck-window-branch）：`relay/tests/test-bridge-stuckwindow.ts`
+为**零口**件——不 startServer/spawn 真 relay/无任何 listen（约定 4 之外的第三形态：纯
+cast 直驱 `sweepStuckInputs()`，会话经 `mgr.ensureExternal` 进程内直建），不入登记表
+（本表以绑定者为准）。`CCR_STUCK_AFTER_MS=11000` 组合旋钮自带给 env（与 test-bridge
+顶层 2000 互不干扰的前提＝两文件各自进程跑）；直跑 `cd relay && npx tsx
+tests/test-bridge-stuckwindow.ts`。
+
 ## 留单（改不动/待办）
 
 - **test-conn-stability spawn 路径断（已销项，2026-12-02 conn-stability-probe-fix）**：
