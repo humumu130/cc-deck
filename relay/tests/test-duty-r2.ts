@@ -56,6 +56,7 @@ async function main() {
   delete process.env.CCR_CWD;
   delete process.env.CCR_PM_DUTY; // 值守保持开启（本批对象——显式清掉继承面）
   try {
+    // 非绑定：mock 字面量（port 经 resolveEnvScope 分 sandbox 审计类，勿改 0）
     const cfg: RelayConfig = { port: 8797, token: "t", tokenGenerated: false, defaultCwd: "", model: "m", bridgeToken: "bt", dataDir: DATA, cloudUrls: [], cloudToken: "", cloudUrl: "", employeeConfigDir: null, accountToken: "" };
     const bus = new EventBus({ persistPath: join(DATA, "events.ndjson") });
     const mgr = new SessionManager(bus, cfg);

@@ -69,7 +69,7 @@ async function main() {
   delete process.env.CCR_CWD;
   try {
     const cfg: RelayConfig = {
-      // port 字面量非绑定（端口表约定 4，同 8797 folklore 形）——本套件不 startServer；
+      // port 字面量非绑定（端口表约定 4，原 folklore 形——mock 字面量批已全量标注）——本套件不 startServer；
       // 8803 的绑定者是 test-settings-ws C 块，登记见 docs/test-port-allocation.md（DEV-148 注记）
       port: 8803, token: "t", tokenGenerated: false, defaultCwd: "",
       model: "m", bridgeToken: "bt", dataDir: DATA,

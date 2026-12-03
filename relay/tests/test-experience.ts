@@ -453,7 +453,7 @@ section("\nS8 端到端：造条目→派单注入→回执申报→入库→bum
   appendExperience({ text: "本项目构建命令 pnpm build", kind: "fact", project_scope: ANCHOR, source: USER_SRC }, ORG);
   appendExperience({ text: "ui 角色专属经验（本单不命中）", kind: "practice", role_scope: "ui", project_scope: "global", source: USER_SRC }, ORG);
   const cfg: RelayConfig = {
-    port: 8797, token: "t", tokenGenerated: false, defaultCwd: "",
+    port: 8797, token: "t", tokenGenerated: false, defaultCwd: "", // 非绑定：mock 字面量（port 经 resolveEnvScope 分 sandbox 审计类，勿改 0）
     model: "test-model", bridgeToken: "bt", dataDir: DATA,
     cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
   };

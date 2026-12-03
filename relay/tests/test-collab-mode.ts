@@ -38,7 +38,7 @@ function mkManager(tag: string) {
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_CONFIG_FILE = join(CFG, "config.json");
   const cfg: RelayConfig = {
-    port: 8797, token: "t", tokenGenerated: false, defaultCwd: "",
+    port: 8797, token: "t", tokenGenerated: false, defaultCwd: "", // 非绑定：mock 字面量（port 经 resolveEnvScope 分 sandbox 审计类，勿改 0）
     model: "test-model", bridgeToken: "bt", dataDir: DATA,
     cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
   };

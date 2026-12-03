@@ -35,6 +35,7 @@ process.env.CCR_ORG_DIR = ORG;
 process.env.CCR_NO_TITLE_GEN = "1";
 process.env.CCR_STORAGE_READ_MODE = "json";
 try {
+  // 非绑定：mock 字面量（port 经 resolveEnvScope 分 sandbox 审计类，勿改 0）
   const cfg: RelayConfig = { port: 8797, token: "t", tokenGenerated: false, defaultCwd: "", model: "m", bridgeToken: "bt", dataDir: DATA, cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "" };
   const bus = new EventBus({ persistPath: join(DATA, "events.ndjson") });
   const mgr = new SessionManager(bus, cfg);
