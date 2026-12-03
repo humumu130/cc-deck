@@ -4,7 +4,7 @@
 // dispatch role 注入生效 ⑥X0 冷启动：builder tag 无观测首派降级不拒收（vs 无策展 tag 照拒）
 // 惯例对齐 test-cmode-batch2：fake agentFactory / CCR_ORG_DIR+CCR_DATA_DIR 隔离 / 断言累计。
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
@@ -39,7 +39,11 @@ const makeFakeFactory = () =>
     };
     setTimeout(() => {
       if (a.ended) return;
-      if (prompt !== undefined) lastDispatchPrompt = prompt;
+      // [rolebuilder-3fix A] 对齐 sendMessage 路径「派单」口径（原两路口径不对称）：deliverCallbackToPM
+      // （dfdacda2「交付必达」生产特性）会在 done→断言的 wait(150) 窗内以 [worker 已交付] 喂文经工厂
+      // 重建 fake leader——无过滤即覆写共享捕获单例（CAP#3 176 字符覆掉 CAP#2 派单 prompt → S5 三断言假红）。
+      // 喂文系 buildDeliverCallbackPrompt 三行拼装，无「派单」字样，口径两端可分。
+      if (prompt !== undefined && prompt.includes("派单")) lastDispatchPrompt = prompt;
       cb.onInit("sdk-" + a.id.slice(0, 8), model, "default");
       if (prompt !== undefined) setTimeout(() => { if (a.ended) return; cb.onStats({ files_changed: 1, lines_added: 1, lines_deleted: 0 }); cb.onTurnEnd(true, "success", 10); }, 10);
     }, 10);
@@ -49,6 +53,11 @@ const makeFakeFactory = () =>
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-roleb-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-roleb-"));
+  // [rolebuilder-3fix B] CCR_WT_ROOT 钉扎（对齐 org-defects 惯例）：dispatch-lock 兜底根缺省
+  // /private/tmp 机器全局——未钉时收口清锁扫描本机全部 cc-deck-w-* 兄弟 worktree（日志噪音＋
+  // 陈锁跨域清＋worktreeDirty git 探测延迟）。钉空沙盒根＝扫描面归零。
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-roleb-"));
+  let anchor1 = ""; // S5 建点、finally 清场（提升声明供两路引用）
   const prev = { ...process.env };
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_RESUME_PENDING_MS = "5000";
@@ -56,6 +65,7 @@ async function main() {
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_DATA_DIR = DATA;
+  process.env.CCR_WT_ROOT = WT_ROOT;
   process.env.CCR_X0_PROBE = "1";
   process.env.CCR_PERMISSION_POLICY = "off"; // P81 kill-switch off：自定义 role（visual-reviewer）不被 unknown_role_mapping 闸拒——岗位轴与权限轴正交的前提（词表外 role=岗位引用）
   delete process.env.CCR_CWD;
@@ -130,7 +140,7 @@ async function main() {
 
     // ================= S5 端到端：落库岗派单注入 =================
     console.log("S5 派单注入:");
-    const anchor1 = mkdtempSync(join(tmpdir(), "roleb-anchor-"));
+    anchor1 = mkdtempSync(join(tmpdir(), "roleb-anchor-"));
     const cg = mgr.orgAction("project-create", { name: "roleb 组", anchor: anchor1, tier: "正经立项" }) as { ok: boolean; data?: { group?: { id: string }; confirm?: { id: string }; needsConfirm: boolean } };
     const gid = cg.data?.group?.id ?? "";
     if (cg.data?.needsConfirm) await mgr.orgAction("confirm-decide", { confirm_id: cg.data.confirm?.id ?? "", approve: true, by: "u" });
@@ -160,6 +170,9 @@ async function main() {
 
   } finally {
     Object.keys(prev).forEach((k) => { process.env[k] = prev[k]; });
+    // [rolebuilder-3fix] TMPDIR 清场（org-defects r1 同款修法复制）：修前无 finally 清理，
+    // roleb 族每跑泄留（survey 顺手清零 18 项的病灶）。空串守卫=未建即 throw 的早退路径。
+    for (const d of [ORG, DATA, WT_ROOT, anchor1]) { if (d) try { rmSync(d, { recursive: true, force: true }); } catch {} }
   }
   console.log(`\n========== W-ROLE-BUILDER 套件：${pass} 通过 / ${fail} 失败 ==========`);
   process.exit(fail > 0 ? 1 : 0);
