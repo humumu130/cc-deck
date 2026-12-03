@@ -34,7 +34,9 @@
        `http.server.HTTPServer(("127.0.0.1", argv[1]))` 真绑定，同 diag 类手动脚本；
        9ebc25f2〔2026-11-28 #171〕入仓早于 sweep；r2 补登〔互审 A/B 双路 P1〕）；
      ②同带随机 8：`relay/tests/test-watchagent.ts:166-170`（18790+(pid%500)，in-proc
-       startServer）/`test-linkquality.ts:162-166`（18300+random(500)，startServer）/
+       startServer；pid%500 均匀性注记〔r2 复审 P3·记录性〕：pid 分配非独立均匀源，
+       跨 worktree 并行时模值分布无保证——下文 ~1/500 系单进程理想化口径）/
+       `test-linkquality.ts:162-166`（18300+random(500)，startServer）/
        `test-dutywire.ts:190-192`（18400+random(400)，startServer）/
        `test-reviewfindings.ts:246`（18800+random(400)，startServer）/`relay/scripts/
        repro-alive.ts:16`（18820+random(400)，脚本起真 relay、REPRO_PORT 可覆写）/
@@ -68,9 +70,11 @@
      均恰 1/2000；窄窗×窄窗 ≈17/2000：linkquality×dutywire、watchagent×reviewfindings、
      watchagent×repro-alive 各 1/500，reviewfindings×repro-alive 380/(400·400)≈1/421，
      watchagent×linkquality 10/(500·500)=1/25000、watchagent×dutywire 10/(500·400)=
-     1/20000，余 9 对窗不相交=0）。粗口径 C(20,2)/2000≈9.5% 仅量级参考（含 28 对不可能
-     互撞的固定-固定对；23 成员级联后 C(23,2)/2000≈12.7%）；test_serve 为 ECS 面不属本仓
-     矩阵，剔除则 189/2000≈9.45%/轮（其贡献 8+11=19/2000；23 成员时点剔除后 246/2000≈
+     1/20000，余 9 对窗不相交=0）。粗口径 C(20,2)/2000≈9.5% 仅量级参考（**取轴＝C(n,2)
+     全成员全对**：含 28 对不可能互撞的固定-固定对、含 test_serve；23 成员级联后
+     C(23,2)/2000≈12.7%）；test_serve 为 ECS 面不属本仓矩阵，剔除则 189/2000≈9.45%/轮
+     （**取轴＝逐对精确求和、剔除 test_serve**——与 9.5% 非同轴不可直接比较，同轴对照
+     为 10.4%〔精确求和·含 test_serve〕；其贡献 8+11=19/2000；23 成员时点剔除后 246/2000≈
      12.3%/轮，贡献 8+14=22/2000——见文末级联补算注记）。10.4%（23 成员 13.4%）≈旧带
      固定口地带撞口 5.5% 的 1.9×（23 成员 2.4×）——「在住者彼此」轴非改善反劣化（窄窗
      堆叠＋固定口增至 8＋随机绑定者 12→15）；新带的
@@ -99,7 +103,7 @@
    WRITE_MODE/SESSION_IMPORT/BOOT_FROM/EVENTS_ARCHIVE〕，`CCR_PORT` 置入只落未知键
    warn 被忽略、到不了 `loadConfig`，该 folklore 通道已断），套件自钉 env 才是确定性来源。
    **test-bridge 覆写键＝`CCR_TEST_PORT`（#220 迁移登记，2026-12-02）**：
-   `test-bridge.ts:65` 强赋值
+   `test-bridge.ts:73` 强赋值
    `process.env.CCR_PORT = process.env.CCR_TEST_PORT || "8798"`（仓内自钉 8798，
    外部 `CCR_PORT` 不再穿透）；并行错开：`CCR_TEST_PORT=x npm run test:bridge`（须在
    `relay/` 目录下执行——test:bridge script 挂 relay/package.json，仓根无此键）。
@@ -123,7 +127,7 @@
 | 8792/8793 | test-delta-projection | matrix | 桥/relay |
 | 8795/8796 | test-relfix-s4＋test-xmsg-e2e | 无脚本直跑/watch | 桥 8795＋LAN relay 8796；**8796 同口两绑定者**（#225 回执超范围发现＋互审B 亲核、2026-12-02 port-ledger-increment 登记）：test-xmsg-e2e 桥腿真绑定（`test-xmsg-e2e.ts:47` `BRIDGE_PORT=8796`，startCloudServer）——与 relfix-s4 LAN relay 本机并行即互撞（EADDRINUSE/静默串台面）；是否迁口裁决留后续单，本行仅登记事实 |
 | 8797 | test-cloud | matrix | 桥；17+ 套件 cfg 字面量 8797 不绑定——已批行尾标注「非绑定：mock 字面量」（2026-12-03 cfg-8797-sweep；值保留勿改 0，见约定 4 resolveEnvScope 注记） |
-| 8798 | test-005-cloud＋test-bridge | watch/matrix | 桥；**同口两绑定者**：test-bridge #220 起仓库内自钉 8798（`test-bridge.ts:65` CCR_PORT 强赋值；原「经 relay-env.json 落此口、非仓库内绑定」口径已过时）——与 test-005-cloud（watch 层常驻口）本机并行即 EADDRINUSE，错开走 `CCR_TEST_PORT`（约定 3） |
+| 8798 | test-005-cloud＋test-bridge | watch/matrix | 桥；**同口两绑定者**：test-bridge #220 起仓库内自钉 8798（`test-bridge.ts:73` CCR_PORT 强赋值；原「经 relay-env.json 落此口、非仓库内绑定」口径已过时）——与 test-005-cloud（watch 层常驻口）本机并行即 EADDRINUSE，错开走 `CCR_TEST_PORT`（约定 3） |
 | 8799 | test-ws | matrix | `CCR_PORT` 口；原 8799 五家互撞（account/approve-card/clidead/fb14/snapshot-parity），DEV-130 已迁出五家（snapshot-parity 的 8799 relay 腿同批迁 8842——DEV-130 审查 P3-1 记数笔误，DEV-136 改） |
 | 8801/8802 | test-settings-ws | matrix | spawn 真 relay 三块之 A/B（startServer 进程退出即释放）；DEV-136 实勘补登 |
 | 8803 | test-settings-ws | matrix | C 块 spawn 真 relay（startServer 进程退出即释放）。原与 test-readonlykill（tmux 腿）同口两绑定者（DEV-136 实勘补登）——DEV-148 迁 readonlykill 去随机段（约定 1），复归一口一套件；boardlife cfg 字面量 8803 不绑定（约定 4，代码注记在案） |
@@ -188,9 +192,13 @@ cast 直驱 `sweepStuckInputs()`，会话经 `mgr.ensureExternal` 进程内直�
   为 DEV-136 补登，表建时点 19）→ **22/400=5.5%**（建表时点 19/400=4.75%；原句 20/400=5%
   建表时点口径但与现行表不符且不可复现，已废）。已全部迁入约定 1 的 18000-19999 段
   （在住者全景与聚合轴见约定 1 带内在住者注记）。
-  复扫口径（互审 B P3-②＋r2 补 18xxx 宽式，可复现）：双模式全仓扫描＋逐条甄别——旧带
-  `8[89][0-9][0-9]`（88xx/89xx）＋新带 `\b1[89][0-9]{3}\b`（18000-19999；r1 旧宽式对
-  18xxx 结构性失明＝18731-33 漏网根因，r2 补）。旧带甄别剔除项同前——mDNS feed 数据
+  复扫口径（互审 B P3-②＋r2 补 18xxx 宽式＋下划线式，可复现）：三模式全仓扫描＋逐条
+  甄别——旧带 `8[89][0-9][0-9]`（88xx/89xx）＋新带 `\b1[89][0-9]{3}\b`（18000-19999；
+  r1 旧宽式对 18xxx 结构性失明＝18731-33 漏网根因，r2 补）＋下划线式 `1[89]_[0-9]{3}`
+  （TS 数值分隔符形态 18_000-19_999——宽式对其同样结构性失明，r2 复审 P3 增补；
+  2026-12-03 misc-p3-sweep 实扫：两命中均④类非口值〔ctxwm:100 复现＋
+  268-cloud-watchdog:394 假时钟毫秒新归类〕，旧带下划线式 `8[89]_[0-9][0-9]` 补扫
+  零命中）。旧带甄别剔除项同前——mDNS feed 数据
   字段（`test-lan-peers.ts:378`，非绑定不动）、cfg 字面量非绑定（约定 4）、ECS 远端面、
   UUID/SHA 干扰——→ 88xx/89xx 随机绑定残留为零（r1 结论维持）。r2 新带重扫（代码面
   ts/tsx/mjs/js/sh/py/json/yml，排除 node_modules/.git/本文件；md 文档面命中仅审计/
@@ -200,7 +208,9 @@ cast 直驱 `sweepStuckInputs()`，会话经 `mgr.ensureExternal` 进程内直�
   18999／inject-probe:36 18996／gatefix:27 18997／273-askuser:86 18973／273-askuser-e2e:28
   18974／watchagent:199 18995 与 :309 18790 客户端定位 env／reviewfindings:237
   mkCfg(18855)／dutywire:298 mkCfg(18810)）；④数值巧合非口值（ctxwm:100 18_694 token
-  水位断言、bench-read-mode:27/:35 19193 行数注释、engine-brand:28 与 session-domain.js:1386
+  水位断言、268-cloud-watchdog:394 19_999 假时钟毫秒〔下划线式 2026-12-03 新命中归类〕、
+  bench-read-mode:27/:35/:202 19193 行数注释〔:202=eventsDesc 描述串第三处，r2 复审 P3
+  补枚举〕、engine-brand:28 与 session-domain.js:1386
   SVG 路径坐标内 19724、nacl.js 19914/18958 密码库常量）；⑤构建产物镜像（desktop-tauri
   resources/relay.mjs 同 nacl 两值，纯产物面）。
   留观（互审 B P3-④）：6 迁移套件无 port 断言——日后若加 startServer/spawn 绑定口，

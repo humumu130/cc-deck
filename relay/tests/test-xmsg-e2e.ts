@@ -23,6 +23,9 @@ import { runMigrations } from "../src/storage/migrator.js";
 import { migrations } from "../src/storage/schema.js";
 
 let failures = 0;
+// 形态注记（#225 互审B P3）：本 assert 为非抛型——console.error＋failures++＋exitCode=1，
+// 失败后继续跑（有意收集全部断言结果：三机长链路首红即停会丢后半段证据）；判定以
+// FAIL 计数/exitCode 为准，非首红即停。
 function assert(cond: boolean, msg: string): void {
   if (!cond) {
     console.error(`FAIL: ${msg}`);
@@ -200,6 +203,10 @@ const peers = [A, B, D];
 // top-level await 中途 throw/未决 rejection 时 Node 直接退进程、尾部收尾段不可达——
 // exit 钩子兜底 kill（settings-ws:148 信号转发先例同款；Node 对默认处置的 SIGINT/
 // SIGTERM 不跑 exit 钩子，先转发 exit 才进钩子）。
+// 依赖面注记（#225 互审B P3）：上述「信号→exit→钩子」链的设计形态＝npm run 腿（本键在
+// watch 层，sweep:watch/本地 npm run）——SIGINT/SIGTERM 先到 npm 父进程再转发子进程树，
+// 实测真杀全 peer；直跑 npx tsx（无 npm 父进程）时信号拓扑不同（无转发层），非护栏
+// 设计形态，跑本套件统一走 npm run。
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => process.exit(1));
 process.on("exit", () => {
   for (const p of peers) { try { p.proc?.kill("SIGTERM"); } catch { /* 已退 */ } }
