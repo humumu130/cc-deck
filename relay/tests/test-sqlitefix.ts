@@ -65,7 +65,7 @@ async function main(): Promise<void> {
 
   console.log("D. 行为验证（真 sqlite 档：短路耗时+失配重导入+域缓存同引用）");
   {
-    const { ensureStore, readDispatchFromDbCached, flushShadowImportForTest, isShadowImportPending } = await import("../src/storage/read-mode.js");
+    const { ensureStore, readDispatchFromDbCached, flushShadowImportForTest, isShadowImportPending, projectGroupsFromDb } = await import("../src/storage/read-mode.js");
     const root = mkdtempSync(join(tmpdir(), "sqlitefix-"));
     const dataDir = join(root, "data");
     const orgDir = join(root, "org");
@@ -106,7 +106,7 @@ async function main(): Promise<void> {
       const thirdPort = ensureStore({ dataDir, orgDir, tasksDir: join(dataDir, "tasks") });
       const thirdMs = Date.now() - t2;
       assert(thirdPort === port, `失配轮仍回缓存端口（第三轮 ${thirdMs}ms——重导入后台化，读路径恒零同步导入）`);
-      assert(isShadowImportPending(dataDir), "源变失配重导入已调度（touch 后 pending 立真——新鲜度语义不破：源变必触发重导入）");
+      assert(isShadowImportPending(dataDir), "源变失配重导入已调度（实证力=调度面：touch 后 pending 立真；重导入跑完未吞由下一条 flush 断言合证——不虚标单条实证力）");
       await flushShadowImportForTest(dataDir);
       assert(!isShadowImportPending(dataDir), "失配重导入跑完未吞（flush 后 pending 清——重导入闭环）");
       // dispatch 域缓存（sqlitefix-R1 P2④ 口径更新）：出口恒 slice 拷贝（防调用方
@@ -121,6 +121,71 @@ async function main(): Promise<void> {
       utimesSync(join(orgDir, "dispatch-log.ndjson"), now, new Date(now.getTime() + 2000));
       const r3 = readDispatchFromDbCached(port, { dataDir, orgDir });
       assert(JSON.stringify(r3) !== JSON.stringify(r1) || r3 !== r1, "dispatch-log 变更后缓存失效重查（mtime 变→新签名）");
+      // ===== 源损坏隔离断言契约（#237 互审B 探针 3 盲面：流程闭环 ≠ 内容对） =====
+      // 盲面实锤（review-sqlitefix-timing-harden-B.md）：corrupt org.json → pending 照常闭环、
+      // 签名照推、短路照命中，而导入内容未更新——「flush 后 pending 清」证流程闭环证不了
+      // 内容对。产品侧隔离语义（import-org.ts「源损坏隔离」分支）：曾成功导入的源本轮
+      // bad-json → 判源损坏，跳过本域导入保留库内旧快照＋落 loss＋不写 checkpoint（修复后
+      // 自动重扫）。升为显式断言契约：①隔离触发（旧快照保真+loss 落账+无 checkpoint）
+      // ②恢复腿（有效源恢复后内容更新——隔离非楔死）。
+      // 注：本腿自带内容铺设轮——上方原 fixture 的 g1 写在 org.json 的 groups 键里，但导入
+      // 消费面组事实源是 projects.json（org.json 只锚 Leader），原库内容恒空（盲面的更深
+      // 一层：既有断言从未证过内容）。铺设轮建立真基线后再腐蚀，不动既有 fixture。
+      const orgJsonPath = join(orgDir, "org.json");
+      // 内容铺设轮：org.json 全有效形（Leader 锚）＋projects.json 组事实源 g1 → 库内有真内容
+      writeFileSync(orgJsonPath, JSON.stringify({ version: 1, leader_session_id: "sqlitefix-leader-sid", created_at: 1700000000000 }), "utf-8");
+      writeFileSync(join(orgDir, "projects.json"), JSON.stringify({ groups: [{ id: "g1", name: "短路验", anchor_dir: "/tmp/sqlitefix-anchor-g1", status: "active", tier: "正经立项" }] }), "utf-8");
+      utimesSync(orgJsonPath, now, new Date(now.getTime() + 2500));
+      utimesSync(join(orgDir, "projects.json"), now, new Date(now.getTime() + 2500));
+      ensureStore({ dataDir, orgDir, tasksDir: join(dataDir, "tasks") });
+      await flushShadowImportForTest(dataDir);
+      assert(!isShadowImportPending(dataDir), "内容铺设轮闭环（flush 后 pending 清——隔离断言真基线就绪）");
+      const preGroups = projectGroupsFromDb(port);
+      assert(preGroups.some((g) => g.id === "g1" && g.name === "短路验"), "隔离前基线：库内含 g1（铺设轮落库成功——「保真」才有对照物）");
+      const preLeader = port.query<{ n: number }>("SELECT COUNT(*) AS n FROM member WHERE business_role = 'leader'")[0]?.n ?? 0;
+      assert(preLeader === 1, "隔离前基线：Leader member 在场（org.json 有效锚已导入）");
+      const ckptCols = "mtime_ms, line_count, line_offset, updated_at";
+      const ckptBefore = port.query<{ mtime_ms: number; line_count: number; line_offset: number; updated_at: number }>(
+        `SELECT ${ckptCols} FROM import_checkpoint WHERE path = ?`, [orgJsonPath])[0];
+      assert(ckptBefore != null, "隔离前基线：org.json checkpoint 在场（「曾成功导入过」判据成立——隔离分支前置条件）");
+      // 腐蚀腿：只腐蚀 org.json（projects.json 组事实源保持有效）＋touch（mtime 变必过签名短路）
+      writeFileSync(orgJsonPath, '{"corrupted": not-json', "utf-8");
+      utimesSync(orgJsonPath, now, new Date(now.getTime() + 3000));
+      ensureStore({ dataDir, orgDir, tasksDir: join(dataDir, "tasks") });
+      assert(isShadowImportPending(dataDir), "腐蚀轮重扫已调度（mtime 失配 pending 立真——隔离分支同样走重扫调度面）");
+      await flushShadowImportForTest(dataDir);
+      assert(!isShadowImportPending(dataDir), "腐蚀轮流程闭环（flush 后 pending 清——B 审盲面本身：此断言证不了内容对，内容对由下三条契约证）");
+      const corruptGroups = projectGroupsFromDb(port);
+      assert(corruptGroups.some((g) => g.id === "g1" && g.name === "短路验") && corruptGroups.length === preGroups.length,
+        "契约①a 源损坏隔离：旧快照保真（腐蚀源不清域不更新，g1 原样在库）");
+      const corruptLeader = port.query<{ n: number }>("SELECT COUNT(*) AS n FROM member WHERE business_role = 'leader'")[0]?.n ?? 0;
+      assert(corruptLeader === 1, "契约①a-2 成员面同保真：Leader member 未被清域（隔离保五表域整体，非仅 group 表）");
+      const corruptLoss = port.query<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM import_loss WHERE source_path = ? AND reason = 'source-corrupted'", [orgJsonPath])[0]?.n ?? 0;
+      assert(corruptLoss >= 1, "契约①b loss 落账：import_loss 出现 reason='source-corrupted' 行（source_path 定位 org.json）");
+      const ckptAfter = port.query<{ mtime_ms: number; line_count: number; line_offset: number; updated_at: number }>(
+        `SELECT ${ckptCols} FROM import_checkpoint WHERE path = ?`, [orgJsonPath])[0];
+      assert(ckptAfter != null && ckptAfter.mtime_ms === ckptBefore?.mtime_ms && ckptAfter.line_count === ckptBefore?.line_count
+        && ckptAfter.updated_at === ckptBefore?.updated_at,
+        "契约①c 不落 checkpoint：位标行保持成功导入旧值（未新写未覆写——「修复后自动重扫」语义）");
+      // 恢复腿：源修复＋内容变更 → 隔离非楔死。org.json 写回全有效形（Leader 锚原样）；
+      // 组内容换 id/name（g2）改内容——域重灌落地后投影反映新内容。
+      writeFileSync(orgJsonPath, JSON.stringify({ version: 1, leader_session_id: "sqlitefix-leader-sid", created_at: 1700000000000 }), "utf-8");
+      writeFileSync(join(orgDir, "projects.json"), JSON.stringify({ groups: [{ id: "g2", name: "恢复验", anchor_dir: "/tmp/sqlitefix-anchor-g1", status: "active", tier: "正经立项" }] }), "utf-8");
+      utimesSync(orgJsonPath, now, new Date(now.getTime() + 5000));
+      utimesSync(join(orgDir, "projects.json"), now, new Date(now.getTime() + 5000));
+      ensureStore({ dataDir, orgDir, tasksDir: join(dataDir, "tasks") });
+      await flushShadowImportForTest(dataDir);
+      assert(!isShadowImportPending(dataDir), "恢复轮闭环（flush 后 pending 清）");
+      const recoveredGroups = projectGroupsFromDb(port);
+      assert(recoveredGroups.some((g) => g.id === "g2" && g.name === "恢复验") && !recoveredGroups.some((g) => g.id === "g1"),
+        "契约② 隔离可恢复：有效源恢复后内容更新（g2 进 g1 出——域重灌落地，非永久楔死）");
+      const recoveredLeader = port.query<{ n: number }>("SELECT COUNT(*) AS n FROM member WHERE business_role = 'leader'")[0]?.n ?? 0;
+      assert(recoveredLeader === 1, "恢复轮编制面健康：域重灌后 Leader member 重建在场（恢复是重灌不是丢数据）");
+      const residualLoss = port.query<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM import_loss WHERE source_path IN (?, ?, ?)",
+        [orgJsonPath, join(orgDir, "projects.json"), join(orgDir, "confirms.json")])[0]?.n ?? 0;
+      assert(residualLoss === 0, "恢复轮 loss 清账：域重扫按源清旧 loss（源损坏告警随修复消账，非永久残留）");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
