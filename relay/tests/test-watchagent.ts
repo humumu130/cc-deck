@@ -41,8 +41,11 @@ function assert(cond: boolean, msg: string): void {
 
 const DATA = mkdtempSync(join(tmpdir(), "ccr-watchagent-"));
 const ORG = mkdtempSync(join(tmpdir(), "ccr-watchagent-org-"));
+// wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-watchagent-wt-"));
 process.env.CCR_DATA_DIR = DATA;
 process.env.CCR_ORG_DIR = ORG;
+process.env.CCR_WT_ROOT = WT_ROOT;
 process.env.CCR_ORG_BIN_DIR = join(ORG, "bin", "org"); // 沙盒物化面（否则 CCR_ORG_DIR 在场返回 null 不碰生产 bin）
 process.env.CCR_STORAGE_READ_MODE = "json";
 process.env.CCR_PERMISSION_POLICY = "off"; // 生产现态（P81-9）——自由 role 名可达知识轴

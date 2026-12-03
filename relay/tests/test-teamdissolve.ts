@@ -45,6 +45,8 @@ async function main() {
   const prev = { ...process.env };
   process.env.CCR_ORG_DIR = mkdtempSync(join(tmpdir(), "ccr-org-td-"));
   process.env.CCR_DATA_DIR = DATA;
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  process.env.CCR_WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-td-"));
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_CLOUD_URL = "";

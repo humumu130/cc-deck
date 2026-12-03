@@ -80,11 +80,14 @@ async function main() {
   // 归档写真实 ~/.cc-deck/artifacts/dispatch-runs/（夹具泄真目录）；本断言组要读
   // terminal-stats，顺带把泄真修掉
   const ART = mkdtempSync(join(tmpdir(), "ccr-art-prchip-"));
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-prchip-"));
   const prev = { ...process.env };
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_DATA_DIR = DATA;
   process.env.CCR_ARTIFACTS_DIR = ART;
+  process.env.CCR_WT_ROOT = WT_ROOT;
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_PM_DUTY = "0";
   delete process.env.CCR_CWD;

@@ -72,14 +72,18 @@ const makeFakeFactory = (created: SpawnRec[]) =>
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-prbf-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-prbf-"));
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-prbf-"));
   const prevOrg = process.env.CCR_ORG_DIR;
   const prevTitleGen = process.env.CCR_NO_TITLE_GEN;
   const prevCwdEnv = process.env.CCR_CWD;
   const prevReadMode = process.env.CCR_STORAGE_READ_MODE;
   const prevTier = process.env.CCR_AUTO_TIER_PATROL;
+  const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_NO_TITLE_GEN = "1";
+  process.env.CCR_WT_ROOT = WT_ROOT;
   process.env.CCR_AUTO_TIER_PATROL = "auto";
   delete process.env.CCR_CWD;
   try {
@@ -251,6 +255,7 @@ async function main() {
     if (prevCwdEnv === undefined) delete process.env.CCR_CWD; else process.env.CCR_CWD = prevCwdEnv;
     if (prevReadMode === undefined) delete process.env.CCR_STORAGE_READ_MODE; else process.env.CCR_STORAGE_READ_MODE = prevReadMode;
     if (prevTier === undefined) delete process.env.CCR_AUTO_TIER_PATROL; else process.env.CCR_AUTO_TIER_PATROL = prevTier;
+    if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT; else process.env.CCR_WT_ROOT = prevWtRoot;
     rmSync(ORG, { recursive: true, force: true });
     rmSync(DATA, { recursive: true, force: true });
   }

@@ -19,11 +19,14 @@ import { readDutyReviewed, markDutyReviewed, parseDutyReceipt } from "../src/lea
 
 const ORG = mkdtempSync(join(tmpdir(), "dbo-org-"));
 const DATA = mkdtempSync(join(tmpdir(), "dbo-data-"));
+// wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+const WT_ROOT = mkdtempSync(join(tmpdir(), "dbo-wt-"));
 process.env.CCR_ORG_DIR = ORG;
 process.env.CCR_DATA_DIR = DATA;
 process.env.CCR_NO_TITLE_GEN = "1";
 process.env.CCR_STORAGE_READ_MODE = "json";
 process.env.CCR_PM_DUTY = "1";
+process.env.CCR_WT_ROOT = WT_ROOT;
 
 let pass = 0, fail = 0;
 const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " + n); } else { fail++; console.error("FAIL: " + n); } };

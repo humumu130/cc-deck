@@ -26,11 +26,14 @@ try {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-dv-org-"));
   const ANCHOR = mkdtempSync(join(tmpdir(), "ccr-dv-anchor-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-dv-data-"));
-  const saved = ["CCR_ORG_DIR", "CCR_STORAGE_READ_MODE", "CCR_DATA_DIR", "CCR_NO_MDNS"];
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-dv-wt-"));
+  const saved = ["CCR_ORG_DIR", "CCR_STORAGE_READ_MODE", "CCR_DATA_DIR", "CCR_NO_MDNS", "CCR_WT_ROOT"];
   const prev: Record<string, string | undefined> = {};
   for (const k of saved) prev[k] = process.env[k];
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_STORAGE_READ_MODE = "json";
+  process.env.CCR_WT_ROOT = WT_ROOT;
 
   const created: { prompt: string | undefined; cb: AgentCallbacks }[] = [];
   const fakeFactory = (_cwd: string, _model: string, cb: AgentCallbacks, prompt: string | undefined): AgentLike => {

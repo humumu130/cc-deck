@@ -77,6 +77,9 @@ function mkCfg(port: number, dataDir: string): RelayConfig {
   };
 }
 
+// wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）——
+// 模块顶一次钉满全程：mkFixture 的 partial prev 快照不含此键，场景 cleanup 不会还原走
+process.env.CCR_WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-pmseat-"));
 let seq = 0;
 function mkFixture(dirs: string[]): {
   mgr: SessionManager; extInputs: { sid: string; text: string }[];

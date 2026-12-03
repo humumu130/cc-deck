@@ -56,17 +56,21 @@ const makeFakeFactory = () =>
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-s2-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-s2-"));
+  // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-s2-"));
   const prevs: Record<string, string | undefined> = {
     CCR_ORG_DIR: process.env.CCR_ORG_DIR,
     CCR_STORAGE_READ_MODE: process.env.CCR_STORAGE_READ_MODE,
     CCR_NO_TITLE_GEN: process.env.CCR_NO_TITLE_GEN,
     CCR_CWD: process.env.CCR_CWD,
     CCR_PORT: process.env.CCR_PORT,
+    CCR_WT_ROOT: process.env.CCR_WT_ROOT,
   };
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_PORT = "8792";
+  process.env.CCR_WT_ROOT = WT_ROOT;
   delete process.env.CCR_CWD;
   try {
     const cfg: RelayConfig = {
