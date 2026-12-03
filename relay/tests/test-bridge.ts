@@ -1891,7 +1891,7 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
 
   // a) 创建两个托管会话：A 正常 init；B 不 init（无 relay_session_id 的恢复拒绝路径）
   mgr.setAgentFactory(makeFakeFactory());
-  const createA = send("COMMAND_CREATE", { cwd: process.cwd(), prompt: "#49 置顶会话 A" });
+  const createA = send("COMMAND_CREATE", { cwd: EV_CWD, prompt: "#49 置顶会话 A" });
   const ackA = await waitAck(createA);
   assert(ackA.ok === true && typeof ackA.session_id === "string", "46a 托管会话 A 创建（工厂缝，无真 CLI）");
   const sidA = ackA.session_id!;
@@ -1900,7 +1900,7 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   assert(!!sdkA, "46a relay_session_id 已登记");
 
   initMode = "noinit";
-  const createB = send("COMMAND_CREATE", { cwd: process.cwd(), prompt: "#49 置顶会话 B" });
+  const createB = send("COMMAND_CREATE", { cwd: EV_CWD, prompt: "#49 置顶会话 B" });
   const ackB = await waitAck(createB);
   assert(ackB.ok === true && typeof ackB.session_id === "string", "46b 托管会话 B 创建（不 init 形态）");
   const sidB = ackB.session_id!;
@@ -2193,7 +2193,7 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   // ① 死 pid + 无 SessionEnd → disconnected（卡片保留）。cliHostAlive 是真探测，不吃假注入器逃生门
   const dead = spawn(process.execPath, ["-e", "process.exit(0)"]);
   await new Promise<void>((r) => dead.once("exit", () => r()));
-  await hook({ event: "UserPromptSubmit", session_id: "cli-46", prompt: "僵尸会话", cli_pid: dead.pid, cwd: "/tmp", permission_mode: "bypassPermissions" });
+  await hook({ event: "UserPromptSubmit", session_id: "cli-46", prompt: "僵尸会话", cli_pid: dead.pid, cwd: EV_CWD, permission_mode: "bypassPermissions" }); // [bcr 件①] #220 互审B 门邻字面量清池：原 "/tmp"（无尾斜杠）恰不命中 isSandboxCwd 的 /^\/(private\/)?tmp\//——靠正则尾斜杠差异漏网未归一，判定门一收紧即静默吞事件；EV_CWD 假路径彻底免疫
   await wait(150);
   assert(mgr.snapshot().find((s) => s.session_id === extId("cli-46"))?.status === "WORKING", "46 zombie starts WORKING");
   process.env.CCR_DEAD_SWEEP = "1";
@@ -2212,7 +2212,7 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   await wait(150);
   const sc46 = appleLog().find((x) => x.includes("claude --resume"));
   assert(!!sc46, "46 resume spawns claude --resume in new Terminal tab");
-  assert(sc46!.includes("cd '/tmp' &&"), "46 resume cds to original cwd");
+  assert(sc46!.includes(`cd '${EV_CWD}' &&`), "46 resume cds to original cwd");
   assert(sc46!.includes("--permission-mode 'bypassPermissions'"), "46 resume mirrors permission mode");
   assert((mgr.snapshot().find((s) => s.session_id === extId("cli-46"))?.pending_inputs ?? []).some((p) => p.text === "恢复一下"), "46 resume msg echoed in pending");
 
@@ -2602,7 +2602,7 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   writeFileSync(sheet184, JSON.stringify({
     id: id184, title: "#184 推送测试", created_at: Date.now(),
     rows: [{ task: "#184", item: "状态推送", criteria: "提交后收 ACCEPTANCES_UPDATED" }],
-    notes: "", cwd: process.cwd(),
+    notes: "", cwd: EV_CWD, // [bcr 件⑤] cwd 元数据归一假路径：acceptance.ts 现无 cwd 消费（导入批后续对齐），防 worktree 跑时单据携带命中 isSandboxCwd 的真实路径
   }));
   // 独立 ws（不受前面段落 socket 生命周期影响）：先验 SNAPSHOT 待填态
   const w184 = new WebSocket(`ws://127.0.0.1:${cfg.port}/ws?token=${cfg.token}`);
@@ -2696,7 +2696,7 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   const wd189 = () => uniq189(events.filter((e) => e.type === "WATCHDOG" && e.session_id === sid189));
 
   // a) 创建：正常 init、停在 WORKING（无 onTurnEnd）
-  const c189 = await waitAck(send("COMMAND_CREATE", { cwd: process.cwd(), prompt: "#189 互斥窗测试" }));
+  const c189 = await waitAck(send("COMMAND_CREATE", { cwd: EV_CWD, prompt: "#189 互斥窗测试" })); // [bcr 件④] COMMAND payload 残留清池（r1 件③）：worktree 跑时 process.cwd() 命中 isSandboxCwd，会话事件流落护栏吞区
   assert(c189.ok === true && typeof c189.session_id === "string", "189a 托管会话创建（工厂缝，无真 CLI）");
   sid189 = c189.session_id!;
   await wait(150);
