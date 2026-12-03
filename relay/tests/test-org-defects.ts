@@ -391,10 +391,10 @@ async function main() {
     // ---------- 收尾 ----------
     console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
     // [orgdefects-cleanup r2] 清理自证断言（P1-2 验证法重证）：finally 清场后 lstat 级复核
-    // 五路径零残留——lstatSync 不跟随符号链接，悬空链（实体已删）也能如实计数；旧
+    // 七路径零残留（[orgdefects-cleanup r3 审查P3]订正：原「五路径」计数漂移，实为四基＋advData＋physWt＋advWt 链）——lstatSync 不跟随符号链接，悬空链（实体已删）也能如实计数；旧
     // existsSync/find -type d 系 stat 跟随式判定，悬空链上恒 false＝r1 回执虚证的盲区根源。
     // 本断言组自身不动文件系统（只读复核），置于 return 前即 finally 之前跑没意义（还没清），
-    // 故以闭包形态延后到 finally 尾执行（见 finally 内 verifyClean）。
+    // 故以闭包形态延后到 finally 之后执行（尾部 .then 回调内调用——[orgdefects-cleanup r3 审查P3]订正：原「finally 尾执行/见 finally 内 verifyClean」系措辞漂移，finally 内无此调用点）。
     const verifyClean = () => {
       const paths = [ORG, DATA, WT_ROOT, ART, advData, physWt, advWt].filter((p) => p !== "");
       const leaked = paths.filter((p) => { try { lstatSync(p); return true; } catch { return false; } });
