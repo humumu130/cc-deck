@@ -78,6 +78,12 @@ async function main() {
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-defects-"));
   const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-defects-"));
   const ART = mkdtempSync(join(tmpdir(), "ccr-art-defects-"));
+  // [orgdefects-cleanup 件①] adv2 段三路径（advData/physWt/advWt）提升声明：原清理只在
+  // try 尾两行（throw 路径漏）且 physWt 实体目录全代码无 rmSync（advWt 系其符号链接，
+  // rmSync 不跟随、删链不删实体）——归口 finally 统一清（建点仍在 try 内原位，两路全覆盖）。
+  let advData = "";
+  let physWt = "";
+  let advWt = "";
   const prev = { ...process.env };
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_ORG_DIR = ORG;
@@ -294,22 +300,22 @@ async function main() {
         child.stdin.write(`refs/heads/feat/x 0000000000000000000000000000000000000000 ${remoteRef} 1111111111111111111111111111111111111111\n`);
         child.stdin.end();
       });
-    const advData = mkdtempSync(join(tmpdir(), "ccr-adv2-data-"));
+    advData = mkdtempSync(join(tmpdir(), "ccr-adv2-data-"));
     // B 档攻击可移植复刻（CI 修：Linux /tmp 非符号链接——旧写法赌 macOS 形态在 CI 恒假阳性）：
     // 自建「物理目录 + 逻辑别名符号链接」对，双平台等价复现绕闸场景
-    const physWt = mkdtempSync(join(tmpdir(), "ccr-adv2-phys-"));
-    const advWt = physWt + "-link";
+    physWt = mkdtempSync(join(tmpdir(), "ccr-adv2-phys-"));
+    advWt = physWt + "-link";
     symlinkSync(physWt, advWt);
     const rBypass = await runHook(advWt, { CCR_DATA_DIR: advData, CCR_WT_ROOT: physWt });
     assert(rBypass.code !== 0 && rBypass.stderr.includes("越权收割拦截"), `B 档绕过路径（符号链接 cwd）被拦（rc=${rBypass.code}——pwd -P 物理化双比对）`);
     const hvPath = join(advData, "harvest-violations.ndjson");
     assert(existsSync(hvPath) ? readFileSync(hvPath, "utf-8").includes(physWt) : true, "审计行记物理路径（pwd_p）——逻辑别名入档即钉死（文件缺席时前断言已失败，此处防崩）");
-    const rPm = await runHook(ORG, { CCR_DATA_DIR: advData, CCR_WT_ROOT: "/private/tmp" }); // ORG 在 /var/folders（wt 外）=PM 主仓形态
+    const rPm = await runHook(ORG, { CCR_DATA_DIR: advData, CCR_WT_ROOT: "/private/tmp" }); // ORG 在 /var/tmp（wt 外）=PM 主仓形态（[orgdefects-cleanup 件②]订正：#220 ③起 ORG 基 /var/tmp，原「/var/folders」为迁移前陈旧注释）
     assert(rPm.code === 0, `PM 主仓路径（wt 外）不受误拦（rc=${rPm.code}）`);
     const rRole = await runHook(ORG, { CCR_DATA_DIR: advData, CC_ORG_ROLE: "worker" }); // env 位=worker 在任何 cwd
     assert(rRole.code !== 0, "CC_ORG_ROLE=worker 全域拦（env 位第二判据）");
     const rTag = await runHook(advWt, { CCR_DATA_DIR: advData, CCR_WT_ROOT: "/private/tmp" }, "refs/tags/v1.0");
-    assert(rTag.code === 0, "tag push 不受限（三态回归：dev/main 拦、tag 放、PM 放）");
+    assert(rTag.code === 0, "tag push 不受限（四态回归：worktree 路径面拦、CC_ORG_ROLE env 面拦、PM 主仓放、tag 放——[orgdefects-cleanup 件②]订正：原「三态」少计 env 面拦断言）");
 
     console.log("返工② P0-② 锁原子化（TS 底座恰一胜 + relay 认领 fail-closed + bash 双锁并发）:");
     const wtR = join(WT_ROOT, "cc-deck-w-race1");
@@ -379,19 +385,30 @@ async function main() {
     const cInterop = claimWorktreeLock(wtR7, { slug: "interop", dispatch_id: "did-interop", session_id: "sid-interop" });
     assert(cInterop.ok === true, "relay 认领接管 bash 哨兵锁（同 slug 原子 takeover——P1-1 认领边在原子协议下正链路不变）");
     assert((await runLock(["wt", "acquire", join(wtR7, ".cc-deck-lock"), "--slug", "interop2"])) !== 0, "TS 认领后的活锁 → bash 再抢 LOSE（跨实现互斥闭合——B-档 ②a 双双落锁形态绝迹）");
-    rmSync(advData, { recursive: true, force: true });
-    rmSync(advWt, { recursive: true, force: true });
+    // [orgdefects-cleanup 件①] adv2 三路径的 try 内清理移除——归口 finally（原 :382-383 只盖
+    // 正常完成路径，throw 路径漏；physWt 实体此前无任何清理点）。
 
     // ---------- 收尾 ----------
     console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
-    process.exit(fail > 0 ? 1 : 0);
+    // [orgdefects-cleanup 件①] 根修：原 process.exit(fail > 0 ? 1 : 0) 置于 try 内——Node 语义
+    // 下 process.exit 立即终止进程，finally 的清理**永不执行**，每跑必泄临时目录（修前实录
+    // 每绿跑泄 5：四基目录＋physWt 实体）。退出码判定移出 main() 生命周期：返回失败计数，
+    // 尾部 then 形态先走完 finally 再退。退出码语义不变（fail>0 → 1；throw 路径仍走 Node
+    // unhandled rejection 非零退出）。
+    return fail;
   } finally {
     process.env = prev as NodeJS.ProcessEnv;
     try { rmSync(ORG, { recursive: true, force: true }); } catch {}
     try { rmSync(DATA, { recursive: true, force: true }); } catch {}
     try { rmSync(WT_ROOT, { recursive: true, force: true }); } catch {}
     try { rmSync(ART, { recursive: true, force: true }); } catch {}
+    // [orgdefects-cleanup 件①] adv2 三路径归口（空串守卫=未建即 throw 的早退路径）：
+    // physWt 实体目录＋advWt 符号链接（rmSync force 不跟随，删链即净）＋advData。
+    try { if (advData) rmSync(advData, { recursive: true, force: true }); } catch {}
+    try { if (physWt) rmSync(physWt, { recursive: true, force: true }); } catch {}
+    try { if (advWt) rmSync(advWt, { force: true }); } catch {}
   }
 }
 
-void main();
+// [orgdefects-cleanup 件①] then 形态：main() 的 finally 先清场，退出码随后落定。
+main().then((fails) => process.exit(fails > 0 ? 1 : 0));
