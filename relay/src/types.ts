@@ -1581,7 +1581,14 @@ export interface CommandAckPayload {
   cloud?: CloudPairInfo; // 仅 COMMAND_PAIR_START 成功时携带
   pair_code?: { code: string; expires_in: number }; // 仅 COMMAND_PAIR_CODE 成功时携带
   peers?: PairedDeviceInfo[]; // 仅 COMMAND_PEERS 成功时携带（议题①）
-  imported?: number; // 仅 COMMAND_PEERS_IMPORT 成功时携带：实际导入条数
+  /** 仅 COMMAND_PEERS_IMPORT 携带：实际导入条数。-1 哨兵（P3-②，#223 互审B 收口）：
+   * 内存已合并但 cloud-peers.json 落盘失败——ok 仍为 true（失败信号包在 imported 里，
+   * 消费方判导入失败须看 -1 而非 ok），重启将回退该批导入。≥0＝真实导入数（已存在
+   * 条目跳过不计），导入数恒 ≥0 故 -1 无歧义；ack 结构保持不改（session-manager
+   * setCloud 结构类型钉死 importPeers: (entries)=>number，-1 是零扩面唯一解）。
+   * 仓内消费方：web-console 导入页 `ack.imported || 0` 会把 -1 显示成「已导入 -1
+   * 台设备」（误导性遗留，改面超本单范围，留用户拍板）；手机端在外部仓库不可证伪。 */
+  imported?: number; // 仅 COMMAND_PEERS_IMPORT 携带：实际导入条数；-1＝落盘失败哨兵（见上）
   // #25b 仅 COMMAND_CLOUD_INFO：本机 relay 云桥身份（cloud:false = 未配云桥）
   cloudInfo?: { cloud: boolean; bridge?: string; bt?: string; rd?: string; rk?: string };
   // #79 仅 COMMAND_ARTIFACT_FETCH 成功时携带：字节数 + 扩展名推导的 MIME

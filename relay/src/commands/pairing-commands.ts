@@ -101,7 +101,17 @@ export function createPairingCommands(mgr: any) {
           ...(typeof it.paired_at === "number" ? { paired_at: it.paired_at } : {}),
         });
       }
+      // P3-② 契约（#223 互审B 收口）：importPeers 落盘失败返回 -1（内存已合并、重启
+      // 回退该批），ack 仍 ok:true——「ok:true + imported:-1」＝导入失败哨兵，消费方
+      // 判成败看 imported 而非 ok；ack 结构不改（setCloud 结构类型钉死 number 返回，
+      // 见 types.ts imported 注释与 cloud-identity.ts importPeers 接口注释）。
       const imported = mgr.cloud.importPeers(entries);
+      // P3-③ 定性（#223 互审B，经实勘不改行为）：广播条件＝条目在内存 peers（含导入
+      // 前已存在的重复条目）——反映的是内存真值而非落盘结果，-1 路径照发。理由：-1 时
+      // 配对在内存中当下真实生效（全权设备活到重启），持有者补偿告警（expo store
+      // onPairedDevice——防公共桥广播定位 race 攻击的设计）与设备清单收敛（expo
+      // peersRev++ / web-console refreshPeers）正依赖此事件补状态；抑制会在内存活窗
+      // 内造成安全告警缺口＋清单失真，非零风险，不硬改——如需改留用户拍板（回执有方案）。
       for (const e of entries) {
         if (mgr.cloud.peers.has(e.dev)) {
           mgr.bus.emitTransient("PAIRED_DEVICE", { dev: e.dev, name: mgr.cloud.peers.get(e.dev)?.name ?? "", action: "add" });

@@ -1204,9 +1204,11 @@ assert(
 // 在 route-retry 定时器腿/桥重连腿裸抛打死 relay（soak1 终崩实录）；修后五腿
 // （addPeer/removePeer/touchPeer/importPeers/renamePeer）一律告警落面、内存态权威。
 {
-  const warnLines: string[] = [];
+  // 钩的是 console.error 面（DEV-156 五腿告警走 error 通道）——#223 互审B P3-④：
+  // 旧名 warnLines 与实钩通道不符，改名 errorLines；断言过滤子串与计数语义零变更
+  const errorLines: string[] = [];
   const origErr = console.error;
-  console.error = (...a: unknown[]) => { warnLines.push(a.map(String).join(" ")); };
+  console.error = (...a: unknown[]) => { errorLines.push(a.map(String).join(" ")); };
   try {
     const badDir = mkdtempSync(join(tmpdir(), "cc-cloud-id-bad-"));
     mkdirSync(join(badDir, "cloud-peers.json")); // 目录占位 = 永久写失败
@@ -1218,7 +1220,7 @@ assert(
     badId.renamePeer(dev, "手机A"); // 腿4
     badId.removePeer(dev); // 腿5
     assert(badId.peers.size === 1, "25 写盘失败后内存 peers 不受影响（内存态权威，importPeers 条目在册）");
-    const hits = warnLines.filter((l) => l.includes("[cloud-identity] peers 落盘失败")).length;
+    const hits = errorLines.filter((l) => l.includes("[cloud-identity] peers 落盘失败")).length;
     assert(hits === 5, `25 五调用腿写盘失败全部告警落面且不上抛（EISDIR 注入，hits=${hits}）`);
     rmSync(badDir, { recursive: true, force: true });
   } finally {
