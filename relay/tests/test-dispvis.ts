@@ -123,6 +123,7 @@ try {
   rmSync(ORG, { recursive: true, force: true });
   rmSync(ANCHOR, { recursive: true, force: true });
   rmSync(DATA, { recursive: true, force: true });
+  rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-followup：本批钉扎根入清场（P2-1 清场对称——活清理缺 WT_ROOT＝每跑净泄留一只）
 } catch (e) {
   fail++;
   console.error(`  ✗ 测试件异常终止: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);

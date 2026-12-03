@@ -98,8 +98,12 @@ try {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-m12-"));
   const anchor = mkdtempSync(join(tmpdir(), "ccr-anchor-m12-"));
   const anchor2 = mkdtempSync(join(tmpdir(), "ccr-anchor2-m12-"));
+  // wtpin-followup：WT 根钉扎（C9 段链回合收口→notifyDispatchClosed→收口清锁扫描，
+  // 次链同主链每跑触发——不钉则扫机器全局 /private/tmp 兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-m12-"));
   const prevOrg = process.env.CCR_ORG_DIR;
   const prevTitleGen = process.env.CCR_NO_TITLE_GEN;
+  const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_STORAGE_READ_MODE = "json"; // 显式钉档（SQLITE-FLIP 后缺省=sqlite，fixture 是 json 形态——缺省读空库；75-R 回归发现的漏网连带面）
   // W-RATELIMIT429 全局并发帽防噪（缺省 6）：C1-C11 假 factory spawn 的会话恒活，
   // 到 C12 时帽满→值守段的 worker 派单被 queued 零 spawn（created 指针链全乱）——
@@ -107,6 +111,7 @@ try {
   process.env.CCR_WORKER_CONCURRENCY_CAP = "64";
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_NO_TITLE_GEN = "1";
+  process.env.CCR_WT_ROOT = WT_ROOT;
   try {
     setLightConfirmTrusted(true); // 轻立项信任直通：create 即 active，省决议步
     const cfg: RelayConfig = {
@@ -798,6 +803,9 @@ try {
     else process.env.CCR_ORG_DIR = prevOrg;
     if (prevTitleGen === undefined) delete process.env.CCR_NO_TITLE_GEN;
     else process.env.CCR_NO_TITLE_GEN = prevTitleGen;
+    if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT;
+    else process.env.CCR_WT_ROOT = prevWtRoot;
+    rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-followup：钉扎根清场（P2-1 同款对称）
     rmSync(DATA, { recursive: true, force: true });
     rmSync(CWD, { recursive: true, force: true });
     rmSync(ORG, { recursive: true, force: true });

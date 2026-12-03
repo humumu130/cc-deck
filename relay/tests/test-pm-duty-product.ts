@@ -154,6 +154,11 @@ function coolUserMessages(dataDir: string, sid: string): void {
   writeFileSync(p, out.join("\n") + "\n", "utf-8");
 }
 
+// wtpin-followup：WT 根钉扎（dispatch 真派单链→回合收口 notifyDispatchClosed→收口清锁扫描，
+// 次链同主链每跑触发——不钉则扫机器全局 /private/tmp 兄弟 worktree）——模块顶一次钉满
+// 全程：prevEnv 泛型还原数组与 mkFixture 的 partial prev 均不含此键，不会还原走（pmseat 同款）
+const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-p71-"));
+process.env.CCR_WT_ROOT = WT_ROOT;
 const prevEnv = ["CCR_PM_DUTY", "CCR_PM_DUTY_STALE_MS", "CCR_PM_DUTY_CONTINUATION_MS", "CCR_ACCEPTANCE_DIR", "CCR_CONFIG_FILE", "CCR_ORG_DIR", "CCR_NO_TITLE_GEN", "CCR_ARTIFACTS_DIR"] as const;
 const saved: Record<string, string | undefined> = {};
 for (const k of prevEnv) saved[k] = process.env[k];
@@ -470,6 +475,7 @@ try {
   }
 
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-followup：钉扎根清场（P2-1 同款对称）
   console.log(`P71 duty product: ${pass}/${pass + fail}`);
   if (fail > 0) process.exit(1);
   process.exit(0);
