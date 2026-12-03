@@ -146,8 +146,9 @@
 为**零口**件——不 startServer/spawn 真 relay/无任何 listen（约定 4 之外的第三形态：纯
 cast 直驱 `sweepStuckInputs()`，会话经 `mgr.ensureExternal` 进程内直建），不入登记表
 （本表以绑定者为准）。`CCR_STUCK_AFTER_MS=11000` 组合旋钮自带给 env（与 test-bridge
-顶层 2000 互不干扰的前提＝两文件各自进程跑）；直跑 `cd relay && npx tsx
-tests/test-bridge-stuckwindow.ts`。
+顶层 2000 互不干扰的前提＝两文件各自进程跑）；运行腿 `npm run test:stuckwindow`
+（scripts＋ci.json matrix 双注册，随反方审查 P1 补——裸文件无注册则 CI/本地 sweep
+永不执行、覆盖休眠）。
 
 ## 留单（改不动/待办）
 

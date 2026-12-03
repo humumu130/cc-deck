@@ -22,7 +22,9 @@
 // off 关异步快照（被测分支在守门 fork 上游，关守门纯为消相位）。端口登记：无口
 //（docs/test-port-allocation.md 表尾注记）。
 //
-// 直跑：cd relay && npx tsx tests/test-bridge-stuckwindow.ts
+// 直跑：cd relay && npm run test:stuckwindow（或 npx tsx tests/test-bridge-stuckwindow.ts）
+// 已知伴生面：SessionManager 构造触发 read-mode 影子导入（后台异步 ~750ms，日志
+// [read-mode] 行）——落在 CCR_ORG_DIR 隔离空源上，不触内存夹具，多轮实测零扰。
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { EventBus } from "../src/event-bus.js";
@@ -139,18 +141,19 @@ b.stuckWatch.delete(SID_A);
 const SID_B = "ext-stuckwin-b";
 const PID_B = "999102";
 const MSG_B = "stuckwindow 滞留夹具乙";
-mkSession(SID_B, Number(PID_B), "长窗跳窗夹具B");
+const MSG_B2 = "stuckwindow 年轻尾条乙"; // 尾条钉 headKey FIFO 头选取（:4449）：头选取回归成取尾（年轻条）
+mkSession(SID_B, Number(PID_B), "长窗跳窗夹具B"); // 时 w0 落到尾 key 的 fresh 账本（tries=0→firstMs）→ B 误红，本场景即捕获
 // lastTry=0 放开限速（stuckRetryMs）——若 B 被拦，拦截者只能是 threshold 分支（特异性）
 b.stuckWatch.set(SID_B, { lastTry: 0, tries: 1, skips: 0, given_up: false, msgKey: normKey(MSG_B) });
-mgr.setExternalPending(SID_B, [{ text: MSG_B, ts: Date.now() - AGE_MID }]);
+mgr.setExternalPending(SID_B, [{ text: MSG_B, ts: Date.now() - AGE_MID }, { text: MSG_B2, ts: Date.now() - 1_000 }]);
 b.sweepStuckInputs();
 await wait(2000); // 误发时假注入器 spawn+落盘在此窗内必达（高负载 spawn 可达秒级——test-bridge 文件头注前科）
 assert(enters(PID_B) === 0, "B tries=1 @10.5s → stuckAfterMs(11s) 长窗未达，跳窗零补发");
 const wB = b.stuckWatch.get(SID_B);
-assert(!!wB && wB.tries === 1 && wB.lastTry === 0 && wB.given_up === false, "B 账本原样保留（#211 非全额重置面；lastTry=0 证非限速拦截）");
+assert(!!wB && wB.tries === 1 && wB.lastTry === 0 && wB.given_up === false && wB.msgKey === normKey(MSG_B), "B 账本原样保留（#211 非全额重置面；lastTry=0 证非限速拦截；msgKey 恒头键）");
 
 // C. 同会话同账本，仅年龄跨过 11s → 长窗命中补发（B↔C 翻转自证：唯一变量=ts 年龄）
-mgr.setExternalPending(SID_B, [{ text: MSG_B, ts: Date.now() - AGE_OVER }]);
+mgr.setExternalPending(SID_B, [{ text: MSG_B, ts: Date.now() - AGE_OVER }, { text: MSG_B2, ts: Date.now() - 1_000 }]);
 b.sweepStuckInputs();
 await waitLog(() => enters(PID_B) >= 1);
 assert(enters(PID_B) === 1, "C 同账本(tries=1) @11.6s → 长窗命中补发（B↔C 唯一差异=年龄跨 11s）");
