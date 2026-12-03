@@ -431,4 +431,7 @@ async function main() {
 
 // [orgdefects-cleanup 件①+r2] then 形态：main() 的 finally 先清场，尾部再跑 lstat 级
 // 零残留自证（verifyClean 只读复核，不影响退出码语义之前的清场完成性），退出码随后落定。
-main().then(({ fail: fails, verifyClean }) => { verifyClean(); process.exit(fails > 0 ? 1 : 0); });
+// [orgdefects-cleanup r3] 退出码改读模块级活值 fail：回调入口解构（{ fail: fails }）取的是
+// verifyClean 执行前的快照，其内部 fail++ 恒不可见＝清场失败进不了退出码（r2 复审B 7374951992
+// 注入实证：✗ 打印＋「72 通过 / 0 失败」＋exit 0——CI 结构性恒绿盲区）；活值让自证失败如实落 exit 1。
+main().then(({ verifyClean }) => { verifyClean(); process.exit(fail > 0 ? 1 : 0); });
