@@ -144,7 +144,7 @@ mkSession(SID_B, Number(PID_B), "长窗跳窗夹具B");
 b.stuckWatch.set(SID_B, { lastTry: 0, tries: 1, skips: 0, given_up: false, msgKey: normKey(MSG_B) });
 mgr.setExternalPending(SID_B, [{ text: MSG_B, ts: Date.now() - AGE_MID }]);
 b.sweepStuckInputs();
-await wait(1000); // 误发时假注入器 spawn+落盘在此窗内必达（负载余量）
+await wait(2000); // 误发时假注入器 spawn+落盘在此窗内必达（高负载 spawn 可达秒级——test-bridge 文件头注前科）
 assert(enters(PID_B) === 0, "B tries=1 @10.5s → stuckAfterMs(11s) 长窗未达，跳窗零补发");
 const wB = b.stuckWatch.get(SID_B);
 assert(!!wB && wB.tries === 1 && wB.lastTry === 0 && wB.given_up === false, "B 账本原样保留（#211 非全额重置面；lastTry=0 证非限速拦截）");
@@ -165,7 +165,7 @@ const MSG_C = "stuckwindow 滞留夹具丙";
 mkSession(SID_C, Number(PID_C), "长窗跳窗夹具C");
 mgr.setExternalPending(SID_C, [{ text: MSG_C, ts: Date.now() - AGE_UNDER }]); // 无手植账本（tries=0）
 b.sweepStuckInputs();
-await wait(1000);
+await wait(2000);
 assert(enters(PID_C) === 0, "D tries=0 @9.5s → firstMs 下界对照：快窗前不补发（A↔D 夹住 10s 快窗沿）");
 const wC = b.stuckWatch.get(SID_C);
 assert(!!wC && wC.tries === 0 && wC.lastTry === 0, "D 账本零推进（年轻条目=悬而未决，非滞留结论）");
