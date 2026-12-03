@@ -9,12 +9,12 @@
 - **定性**：既有 flake，非回归。
 - **证据引文**（夜队台账 12-02/12-03，原口径）：
   - 「28d-2 已知竞态面，回执已定性负载调制既有 flake 非本批回归」
-  - 「28d-2/30 段负载调制 flake 面仍在（CI rerun 可消化，再现即入 flake 台账」
+  - 「28d/28d-2/30 段负载调制 flake 面仍在（CI rerun 可消化，再现即入 flake 台账」
 - **处置口径**：CI rerun 可消化，不改断言不动产品；再现即续记本台账。
 
 ## FK-2｜45g 真时钟 15s 刀锋竞态（stuckFail 宽限定时器）
 
-- **现象**：`relay/tests/test-bridge.ts` 45g 段（:1787 起注释自述「15s 为产品硬编码（无 env 压缩旋钮，bridge scheduleStuckFail 的 15_000 字面量），走真时钟」）——产品侧宽限窗 15s 硬编码于 `relay/src/bridge.ts:4556`（`}, 15_000);` stuckFail 定时器，已实勘）；测试真时钟驱动（中窗 8s 断「仍在 pending」＋到期轮询预算防负载迟到假阴），负载尖峰下存在刀锋竞态面（ARM/FIRE 探针实录）。
+- **现象**：`relay/tests/test-bridge.ts` 45g 段（:1791 起注释自述「15s 为产品硬编码（无 env 压缩旋钮，bridge scheduleStuckFail 的 15_000 字面量），走真时钟」）——产品侧宽限窗 15s 硬编码于 `relay/src/bridge.ts:4558`（`}, 15_000);` stuckFail 定时器，宿主函数 scheduleStuckFail——符号锚防再漂；基线 7a937b99 实勘位 :4556，本册同批 bridge.ts 注释 +2 行后落 :4558）；测试真时钟驱动（中窗 8s 断「仍在 pending」＋到期轮询预算防负载迟到假阴），负载尖峰下存在刀锋竞态面（ARM/FIRE 探针实录）。
 - **定性**：既有刀锋竞态，非本批回归。
 - **证据引文**（夜队台账 12-02/12-03，原口径）：
   - 「45g 真时钟 15s 产品硬编码无压缩旋钮（bridge.ts:4556）」
