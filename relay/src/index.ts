@@ -859,7 +859,11 @@ if (process.env.CCR_WAKEUP !== "0") {
     },
     facts: () => ({
       sessions: mgr.snapshot().map((s) => ({ sessionId: s.session_id, status: s.status, external: !!s.external })),
-      boardEntries: (listBoards() ?? []).flatMap((b) => (b.entries ?? []).map((e) => ({ text: String(e.text ?? ""), status: String(e.status ?? "") }))),
+      // v8-M1 弱锚增强（E3）：板卡事实文本并入卡 id（「text｜id」）——期望规则的
+      // textIncludes=task_ref（卡 id）在生产卡文本不含 id（text=题名，boards 实测），
+      // 不并入则谓词永不命中、规则只剩 expires 兜底。M2 entry_id 精确键落地后本拼接
+      // 退役。题名子串锚（DEV-42 类）不受影响（子串匹配面只增不减）。
+      boardEntries: (listBoards() ?? []).flatMap((b) => (b.entries ?? []).map((e) => ({ text: `${String(e.text ?? "")}｜${String(e.id ?? "")}`, status: String(e.status ?? "") }))),
       notificationPending: mgr.notificationsList().filter((n) => !n.resolved_at).length,
     }),
     report: (line) => {
@@ -867,10 +871,15 @@ if (process.env.CCR_WAKEUP !== "0") {
         appendFileSync(join(cfg.dataDir, "wakeup-report.md"), `[${new Date().toLocaleString("zh-CN", { hour12: false })}] ${line}\n`);
       } catch { /* 报告尽力而为 */ }
     },
+    // v8-M1 E1 wake-session 外发腿：wake=pm/both 规则 fire → 唤醒卡注入 Leader
+    //（mgr.injectWakeupCard：external→bridge.extInput／托管→resumeAgent 双路径先例
+    // 复用；抛错回落手机腿兜底——双投先到先投）。频控同目标 ≥60s
+    //（CCR_WAKEUP_WAKE_GAP_MS 可调），同拍多规则聚合一次注入（digest 合并）。
+    wake: (batch) => { mgr.injectWakeupCard(batch); },
   });
   wakeupSvc.start();
-  setWakeupService(wakeupSvc); // ws-server /api/wakeup 消费（HTTP 创建/列表/取消）
-  console.log(`[wakeup] 条件唤醒已装配（周期 ${Number(process.env.CCR_WAKEUP_CHECK_MS) || 30_000}ms，必达窗 ${Math.round((Number(process.env.CCR_WAKEUP_RETRY_MS) || 86_400_000) / 3_600_000)}h，/api/wakeup 可用）`);
+  setWakeupService(wakeupSvc); // ws-server /api/wakeup 消费（HTTP 创建/列表/取消）＋v8-M1 E3/S1 期望账（session-manager 经 getWakeupService 取用）
+  console.log(`[wakeup] 条件唤醒已装配（周期 ${Number(process.env.CCR_WAKEUP_CHECK_MS) || 30_000}ms，必达窗 ${Math.round((Number(process.env.CCR_WAKEUP_RETRY_MS) || 86_400_000) / 3_600_000)}h，wake 腿=on（v8-M1），/api/wakeup 可用）`);
 } else {
   console.log("[wakeup] CCR_WAKEUP=0——条件唤醒禁用（/api/wakeup 回 503）");
 }

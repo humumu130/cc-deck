@@ -10,19 +10,31 @@
 //   M 组  装配面（DEV-54：wakeup 闸在顶层解耦 patrol——防意外耦合回潮；DEV-52：外发腿消费投达真值）
 //   X 组  手机端帧解析（expo-app/src/bridge-alert 纯函数——relay 侧代跑，node 直测面惯例）
 //   A 组  桥侧共享单源（cloud-bridge/src/alert：parseAlertPayload/buildAlertFrame/limiter）
+//   N 组  P3-4（r2）：env 数值安全解析（负/0/NaN/Infinity 四形态回落或按意图）
+//   W10/G3/G6/G7：r2 审查返修锁（P1-1 并窗必达/P2-3 接卡锚/P1-1 停放抛错/P2-2 幽灵规则）
 // 直跑：env -u CCR_ORG_DIR npx tsx tests/test-wakeup.ts
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
 import {
   evaluateWakeup, loadWakeupRules, saveWakeupRules, newWakeupRule, WakeupService,
-  type WakeupFacts, type WakeupRule,
+  evaluateS1Convergence, expectationArmParams, EXPECT_RULE_CREATED_BY, envMs,
+  type WakeupFacts, type WakeupRule, type WakeBatchItem,
 } from "../src/wakeup.js";
-import { armWakeupFromHttp } from "../src/wakeup-api.js";
+import { armWakeupFromHttp, setWakeupService } from "../src/wakeup-api.js";
 import { bridgeAlertEndpoint, pushBridgeAlert, pairedPhoneDevs } from "../src/cloud-push.js";
 import { parseBridgeAlert } from "../../expo-app/src/bridge-alert.js";
 import { parseAlertPayload, buildAlertFrame, createAlertLimiter } from "../../cloud-bridge/src/alert.js";
+// ---- v8-M1 G 组（session-manager 联动）依赖 ----
+import { EventBus } from "../src/event-bus.js";
+import { SessionManager } from "../src/session-manager.js";
+import { createGroup, setGroupStatus, loadBoard, upsertBoardEntry, setLightConfirmTrusted, listPendingConfirms, decideConfirm } from "../src/projects.js";
+import { readDispatchLog } from "../src/org.js";
+import { claimWorktreeLock } from "../src/dispatch-lock.js";
+import type { RelayConfig } from "../src/config.js";
+import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
 
 let pass = 0, fail = 0;
 function ok(cond: boolean, name: string) {
@@ -420,6 +432,505 @@ console.log("A 组 桥侧共享单源（cloud-bridge/src/alert）");
   ok(lim.ok("ip") && lim.ok("ip") && !lim.ok("ip"), "A6 回填 2（20s/10s）后再耗尽");
   ok(lim.ok("other") , "A7 分 key 独立桶");
 }
+
+// ================= v8-M1 扩组（E1 wake 腿 W / E3 参数 K / S1 判据 C / 联动 G） =================
+
+console.log("W 组 E1 wake-session 注入腿（v8-M1：分级路由＋频控＋聚合）");
+{
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-wake-"));
+  let clock = 2_000_000;
+  const pushes: string[] = [];
+  const wakes: WakeBatchItem[][] = [];
+  const lines: string[] = [];
+  const svc = new WakeupService({
+    dataDir: dir,
+    push: async (title) => { pushes.push(title); return { delivered: true }; },
+    facts: () => FACTS,
+    now: () => clock,
+    wakeGapMs: 60_000,
+    report: (l) => lines.push(l),
+    wake: (batch) => { wakes.push(batch); },
+  });
+  // W1 both：fire → 注入＋手机双投（先到先投）
+  svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "both 规则", body: "b", createdBy: "t", wake: "both" });
+  await svc.tick();
+  ok(wakes.length === 1 && wakes[0].length === 1 && wakes[0][0].title === "both 规则", "W1 wake=both fire → 注入回调一次");
+  ok(pushes.length === 1 && pushes[0] === "both 规则", "W1b 双投：手机腿照发（P5 分级——both=两腿齐发）");
+  // W2 pm：注入成功替代手机腿＋投达落账（时钟先推出频控窗——连拍同钟会并窗）
+  clock += 60_000;
+  svc.arm({ predicate: { kind: "notification_pending", minCount: 7 }, title: "pm 规则", body: "b", createdBy: "t", wake: "pm" });
+  await svc.tick();
+  ok(wakes.length === 2 && wakes[1][0].title === "pm 规则", "W2 wake=pm fire → 注入回调");
+  ok(pushes.length === 1, `W2b pm 档注入成功 → 手机零外发（注入腿替代；实发 ${pushes.length}）`);
+  ok(loadWakeupRules(dir).find((r) => r.title === "pm 规则")?.deliveredAt === clock, "W2c 注入投达落 deliveredAt（必达位闭合——会话面，下拍不误发手机）");
+  // W3 频控：同目标 60s 内不二次注入（并窗）。P1-1（r2 返修）：并窗≠投达——pm 规则
+  // 本拍回落手机腿必达兜底（原实现记投达+摘手机腿=事实静默丢失且账面闭合）。
+  clock += 30_000;
+  svc.arm({ predicate: { kind: "board_entry_status", status: "submitted", textIncludes: "DEV-42" }, title: "pm 规则二", body: "b", createdBy: "t", wake: "pm" });
+  await svc.tick();
+  ok(wakes.length === 2 && lines.some((l) => l.includes("WAKE-THROTTLED")), "W3 频控：窗内不二次叫醒（并窗不注入）");
+  ok(pushes.length === 2 && pushes[1] === "pm 规则二", `W3b 并窗 pm 规则回落手机腿（事实终达——注入未发生不吞触达；实发 ${pushes.length}）`);
+  ok(loadWakeupRules(dir).find((r) => r.title === "pm 规则二")?.deliveredAt === clock, "W3c 并窗规则由手机投达闭合 deliveredAt（账实一致——投达=真外发）");
+  // W4 窗满恢复＋同拍多规则聚合一次
+  clock += 31_000;
+  svc.arm({ predicate: { kind: "session_status", status: "WORKING", external: true }, title: "pm 规则三", body: "b", createdBy: "t", wake: "pm" });
+  svc.arm({ predicate: { kind: "notification_pending", minCount: 7 }, title: "pm 规则四", body: "b", createdBy: "t", wake: "pm" });
+  svc.arm({ predicate: { kind: "session_status", status: "WAITING" }, title: "永不满足", body: "b", createdBy: "t", expiresInMs: 1_000, wake: "both" });
+  await svc.tick();
+  ok(wakes.length === 3 && wakes[2].length === 2, `W4 窗满恢复注入＋同拍两规则聚合一次（实得 batch=${wakes[2]?.length}）`);
+  ok(pushes.length === 2, "W4b 聚合批次全 pm → 手机零新增外发（注入腿替代）");
+  // W5 expire：过期满兜底走手机、不进注入腿（§3.1 M4 口径）
+  clock += 2_000;
+  await svc.tick();
+  ok(wakes.length === 3, "W5 expire 不进注入腿（「等完了」不是「出事了」——不过期叫醒）");
+  ok(pushes.length === 3 && pushes[2].startsWith("⏰") && pushes[2].includes("永不满足"), "W5b 过期兜达手机（⏰ 包装低级别）");
+  // W6 缺省 wake（undefined）＝手机腿现状零变化
+  svc.arm({ predicate: { kind: "notification_pending", minCount: 7 }, title: "普通规则", body: "b", createdBy: "t" });
+  clock += 1;
+  await svc.tick();
+  ok(wakes.length === 3, "W6 wake 缺省 → 注入回调不进（旧规则零变化负向）");
+  ok(pushes.length === 4 && pushes[3] === "普通规则", "W6b 手机照发（现状语义）");
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // W10 P1-1（r2 返修）验收锁：并窗＋手机不达 → 必达重试 → 事实终达（原实现此形态
+  // 静默丢失：并窗记投达+摘手机腿+deliveredAt 落账，必达扫描永久跳过）
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-w10-"));
+  let clock = 2_000_000;
+  let deliverNow = true;
+  const pushes: string[] = [];
+  const wakes: WakeBatchItem[][] = [];
+  const lines: string[] = [];
+  const svc = new WakeupService({
+    dataDir: dir,
+    push: async (title) => { pushes.push(title); return { delivered: deliverNow }; },
+    facts: () => FACTS,
+    now: () => clock,
+    wakeGapMs: 60_000,
+    report: (l) => lines.push(l),
+    wake: (batch) => { wakes.push(batch); },
+  });
+  svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "种子规则", body: "b", createdBy: "t", wake: "both" });
+  await svc.tick(); // 注入发生（建立 lastWakeInjectAt），手机腿同发且投达（种子闭合——后续拍不混入重发）
+  ok(wakes.length === 1, "W10a 种子注入建立频控窗");
+  clock += 30_000; // 窗内
+  deliverNow = false; // 并窗拍：手机不达（离线桥形态）
+  svc.arm({ predicate: { kind: "notification_pending", minCount: 7 }, title: "并窗必达规则", body: "b", createdBy: "t", wake: "pm" });
+  await svc.tick(); // 并窗：不注入；回落手机但手机不达
+  ok(wakes.length === 1 && lines.some((l) => l.includes("WAKE-THROTTLED")), "W10b 窗内并窗不注入");
+  const throttled = loadWakeupRules(dir).find((r) => r.title === "并窗必达规则");
+  ok(pushes.length === 2 && pushes[1] === "并窗必达规则", `W10c 并窗 pm 规则回落手机外发（实发 ${pushes.length}）`);
+  ok(throttled?.deliveredAt === undefined && (throttled?.deliveryAttempts ?? 0) === 1, "W10d 手机未达 → 必达位不闭合（并窗≠投达——与旧有损语义的分水岭断言）");
+  ok(throttled?.lastPushError !== undefined, "W10e 未达留错误摘要（观测位）");
+  clock += 31_000; // 窗满＋必达窗内
+  deliverNow = true;
+  await svc.tick(); // 必达扫描重发 → 投达闭合
+  const final = loadWakeupRules(dir).find((r) => r.title === "并窗必达规则");
+  ok(pushes.length === 3 && pushes[2] === "并窗必达规则", "W10f 必达重发（手机腿承接——事实不丢）");
+  ok(final?.deliveredAt === clock, "W10g 终达闭合 deliveredAt（账实一致）");
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // W7 注入失败回落手机腿（双投先到先投——注入炸不吞触达）
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-wakefail-"));
+  const pushes: string[] = [];
+  const lines: string[] = [];
+  const svc = new WakeupService({
+    dataDir: dir,
+    push: async (title) => { pushes.push(title); return { delivered: true }; },
+    facts: () => FACTS,
+    report: (l) => lines.push(l),
+    wake: () => { throw new Error("inject boom"); },
+  });
+  svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "pm 失败规则", body: "b", createdBy: "t", wake: "pm" });
+  await svc.tick();
+  ok(lines.some((l) => l.includes("WAKE-INJECT-FAILED")), "W7a 注入失败落报告行（可观测）");
+  ok(pushes.length === 1 && pushes[0] === "pm 失败规则", "W7b 注入失败回落手机腿（触达不静默）");
+  ok(loadWakeupRules(dir)[0]?.deliveredAt !== undefined, "W7c 手机投达照常闭合必达位");
+  rmSync(dir, { recursive: true, force: true });
+}
+{
+  // W8 注入腿缺席（回调未装配＝CCR_WAKEUP=0 同构态）：pm 规则回落手机
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-noleg-"));
+  const pushes: string[] = [];
+  const lines: string[] = [];
+  const svc = new WakeupService({
+    dataDir: dir,
+    push: async (title) => { pushes.push(title); return { delivered: true }; },
+    facts: () => FACTS,
+    report: (l) => lines.push(l),
+  });
+  svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "无腿规则", body: "b", createdBy: "t", wake: "pm" });
+  await svc.tick();
+  ok(lines.some((l) => l.includes("WAKE-NOLEG")), "W8a 注入腿缺席落报告行");
+  ok(pushes.length === 1, "W8b 手机腿兜底（回滚位）");
+  rmSync(dir, { recursive: true, force: true });
+}
+// W9 wake 字段持久化＋HTTP 词表闸
+{
+  const r = newWakeupRule({ predicate: { kind: "session_status", status: "DONE" }, title: "t", body: "b", createdBy: "x", wake: "pm" }, 5_000);
+  ok(r.wake === "pm", "W9a newWakeupRule wake 透传");
+  const dir = mkdtempSync(join(tmpdir(), "wakeup-wakepersist-"));
+  saveWakeupRules(dir, [r]);
+  ok(loadWakeupRules(dir)[0]?.wake === "pm", "W9b round-trip 保真");
+  rmSync(dir, { recursive: true, force: true });
+  const h1 = armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "session_status", status: "DONE" }, wake: "pm" });
+  ok(h1.ok && h1.rule?.wake === "pm", "W9c HTTP arm wake=pm 合法透传");
+  ok(armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "session_status", status: "DONE" }, wake: "bogus" }).ok === false, "W9d HTTP wake 词表外拒（防幽灵档位）");
+  ok(armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "session_status", status: "DONE" }, wake: "user" }).ok, "W9e HTTP wake=user 合法");
+}
+
+console.log("N 组 P3-4（r2）env 数值安全解析（负/0/NaN/Infinity 四形态回落或按意图）");
+{
+  const prevGap = process.env.CCR_WAKEUP_WAKE_GAP_MS;
+  const prevBase = process.env.CCR_EXPECT_BASE_MS;
+  const prevMin = process.env.CCR_EXPECT_MIN_MS;
+  const D = 60_000;
+  try {
+    ok(envMs("CCR_TEST_N1", D) === D, "N1a undefined → 缺省");
+    process.env.CCR_TEST_N1 = ""; ok(envMs("CCR_TEST_N1", D) === D, "N1b 空串 → 缺省");
+    process.env.CCR_TEST_N1 = "abc"; ok(envMs("CCR_TEST_N1", D) === D, "N1c 非数字 → 缺省");
+    process.env.CCR_TEST_N1 = "NaN"; ok(envMs("CCR_TEST_N1", D) === D, "N1d NaN → 缺省");
+    process.env.CCR_TEST_N1 = "-5000"; ok(envMs("CCR_TEST_N1", D) === D, "N1e 负数 → 缺省（旧：truthy 直通——GAP=频控恒假全关/EXPECT=arm 即过期）");
+    process.env.CCR_TEST_N1 = "Infinity"; ok(envMs("CCR_TEST_N1", D) === D, "N1f Infinity → 缺省（旧：expiresAt=Infinity 落盘 null=重载永不过期）");
+    process.env.CCR_TEST_N1 = "0"; ok(envMs("CCR_TEST_N1", D) === 0, "N1g 显式 0 按意图返回（关频控/关窗）");
+    process.env.CCR_TEST_N1 = "2500"; ok(envMs("CCR_TEST_N1", D) === 2500, "N1h 正常值直通");
+    delete process.env.CCR_TEST_N1;
+    // N2 EXPECT 经 env：非法回落＋显式 0 按意图
+    process.env.CCR_EXPECT_BASE_MS = "-1";
+    ok(newWakeupRule(expectationArmParams("t-n2", { dispatchId: "d", workerSid: "w" }, 1_000), 1_000).expiresAt === 1_000 + 90 * 60_000 * 3, "N2a EXPECT_BASE 负数回落 90min（旧：倒挂窗 arm 即过期一声⏰）");
+    process.env.CCR_EXPECT_BASE_MS = "Infinity";
+    ok(newWakeupRule(expectationArmParams("t-n2", { dispatchId: "d", workerSid: "w" }, 1_000), 1_000).expiresAt === 1_000 + 90 * 60_000 * 3, "N2b EXPECT_BASE=Infinity 回落（旧：Infinitymin 文案＋落盘 null）");
+    process.env.CCR_EXPECT_BASE_MS = "0";
+    ok(newWakeupRule(expectationArmParams("t-n2", { dispatchId: "d", workerSid: "w" }, 1_000), 1_000).expiresAt === 1_000, "N2c EXPECT_BASE 显式 0 按意图（零预计窗=立即兜底）");
+    // N3 API 直传 Infinity：newWakeupRule 落盘防御（不产 null expiresAt）
+    const r3 = newWakeupRule({ predicate: { kind: "session_status", status: "DONE" }, title: "t", body: "b", createdBy: "x", expiresInMs: Infinity }, 5_000);
+    ok(r3.expiresAt === undefined && !JSON.stringify([r3]).includes(": null"), "N3 API 直传 Infinity → 无兜底窗（不落 null——重载后永不过期的根除）");
+    // N4/N5 GAP 经 env 行为面：显式 0=频控关（连拍即注入）；负数=回落缺省（并窗）
+    const runGap = async (gapEnv: string): Promise<number> => {
+      const dir = mkdtempSync(join(tmpdir(), "wakeup-n4-"));
+      let clock = 5_000_000;
+      const wakes: WakeBatchItem[][] = [];
+      process.env.CCR_WAKEUP_WAKE_GAP_MS = gapEnv;
+      const svc = new WakeupService({ dataDir: dir, push: async () => ({ delivered: true }), facts: () => FACTS, now: () => clock, wake: (b) => { wakes.push(b); } });
+      svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "一", body: "b", createdBy: "t", wake: "pm" });
+      await svc.tick();
+      clock += 1; // 1s 后（< 60s 缺省窗）
+      svc.arm({ predicate: { kind: "notification_pending", minCount: 7 }, title: "二", body: "b", createdBy: "t", wake: "pm" });
+      await svc.tick();
+      rmSync(dir, { recursive: true, force: true });
+      return wakes.length;
+    };
+    ok(await runGap("0") === 2, "N4 GAP 显式 0=频控关（1s 后连拍即注入——按意图；旧：0||60_000 静默回 60s）");
+    ok(await runGap("-1") === 1, "N5 GAP 负数回落 60s（1s 后并窗不注入——旧：负 gap 比较恒假=频控全关）");
+  } finally {
+    for (const [k, v] of Object.entries({ CCR_WAKEUP_WAKE_GAP_MS: prevGap, CCR_EXPECT_BASE_MS: prevBase, CCR_EXPECT_MIN_MS: prevMin })) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+}
+
+console.log("K 组 E3 期望联动参数推导（纯函数）");
+{
+  const p = expectationArmParams("t-abc12345", { dispatchId: "11111111-2222", workerSid: "33333333-4444", title: "任务题", baseMs: 90 * 60_000, minMs: 5 * 60_000 }, 1_000);
+  ok(p.predicate.kind === "board_entry_status" && p.predicate.status === "submitted" && p.predicate.textIncludes === "t-abc12345", "K1 谓词＝板卡 submitted＋task_ref 弱锚（零谓词扩展）");
+  ok(p.createdBy === EXPECT_RULE_CREATED_BY, "K2 createdBy 标记（cancel 匹配锚＋可观测）");
+  ok(p.wake === "both", "K3 wake=both（fire 唤醒 Leader＋expires 兜底手机——M4 分级）");
+  ok(p.triggerAfterMs === 5 * 60_000, "K4 triggerAfterMs＝最小工期（防创建即满足自反）");
+  const rule = newWakeupRule(p, 1_000);
+  ok(rule.expiresAt === 1_000 + 90 * 60_000 * 3, "K5 expiresInMs＝预计工期×3（K=3 口径）");
+  const p2 = expectationArmParams("t-x", { dispatchId: "d", workerSid: "w", baseMs: 10 * 60_000, minMs: 60_000 }, 1_000);
+  ok(p2.triggerAfterMs === 60_000 && newWakeupRule(p2, 1_000).expiresAt === 1_000 + 30 * 60_000, "K6 显式工期参数可调（env 口径同源）");
+}
+
+console.log("C 组 S1 收敛判据（纯函数——设计 §2.2 三判据）");
+{
+  ok(evaluateS1Convergence("actionable", 0, { complete: true, total: 3, uncovered: [] }).s1 === false, "C1 候选非空 → 不睡（actionable）");
+  const hit = evaluateS1Convergence("empty", 0, { complete: true, total: 2, uncovered: [] });
+  ok(hit.s1 === true && hit.why === "covered:2", "C2 三判据全满足 → S1（covered:N）");
+  ok(evaluateS1Convergence("all_running", 1, { complete: true, total: 2, uncovered: [] }).s1 === false, "C3 pending_user_confirms>0 → 不睡（真挂起走通知面）");
+  ok(evaluateS1Convergence("empty", 0, { complete: false, total: 2, uncovered: ["d1"] }).s1 === false, "C4 覆盖缺口 → 不睡（expectation_gap——fail-safe 多醒）");
+  ok(evaluateS1Convergence("empty", 0, { complete: false, total: 0, uncovered: [] }).s1 === false, "C5 服务缺席（覆盖不可证）→ 不睡（回滚位：回到收敛前）");
+  ok(evaluateS1Convergence("blocked", 0, { complete: true, total: 1, uncovered: [] }).s1 === true, "C6 gate/依赖 blocked（无用户卡）＋覆盖完备 → S1 合法（等外部＝睡，W4 放行即边沿）");
+}
+
+console.log("G 组 session-manager 联动（E3 arm/cancel＋S1 收敛＋E1 唤醒卡）");
+// fake agent 工厂（test-dispatchfix/pm-duty-product 同款范式：init 10ms 自清看门狗）
+type GRec = { prompt?: string; cb: AgentCallbacks };
+const makeGFactory = (created: GRec[]) =>
+  (cwd: string, model: string, cb: AgentCallbacks, prompt: string | undefined): AgentLike => {
+    void cwd; void model;
+    const a: AgentLike = {
+      id: randomUUID(), startedAt: Date.now(), ended: false,
+      sendMessage: () => {}, allow: () => false, deny: () => false, answer: () => false,
+      stop: async () => { a.ended = true; }, setPermissionMode: async () => {},
+    };
+    created.push({ prompt, cb });
+    setTimeout(() => { if (!a.ended) cb.onInit("sdk-" + a.id.slice(0, 8), "test-model", "default"); }, 10);
+    return a;
+  };
+const gDirs: string[] = [];
+let gSeq = 0;
+function mkG() {
+  const DATA = mkdtempSync(join(tmpdir(), `ccr-w8m1-data-${++gSeq}-`));
+  const ORG = mkdtempSync(join(tmpdir(), `ccr-w8m1-org-${gSeq}-`));
+  const ANCHOR = mkdtempSync(join(tmpdir(), `ccr-w8m1-anchor-${gSeq}-`));
+  const ART = mkdtempSync(join(tmpdir(), `ccr-w8m1-art-${gSeq}-`));
+  const WT = mkdtempSync(join(tmpdir(), `ccr-w8m1-wt-${gSeq}-`));
+  const CFG = mkdtempSync(join(tmpdir(), `ccr-w8m1-cfg-${gSeq}-`));
+  gDirs.push(DATA, ORG, ANCHOR, ART, WT, CFG);
+  const prev = { ...process.env } as Record<string, string | undefined>;
+  process.env.CCR_STORAGE_READ_MODE = "json";
+  process.env.CCR_ORG_DIR = ORG;
+  process.env.CCR_DATA_DIR = DATA; // test-data-guard：数据面钉沙盒（1122 生产库污染事故防线）
+  process.env.CCR_ARTIFACTS_DIR = ART;
+  process.env.CCR_WT_ROOT = WT;
+  process.env.CCR_CONFIG_FILE = join(CFG, "config.json");
+  process.env.CCR_NO_TITLE_GEN = "1";
+  process.env.CCR_PM_DUTY = "1";
+  process.env.CCR_PM_DUTY_CONTINUATION_MS = "30";
+  process.env.CCR_NO_DISPATCH_SWEEP = "1";
+  process.env.CCR_NO_HEADLESS_SPAWN = "1";
+  process.env.CCR_NO_HEADCOUNT_TRIM = "1";
+  delete process.env.CCR_CWD;
+  setLightConfirmTrusted(true);
+  const cfg: RelayConfig = {
+    port: 18100 + Math.floor(Math.random() * 800), token: "t", tokenGenerated: false, defaultCwd: "",
+    model: "test-model", bridgeToken: "bt", dataDir: DATA,
+    cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
+  };
+  const created: GRec[] = [];
+  const bus = new EventBus({ persistPath: join(DATA, "events.ndjson") });
+  const mgr = new SessionManager(bus, cfg);
+  mgr.setAgentFactory(makeGFactory(created));
+  mkdirSync(ANCHOR, { recursive: true });
+  const cg = createGroup({ name: `v8m1 组${gSeq}`, anchor_dir: ANCHOR, tier: "正经立项" });
+  const gid = cg.ok ? cg.group.id : "";
+  setGroupStatus(gid, "active");
+  const rounds = () => {
+    const p = join(DATA, "duty-rounds.ndjson");
+    if (!existsSync(p)) return [] as Array<Record<string, unknown>>;
+    return readFileSync(p, "utf-8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l) as Record<string, unknown>);
+  };
+  return {
+    DATA, ORG, ANCHOR, ART, gid, mgr, created, rounds,
+    ensureLeaderIdx: (): number => {
+      const base = created.length;
+      const r = mgr.ensureLeader();
+      if (!r.ok) throw new Error("ensureLeader 失败: " + JSON.stringify(r));
+      created[base]?.cb.onInit(`sdk-w8m1-${gSeq}-boot`, "test-model", "default"); // 同步 init（resume 面 relay_session_id 前提——pm-duty-product 同缝）
+      // ensureLeader 边可能带出待决确认卡（值守任命族）——决掉，防 pending_user_confirms
+      // 把 S1 判定恒压成 blocked（C3 负向已由纯函数组锁，此处要的是干净基线）
+      for (const c of listPendingConfirms()) {
+        if (c && c.status === "pending") decideConfirm(c.id, true, "test-boot");
+      }
+      return base;
+    },
+    dispatch: (title: string, receiptSlug?: string, anchor?: string): { workerIdx: number; dispatchId: string; sessionId: string } => {
+      const workerIdx = created.length;
+      const prompt = receiptSlug ? `任务：${title}（回执写 ~/.cc-deck/artifacts/${receiptSlug}）` : `任务：${title}`;
+      const r = mgr.dispatchWorker({ anchor: anchor ?? ANCHOR, gid: anchor ? undefined : gid, prompt, title }) as { ok: boolean; dispatch_id?: string; session_id?: string; error?: string };
+      if (!r.ok || !r.dispatch_id || !r.session_id) throw new Error("dispatch 失败: " + (r as { error?: string }).error);
+      return { workerIdx, dispatchId: r.dispatch_id, sessionId: r.session_id };
+    },
+    finishWorker: (workerIdx: number, resultLine: string): void => {
+      // pm-duty-product P2 同款：onStats 非零过 S1 零产出闸＋terminal_reason 带「结果：」行
+      created[workerIdx]?.cb.onStats?.({ files_changed: 1, lines_added: 1, lines_deleted: 0 });
+      created[workerIdx]?.cb.onTurnEnd(true, resultLine, 50);
+    },
+    artifact: (slug: string): string => {
+      const p = join(ART, slug);
+      writeFileSync(p, "# 回执\n过程略\n结果：交付完毕｜改动文件：src/a.ts\n", "utf-8");
+      return p;
+    },
+    cardOf: (dispatchId: string) => loadBoard(gid).entries.find((e) => e.dispatch_id === dispatchId),
+    prompts: () => created.map((r) => String(r.prompt ?? "")),
+    cleanup: () => { for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } },
+  };
+}
+async function gMain() {
+  // ---- G0 回滚位（acceptance ④）：服务缺席（CCR_WAKEUP=0 同构态）全链退化 ----
+  // 必须先于任何 setWakeupService 执行（单例进程内共享）。
+  {
+    const fx = mkG();
+    try {
+      const li = fx.ensureLeaderIdx();
+      const d = fx.dispatch("G0 任务");
+      ok(!!d.dispatchId && loadWakeupRules(fx.DATA).length === 0, "G0-1 服务缺席 → 派单零 arm（E3 退化）");
+      fx.created[li].cb.onTurnEnd(true, "success", 100);
+      const rounds = fx.rounds();
+      ok(rounds.some((r) => r.result === "sleep" && (r.reason === "all_running" || r.reason === "empty")), `G0-2 feedPM 语义回到收敛前（sleep·${rounds.map((r) => r.reason).join(",")}）`);
+      ok(!rounds.some((r) => r.reason === "s1_covered"), "G0-3 无 s1_covered 轮（覆盖不可证不进 S1）");
+      const cov = (fx.mgr as unknown as { expectationCoverage: () => { complete: boolean } }).expectationCoverage();
+      ok(cov.complete === false, "G0-4 覆盖判据对服务缺席恒 false（fail-safe 多醒）");
+    } finally { fx.cleanup(); }
+  }
+  // ---- G1 I1 对账探针：建卡成功边 arm ＋ 随手办不 arm ----
+  // ---- G2 派完即睡＋回报唤醒恰一次（acceptance ①）＋收口即撤（cancel-on-receipt） ----
+  {
+    const fx = mkG();
+    try {
+      let clock = Date.now();
+      const pushes: string[] = [];
+      const svc = new WakeupService({
+        dataDir: fx.DATA,
+        push: async (title) => { pushes.push(title); return { delivered: true }; },
+        facts: () => ({ sessions: [], boardEntries: loadBoard(fx.gid).entries.map((e) => ({ text: `${String(e.text ?? "")}｜${String(e.id ?? "")}`, status: String(e.status ?? "") })), notificationPending: 0 }),
+        now: () => clock,
+        report: () => {},
+        wake: (batch) => { fx.mgr.injectWakeupCard(batch); },
+      });
+      setWakeupService(svc);
+      const li = fx.ensureLeaderIdx();
+      const d = fx.dispatch("G1 任务", "w-v8g1.md");
+      const card = fx.cardOf(d.dispatchId);
+      const rule = loadWakeupRules(fx.DATA).find((r) => r.state === "armed");
+      ok(!!card && !!rule && (rule.predicate as { textIncludes?: string }).textIncludes === card.id, "G1-1 建卡成功边 arm：armed 规则锚 task_ref＝卡 id（I1 对账探针）");
+      ok(rule?.createdBy === EXPECT_RULE_CREATED_BY && rule?.wake === "both", "G1-2 期望规则标记＋分级（v8-expectation/wake=both）");
+      ok((rule?.triggerAfterMs ?? 0) > 0 && (rule?.expiresAt ?? 0) > (rule?.createdAt ?? 0), "G1-3 窗参数在（triggerAfter 最小工期＋expires 预计×3）");
+      const cov = (fx.mgr as unknown as { expectationCoverage: () => { complete: boolean; total: number } }).expectationCoverage();
+      ok(cov.complete === true && cov.total === 1, `G1-4 S1 覆盖判据：在途单全覆盖（total=${cov.total}）`);
+      // G1b 随手办（独立锚——无 gid 单与 gid 单同锚会撞 S2 目录锁）
+      const adhocAnchor = mkdtempSync(join(tmpdir(), "ccr-w8m1-adhoc-"));
+      gDirs.push(adhocAnchor);
+      const before = loadWakeupRules(fx.DATA).length;
+      const adhoc = fx.mgr.dispatchWorker({ anchor: adhocAnchor, prompt: "随手任务一件" }) as { ok: boolean; error?: string };
+      ok(adhoc.ok === true && loadWakeupRules(fx.DATA).length === before, `G1b 无 gid 随手办不 arm（期望账只覆盖 leader 派单；${adhoc.ok ? "ok" : adhoc.error}）`);
+      // G2：Leader 派完即睡（s1_covered）→ worker 收工 → 收口撤规则 ＋ 唤醒恰一次
+      fx.created[li].cb.onTurnEnd(true, "success", 100);
+      ok(fx.rounds().some((r) => r.result === "sleep" && r.reason === "s1_covered"), `G2-1 派完即睡：sleep·s1_covered（实得 reasons=${fx.rounds().map((r) => r.reason).join(",")}）`);
+      ok(fx.rounds().some((r) => r.reason === "s1_covered" && String(r.detail ?? "").includes("all_running")), "G2-1b s1_covered 行 detail 带基础睡因（P3-5：DL-P0-3 分档账单可辨——原被覆写丢失）");
+      fx.artifact("w-v8g1.md");
+      fx.finishWorker(d.workerIdx, "结果：G1 任务交付完毕");
+      ok(loadWakeupRules(fx.DATA).every((r) => r.id !== rule?.id || r.state !== "armed"), "G2-2 收口即撤（cancel-on-receipt：回报到达等待结束）");
+      ok(readDispatchLog().find((e) => e.id === d.dispatchId)?.status === "done", "G2-3 台账 done（交付收口——零产出闸放行）");
+      const deliverPrompts = fx.prompts().filter((p) => p.includes("[worker 已交付]")).length;
+      const dutyPrompts = fx.prompts().filter((p) => p.includes("[值守喂活]")).length;
+      ok(deliverPrompts === 1 && dutyPrompts === 0, `G2-4 回报边沿恰一次唤醒（delivercb=1，值守喂活=0——WORKING 合并/活跃窗让位收编重复边沿；实得 ${deliverPrompts}/${dutyPrompts}）`);
+      const deliverAt = fx.prompts().findIndex((p) => p.includes("[worker 已交付]"));
+      ok(fx.prompts().slice(0, deliverAt).every((p) => !p.includes("[值守喂活]")), "G2-5 完成前零值守注入（无轮询性注入——验收①核心）");
+      // G2-6 覆盖缺口负向：规则离场（fire/expire）而单在途 → S1 不进
+      const d2 = fx.dispatch("G2-6 任务", "w-v8g26.md");
+      const rule2 = loadWakeupRules(fx.DATA).find((r) => r.state === "armed");
+      ok(!!rule2, "G2-6a 二次派单重新 arm（重投/续单期望账接续）");
+      svc.cancel(rule2!.id); // 模拟规则先离场（fire 落盘后同形态：不在 armed 集）
+      const cov2 = (fx.mgr as unknown as { expectationCoverage: () => { complete: boolean; uncovered: string[] } }).expectationCoverage();
+      ok(cov2.complete === false && cov2.uncovered.length === 1, "G2-6b 规则离场＋单在途 → 覆盖缺口（S1 不进，值守回岗——fail-safe）");
+      fx.finishWorker(d2.workerIdx, "结果：G2-6 收口");
+      // G4（E1 端到端）：W2 规则 fire → 唤醒卡到达 Leader（via resumeAgent 双路径先例）
+      const d4 = fx.dispatch("G4 任务", "w-v8g4.md");
+      const c4 = fx.cardOf(d4.dispatchId);
+      ok(!!c4 && loadWakeupRules(fx.DATA).some((r) => r.state === "armed" && (r.predicate as { textIncludes?: string }).textIncludes === c4.id), "G4-1 三次派单 arm（联动回归）");
+      // 板卡翻 submitted（R2 内核：请求 done+review_required → 落 submitted）＋时钟过 triggerAfter 窗
+      upsertBoardEntry(fx.gid, { id: c4!.id, text: c4!.text, status: "done", review_required: true });
+      const flipped = fx.cardOf(d4.dispatchId);
+      ok(flipped?.status === "submitted", `G4-2 板卡翻 submitted（R2 内核落地；实得 ${flipped?.status}）`);
+      clock += 6 * 60_000; // 过 triggerAfter（5min 最小工期），未到 expires（270min）
+      await svc.tick();
+      const wakeCardPrompts = fx.prompts().filter((p) => p.includes("[唤醒卡 · v8 W2 条件唤醒]"));
+      ok(wakeCardPrompts.length === 1, `G4-3 W2 fire → 唤醒卡到达 Leader 恰一次（实得 ${wakeCardPrompts.length}）`);
+      ok(wakeCardPrompts[0]?.includes(`[task_ref:${c4!.id}]`), "G4-4 唤醒卡带 task_ref（原因行——哪条规则 fire）");
+      ok(wakeCardPrompts[0]?.includes("值守候选 digest"), "G4-5 唤醒卡带 dutySnapshot 候选 digest（M4 注入体结构）");
+      const firedRule = loadWakeupRules(fx.DATA).find((r) => (r.predicate as { textIncludes?: string }).textIncludes === c4!.id);
+      ok(firedRule?.state === "fired" && firedRule?.firedReason === "predicate", "G4-6 期望规则 fire（板卡 submitted 事实成立——弱锚 id 并入命中）");
+      // fire 已落盘后收口 → cancel 不撤（幂等——I3）
+      fx.artifact("w-v8g4.md");
+      fx.finishWorker(d4.workerIdx, "结果：G4 交付完毕");
+      ok(loadWakeupRules(fx.DATA).find((r) => r.id === firedRule?.id)?.state === "fired", "G4-7 fire 已落盘 → 收口 cancel 不撤（cancel 只动 armed——幂等去重）");
+      // worker 挂死演练（acceptance ③ 最小面）：expires 兜底 → 手机腿触达（注入腿不进——W5 组已锁，此处锁端到端 expires 路径）
+      const d5 = fx.dispatch("G5 任务");
+      const rule5 = loadWakeupRules(fx.DATA).find((r) => r.state === "armed");
+      ok(!!rule5, "G5-1 挂死演练 arm");
+      clock += 300 * 60_000; // 越过 expires（预计 90min×3=270min）
+      const pushBefore = pushes.length;
+      await svc.tick();
+      const r5 = loadWakeupRules(fx.DATA).find((x) => x.id === rule5?.id);
+      ok(r5?.state === "expired" && r5?.firedReason === "expired", "G5-2 worker 挂死 → 规则 expires 兜底（不确定态必触达）");
+      ok(pushes.length === pushBefore + 1 && pushes[pushes.length - 1].includes("期望卡"), "G5-3 expires 兜达手机（⏰ 兜底包装——等待窗结束）");
+      void d5;
+    } finally { fx.cleanup(); }
+  }
+  // ---- G3 P2-3（r2 返修）：boardfix 题名接卡形态 arm 锚=实际落板卡 id（端到端） ----
+  {
+    const fx = mkG();
+    try {
+      let clock = Date.now();
+      const svc = new WakeupService({
+        dataDir: fx.DATA,
+        push: async () => ({ delivered: true }),
+        facts: () => ({ sessions: [], boardEntries: loadBoard(fx.gid).entries.map((e) => ({ text: `${String(e.text ?? "")}｜${String(e.id ?? "")}`, status: String(e.status ?? "") })), notificationPending: 0 }),
+        now: () => clock,
+        report: () => {},
+        wake: () => {},
+      });
+      setWakeupService(svc);
+      fx.ensureLeaderIdx();
+      // 首单建卡 → 收口 done（接卡前置：旧单须终态）→ 卡翻回 backlog（R2/R3 打回形态）
+      const d1 = fx.dispatch("G3 接卡任务", "w-v8g3a.md");
+      const card1 = fx.cardOf(d1.dispatchId);
+      fx.artifact("w-v8g3a.md");
+      fx.finishWorker(d1.workerIdx, "结果：G3 首单交付");
+      ok(readDispatchLog().find((e) => e.id === d1.dispatchId)?.status === "done", "G3a 首单终态 done（adoptable 前置）");
+      upsertBoardEntry(fx.gid, { id: card1!.id, text: card1!.text, status: "backlog" });
+      // 二单同题名、无 entry_id（R2/R3 续单经 leader-dispatch 形态）→ 题名接卡
+      const d2 = fx.dispatch("G3 接卡任务");
+      const card2 = fx.cardOf(d2.dispatchId);
+      ok(!!card1 && card2?.id === card1.id, `G3b 题名接卡：复用陈卡 ${card1?.id}（实得 ${card2?.id}——不另开新卡）`);
+      const rule = loadWakeupRules(fx.DATA).find((r) => r.state === "armed");
+      ok((rule?.predicate as { textIncludes?: string })?.textIncludes === card1?.id, `G3c arm 锚=实际落板卡 id（P2-3 修复：原锚 taskRefId 新生成 t-xxxx，facts text｜stale.id 永不 contains——实得 ${(rule?.predicate as { textIncludes?: string })?.textIncludes}）`);
+      // 端到端：板卡翻 submitted（R2 内核：done+review_required → submitted）→ 过窗 fire
+      upsertBoardEntry(fx.gid, { id: card1!.id, text: card1!.text, status: "done", review_required: true });
+      const flipped = fx.cardOf(d2.dispatchId);
+      ok(flipped?.status === "submitted", `G3d 板卡翻 submitted（R2 内核；实得 ${flipped?.status}）`);
+      clock += 6 * 60_000; // 过 triggerAfter（5min 最小工期）
+      await svc.tick();
+      // 注意：接卡复用卡 id → d1（已收口 cancel=expired）与 d2 两条规则同锚——find 须带
+      // state 过滤，否则命中陈规则（expired）误判。
+      const firedRule = loadWakeupRules(fx.DATA).find((r) => (r.predicate as { textIncludes?: string }).textIncludes === card1!.id && r.state === "fired");
+      ok(!!firedRule && firedRule.firedReason === "predicate", "G3e 接卡形态 W2 唤醒边活（textIncludes 命中实建卡 id——原 id 分叉该形态恒死）");
+    } finally { fx.cleanup(); }
+  }
+  // ---- G6 P1-1（r2 返修·路径二）：suppressAutoResume 命中 → injectWakeupCard 抛错（入账≠投达） ----
+  {
+    const fx = mkG();
+    try {
+      fx.ensureLeaderIdx();
+      const lid = (fx.mgr as unknown as { leaderId?: string }).leaderId ?? (fx.mgr as unknown as { dutyTargetId: () => string }).dutyTargetId();
+      const s = (fx.mgr as unknown as { sessions: Map<string, { state: { pinned?: boolean; saved?: boolean }; agent: unknown; unacked: Array<{ text: string }> }> }).sessions.get(lid);
+      ok(!!s, `G6 前置：leader 会话在场（${lid.slice(0, 8)}）`);
+      if (!s) return;
+      s.state.pinned = true; s.state.saved = true; s.agent = null; // parked-pinned 形态（#49 点卡按需恢复）
+      let threw = "";
+      try { fx.mgr.injectWakeupCard([{ id: "wk-g6", title: "G6 唤醒", body: "b" }]); } catch (e) { threw = e instanceof Error ? e.message : String(e); }
+      ok(threw.includes("熔断/停放"), `G6a parked-pinned → 抛错回落手机腿（原静默 return 被 service 记投达=摘手机腿+闭合必达位——事实丢失；实得 ${threw.slice(0, 40)}）`);
+      ok(s.unacked.some((m) => m.text.includes("[唤醒卡")), "G6b 唤醒卡已入 unacked 补投账（resume 后补投保留——先到先投，双达可接受）");
+    } finally { fx.cleanup(); }
+  }
+  // ---- G7 P2-2（r2 返修）：worktree 锁判负 throw → 无幽灵规则/无幻影覆盖 ----
+  {
+    const fx = mkG();
+    try {
+      let clock = Date.now();
+      const svc = new WakeupService({ dataDir: fx.DATA, push: async () => ({ delivered: true }), facts: () => ({ sessions: [], boardEntries: [], notificationPending: 0 }), now: () => clock, report: () => {}, wake: () => {} });
+      setWakeupService(svc);
+      fx.ensureLeaderIdx();
+      const wt = mkdtempSync(join(tmpdir(), "ccr-w8m1-g7wt-"));
+      gDirs.push(wt);
+      const r = claimWorktreeLock(wt, { slug: "rival-slug", dispatch_id: "rival-dispatch-0001", session_id: "rival-sid" });
+      ok(r.ok, "G7 前置：rival 活锁已占（同树先到者胜）");
+      let threw = "";
+      try {
+        fx.mgr.dispatchWorker({ anchor: fx.ANCHOR, gid: fx.gid, prompt: "任务：G7 锁竞态演练", title: "G7 锁竞态任务", worktree: wt });
+      } catch (e) { threw = e instanceof Error ? e.message : String(e); }
+      ok(threw.includes("原子认领判负"), `G7a 锁判负 throw（实得 ${threw.slice(0, 50)}）`);
+      ok(loadWakeupRules(fx.DATA).length === 0, `G7b 无幽灵规则（arm 移全部 throw 面后——原实现留 270min 空等 ⏰；实得 ${loadWakeupRules(fx.DATA).length} 条）`);
+      const cov = (fx.mgr as unknown as { expectationCoverage: () => { complete: boolean } }).expectationCoverage();
+      ok(cov.complete === false, "G7c 无幻影覆盖（S1 不进——fail-safe 恒多醒方向）");
+    } finally { fx.cleanup(); }
+  }
+}
+await gMain();
+for (const d of gDirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
 
 console.log(`\nwakeup: ${pass} ok / ${fail} FAIL`);
 process.exit(fail === 0 ? 0 : 1);

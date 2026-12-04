@@ -1684,5 +1684,10 @@ export const CHAIN_AUDIT_ACTIONS = [
   "dispatch-lock-gc", // 验收⑤：终态单锁 GC/弃单哨兵锁清（119min 死等形态退役——收口边清锁漏网兜底）
   // ---- W2-6（DEV-104）：审查回执结构化四段式——返修指令注入链（全模式一行留痕） ----
   "review-rework-inject", // cc-review 结构化块→机械返修单注入交付会话（notifyConfirm 既有通道）；degraded=降级原文注入；pm-fallback=无归属/不在册回落 PM
+  // ---- v8-M1（DEV-59 设计 §6 M1）：编排层最小闭环——派完即睡＋回报唤醒 ----
+  "expect-arm", // E3 arm-on-dispatch：dispatchWorker 建卡成功边 arm 期望规则（期望账入账）
+  "expect-cancel", // E3 cancel-on-receipt：closeOpenDispatches 收口边撤期望规则（回报到达——等待结束）
+  "wake-card", // E1 唤醒卡注入 Leader（W2 规则 fire 边沿——extInput/resumeAgent 双路径＋熔断入队形态）
+  "wake-card-fail", // E1 唤醒卡注入失败（回落手机腿兜底——双投先到先投）
 ] as const;
 export type ChainAuditAction = (typeof CHAIN_AUDIT_ACTIONS)[number];
