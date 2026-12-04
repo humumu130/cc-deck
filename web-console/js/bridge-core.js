@@ -318,8 +318,10 @@
                     changed = true;
                   }
                   else if (frame.type === "COLLAB_MODE_UPDATED") {
-                    // W-MODE：切换帧合并进快照缓存（设置域开关回显数据源；bridge.sessions
-                    // 同步增删防锚卡残留——通知域跳转/selectSessionCard 消费桥缓存）
+                    // W-MODE：协作模式帧（leader/no-leader）合并进快照缓存——「协作模式≠数据源」：
+                    // 本帧只回显设置域协作模式开关（SNAPSHOT.collab_mode），与数据源切换/源真值无关
+                    // （源真值锚=SNAPSHOT/ACCT_RELAYS 等帧，勿在此读源状态——datasrc survey 锚曾误读本区）；
+                    // bridge.sessions 同步增删防锚卡残留——通知域跳转/selectSessionCard 消费桥缓存）
                     const cm = frame.payload || {};
                     const mode = cm.mode === "no-leader" ? "no-leader" : "leader";
                     if (bridge.snapshot && typeof bridge.snapshot === "object") bridge.snapshot.collab_mode = mode;
