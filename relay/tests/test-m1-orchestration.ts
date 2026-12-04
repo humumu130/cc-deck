@@ -113,6 +113,9 @@ try {
   const anchor = mkdtempSync(join(tmpdir(), "ccr-anchor-orch-"));
   const ACC = mkdtempSync(join(tmpdir(), "ccr-acc-orch-"));
   const ART = mkdtempSync(join(tmpdir(), "ccr-art-orch-")); // W-CARDLIFE-R2：回执根沙盒（缺省回落生产 artifacts——资格位读回执会读穿生产）
+  // wtpin-cmdentry-pin：WT 根钉扎（COMMAND_DISPATCH 命令入口三段真派单（O2/O3/O4）→回合收口
+  // notifyDispatchClosed→收口清锁扫描，命令入口形态同主链每跑触发——不钉则扫机器全局 /private/tmp 兄弟 worktree）
+  const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-m1o-"));
   // 验收单 md fixture（四段结构：标题/前置/验收表/备注——CLI 宽容解析取前三列）
   const mdPath = join(DATA, "orch-acceptance.md");
   writeFileSync(mdPath, [
@@ -133,11 +136,13 @@ try {
   const prevDuty = process.env.CCR_PM_DUTY;
   const prevAcc = process.env.CCR_ACCEPTANCE_DIR;
   const prevArt = process.env.CCR_ARTIFACTS_DIR;
+  const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_STORAGE_READ_MODE = "json"; // 主链全程 json 档（现状写路径）；SQLite 面走 ensureStore 直调不经读档位——显式钉档（SQLITE-FLIP 后缺省=sqlite，「delete env=json」旧假设失效）
   process.env.CCR_PM_DUTY = "0";            // 值守 O9 才开（W-DUTY-CHAIN 反转后缺省开——沙盒显式关）
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_ARTIFACTS_DIR = ART;
+  process.env.CCR_WT_ROOT = WT_ROOT; // wtpin-cmdentry-pin：命令入口形态收口清锁扫描域钉扎
   // W-CARDLIFE-R2 件③随批（test-boardlife 同款）：O3/O6 两收口单的约定回执派单前预置
   //（prompt 内引用同路径——收口资格位按尾行军规行核文件，缺文件=板不动卡留 claimed）
   try {
@@ -372,6 +377,9 @@ try {
     else process.env.CCR_ACCEPTANCE_DIR = prevAcc;
     if (prevArt === undefined) delete process.env.CCR_ARTIFACTS_DIR;
     else process.env.CCR_ARTIFACTS_DIR = prevArt;
+    if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT;
+    else process.env.CCR_WT_ROOT = prevWtRoot;
+    rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-cmdentry-pin：钉扎根清场（P2-1 同款对称）
     rmSync(DATA, { recursive: true, force: true });
     rmSync(ORG, { recursive: true, force: true });
     rmSync(anchor, { recursive: true, force: true });
