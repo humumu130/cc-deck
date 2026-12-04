@@ -20,6 +20,7 @@ const facts = (): WakeupFacts => ({
     ? [{ sessionId: "pm-duty-seat", status: "WORKING", external: true }]
     : [{ sessionId: "pm-duty-seat", status: "ERROR", external: true }],
   boardEntries: [],
+  boardGroups: [], // E2（v8-M2）：WakeupFacts 组级事实必填（drill 面不用 children_done）
   notificationPending: 0,
 });
 

@@ -11107,12 +11107,79 @@ ${lines.join("\n")}
         contCardId = findContCard(loadBoard(input.gid).entries || [], String(input.title || ""));
       } catch { contCardId = null; /* 复用查找尽力而为：失败回落新卡路径 */ }
     }
-    const taskRefId = input.gid ? (input.entry_id ?? contCardId ?? `t-${randomUUID().slice(0, 8)}`) : "";
-    // P2-3（r2 审查返修）：claimEntryId 声明提升到函数级——题名接卡（boardfix 刀1）在
-    // 建卡段赋值 stale.id，实建卡 id 与 taskRefId 分叉（无 entry_id＋题名命中时
-    // taskRefId=新生成 t-xxxx 而落板卡 id=stale.id）；arm 锚移至 throw 面后（P2-2）
-    // 需在此域可见，锚定收敛 contCardId ?? claimEntryId ?? taskRefId 消费。
-    let claimEntryId = input.entry_id;
+    // P3-b（M1 r2 台账，v8-M2 本单收敛）：boardfix 刀1 题名接卡的**搜索+判定**（纯读段）
+    // 提前到 taskRefId 定值前——原位置在建卡段（spawn 之后），题名命中时实建卡
+    // id=stale.id 而 prompt 头 [task_ref:] 已按新生成 t-xxxx 注入＝四处同键断裂
+    // （worker 回执引用的 task_ref 在板上不存在）。提前后 taskRefId 链含接卡 id，
+    // prompt 头/板卡/arm 锚/回执四处同键收敛。写卡动作（note 留痕＋翻 claimed）留
+    // 建卡段原位（spawn 失败的 throw 面不提前触发板写）。
+    let adoptCard: { id: string; text: string; note: string; prevDesc: string } | null = null;
+    if (input.gid && !input.entry_id && !contCardId) {
+      try {
+        // boardfix R3（A 审 1.1/B 审 P3-1）：题名键与建卡文本同口径截 60——无题名派单
+        //（org CLI title 可选）首行 >60 字时卡 text=前 60 字，键取全行恒不匹配=接卡
+        // 对该形态静默失效（同题双卡复发）；两侧同表达式后归一比对。
+        const rawTitle = input.title?.trim() || input.prompt.split("\n")[0].slice(0, 60) || "";
+        const titleKey = rawTitle.replace(/\s+/g, " ").trim().toLowerCase();
+        if (titleKey) {
+          const board = loadBoard(input.gid);
+          // boardlife ①协同：需修重派打回——submitted（审查中态，boardlife 起 close 交付翻入）
+          // 与 backlog 同为可接面（审查发现问题 R2/R3 重派=打回重做，submitted→claimed
+          // 走认领分支合法迁移，资格位保留待再交付幂等重设）；claimed 等在途态仍不碰。
+          // boardlife 顺带（PM boardfix 回执 R3 复核补注①）：题名漂移双卡限界——精确等值
+          // miss 后前缀回落（卡文本=题名+短尾缀 ≤12 字，如「【密钥切换重派】」形态，历史
+          // 双卡 t-28943119 即此）；尾缀长度闸防同前缀异任务误接；三护栏（最旧优先/终态
+          // 预检/就绪闸）全沿用。
+          const normText = (s: string) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
+          const byOldest = (a: { ts?: number }, b: { ts?: number }) => Number(a.ts || 0) - Number(b.ts || 0);
+          const pool = board.entries.filter((x) => x.status === "backlog" || x.status === "submitted");
+          // boardlife 审后修正（review-w-boardlife-a-1103 P2）：前缀回落短题闸——题名
+          // 归一后 <6 字不回落（「修搜索」前缀可命中「修搜索框抖动 bug」类异任务卡，
+          // 误接=dispatch_id 脱钩+text 覆写；短题区分度不足只走精确等值）。
+          // boardlife 审后修正（review-w-boardlife-b-1103 P2）：回落（第二级）限定
+          // backlog——submitted 等审卡混排最旧优先可被回落劫持=打回重做压掉待审交付
+          // 旁路审查闭环（精确等值保持全 pool：同题续单显式重派本就该接回待审卡）。
+          const allowDrift = titleKey.length >= 6;
+          const stale = pool.filter((x) => normText(x.text) === titleKey).sort(byOldest)[0]
+            ?? (allowDrift ? board.entries.filter((x) => x.status === "backlog" && (() => { const t = normText(x.text); return t.startsWith(titleKey) && t.length - titleKey.length <= 12; })()).sort(byOldest)[0] : undefined);
+          if (stale) {
+            // boardfix R3-P2-2（A 审 1.2/B 审攻点1）：接卡前验旧单台账终态——未终态
+            //（在跑/中断，或台账无该 id 行）不接，回落开新卡（防「claimed 卡被人工
+            // 退回 backlog 后接卡改写 dispatch_id=旧单成果脱钩」+note 谎注「已终态」
+            // 入审计流）；note 如实记终态词。裸卡（无 dispatch_id）无在途冲突面直接。
+            let prevTerm: { status: string } | null = null;
+            if (stale.dispatch_id) {
+              const rows = readDispatchLog(undefined, 20_000).filter((r) => r.id === stale.dispatch_id);
+              const last = rows[rows.length - 1];
+              prevTerm = last ? { status: String(last.status || "") } : null;
+            }
+            const adoptable = !stale.dispatch_id || !!(prevTerm && (prevTerm.status === "done" || prevTerm.status === "failed"));
+            // boardfix R3 补（双审 B-P2①）：就绪闸——显式 entry_id 认领在 :7682 前置检查
+            // 会被 computeReady 拒（依赖未全 done/gate 未过），题名接卡不得成侧门绕行：
+            // 未就绪不接（回落新卡），跳过入审计流（不静默——板面上旧卡带 gate 留人处置）。
+            const ready = computeReady(stale, board);
+            if (adoptable && !ready.ready) {
+              this.emitChainAudit("board-adopt", `接卡跳过：${stale.id} 题名命中但未就绪（${[...ready.reasons, ...(ready.gate_reason ? [`gate 未过: ${ready.gate_reason}`] : [])].join("；").slice(0, 120)}）——开新卡，旧卡留 gate 待人`);
+            }
+            if (adoptable && ready.ready) {
+              const prevDesc = !stale.dispatch_id ? "无派单史（裸卡）" : `已终态（${prevTerm!.status}）`;
+              const prevNote = stale.note ? stale.note + "\n" : "";
+              adoptCard = {
+                id: stale.id,
+                text: stale.text, // 陈卡原文本保留（接卡不覆写 text——boardlife 误接教训）
+                prevDesc,
+                note: prevNote + `[boardfix 续单接卡 ${new Date().toLocaleDateString("zh-CN")}] 旧单 ${String(stale.dispatch_id || "无").slice(0, 8)} ${prevDesc}，本卡接续单 ${dispatchId.slice(0, 8)}——不另开新卡`,
+              };
+            }
+          }
+        }
+      } catch { /* 接卡尽力而为：失败回落新卡路径 */ }
+    }
+    const taskRefId = input.gid ? (input.entry_id ?? contCardId ?? adoptCard?.id ?? `t-${randomUUID().slice(0, 8)}`) : "";
+    // P2-3（r2 审查返修）＋P3-b（M2 收敛）：claimEntryId=实际落板卡 id（显式 entry_id /
+    // 题名接卡 stale.id）——声明在函数级供 arm 锚（contCardId ?? claimEntryId ?? taskRefId
+    // 三链在 P3-b 后恒收敛同一 id：taskRefId 链已含 adoptCard?.id）与建卡段消费。
+    let claimEntryId = input.entry_id ?? adoptCard?.id;
     const taskRefHead = taskRefId
       ? `[task_ref:${taskRefId}] [gid:${input.gid}] ${truncate(input.title?.trim() || input.prompt.split("\n")[0] || "", 60)}\n`
       : "";
@@ -11371,64 +11438,11 @@ ${lines.join("\n")}
       // 归一题名匹配同组 backlog 陈卡（R2/R3 续单经 leader-dispatch 不带 entry_id，
       // 旧路径必开新卡=同题双卡+旧卡 dispatch_id 悬空停积）。命中旧卡走认领分支接回
       // （新 dispatch_id 写入+note 留痕续单），题名不匹配才开新卡。
-      // （claimEntryId 声明已提升至 taskRefId 旁——P2-3 arm 锚收敛消费）
-      if (!claimEntryId) {
-        try {
-          // boardfix R3（A 审 1.1/B 审 P3-1）：题名键与建卡文本同口径截 60——无题名派单
-          // （org CLI title 可选）首行 >60 字时卡 text=前 60 字，键取全行恒不匹配=接卡
-          // 对该形态静默失效（同题双卡复发）；两侧同表达式后归一比对。
-          const rawTitle = input.title?.trim() || input.prompt.split("\n")[0].slice(0, 60) || "";
-          const titleKey = rawTitle.replace(/\s+/g, " ").trim().toLowerCase();
-          if (titleKey) {
-            const board = loadBoard(input.gid);
-            // boardlife ①协同：需修重派打回——submitted（审查中态，boardlife 起 close 交付翻入）
-            // 与 backlog 同为可接面（审查发现问题 R2/R3 重派=打回重做，submitted→claimed
-            // 走认领分支合法迁移，资格位保留待再交付幂等重设）；claimed 等在途态仍不碰。
-            // boardlife 顺带（PM boardfix 回执 R3 复核补注①）：题名漂移双卡限界——精确等值
-            // miss 后前缀回落（卡文本=题名+短尾缀 ≤12 字，如「【密钥切换重派】」形态，历史
-            // 双卡 t-28943119 即此）；尾缀长度闸防同前缀异任务误接；三护栏（最旧优先/终态
-            // 预检/就绪闸）全沿用。
-            const normText = (s: string) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
-            const byOldest = (a: { ts?: number }, b: { ts?: number }) => Number(a.ts || 0) - Number(b.ts || 0);
-            const pool = board.entries.filter((x) => x.status === "backlog" || x.status === "submitted");
-            // boardlife 审后修正（review-w-boardlife-a-1103 P2）：前缀回落短题闸——题名
-            // 归一后 <6 字不回落（「修搜索」前缀可命中「修搜索框抖动 bug」类异任务卡，
-            // 误接=dispatch_id 脱钩+text 覆写；短题区分度不足只走精确等值）。
-            // boardlife 审后修正（review-w-boardlife-b-1103 P2）：回落（第二级）限定
-            // backlog——submitted 等审卡混排最旧优先可被回落劫持=打回重做压掉待审交付
-            // 旁路审查闭环（精确等值保持全 pool：同题续单显式重派本就该接回待审卡）。
-            const allowDrift = titleKey.length >= 6;
-            const stale = pool.filter((x) => normText(x.text) === titleKey).sort(byOldest)[0]
-              ?? (allowDrift ? board.entries.filter((x) => x.status === "backlog" && (() => { const t = normText(x.text); return t.startsWith(titleKey) && t.length - titleKey.length <= 12; })()).sort(byOldest)[0] : undefined);
-            if (stale) {
-              // boardfix R3-P2-2（A 审 1.2/B 审攻点1）：接卡前验旧单台账终态——未终态
-              // （在跑/中断，或台账无该 id 行）不接，回落开新卡（防「claimed 卡被人工
-              // 退回 backlog 后接卡改写 dispatch_id=旧单成果脱钩」+note 谎注「已终态」
-              // 入审计流）；note 如实记终态词。裸卡（无 dispatch_id）无在途冲突面直接。
-              let prevTerm: { status: string } | null = null;
-              if (stale.dispatch_id) {
-                const rows = readDispatchLog(undefined, 20_000).filter((r) => r.id === stale.dispatch_id);
-                const last = rows[rows.length - 1];
-                prevTerm = last ? { status: String(last.status || "") } : null;
-              }
-              const adoptable = !stale.dispatch_id || !!(prevTerm && (prevTerm.status === "done" || prevTerm.status === "failed"));
-              // boardfix R3 补（双审 B-P2①）：就绪闸——显式 entry_id 认领在 :7682 前置检查
-              // 会被 computeReady 拒（依赖未全 done/gate 未过），题名接卡不得成侧门绕行：
-              // 未就绪不接（回落新卡），跳过入审计流（不静默——板面上旧卡带 gate 留人处置）。
-              const ready = computeReady(stale, board);
-              if (adoptable && !ready.ready) {
-                this.emitChainAudit("board-adopt", `接卡跳过：${stale.id} 题名命中但未就绪（${[...ready.reasons, ...(ready.gate_reason ? [`gate 未过: ${ready.gate_reason}`] : [])].join("；").slice(0, 120)}）——开新卡，旧卡留 gate 待人`);
-              }
-              if (adoptable && ready.ready) {
-                claimEntryId = stale.id;
-                const prevDesc = !stale.dispatch_id ? "无派单史（裸卡）" : `已终态（${prevTerm!.status}）`;
-                const prevNote = stale.note ? stale.note + "\n" : "";
-                upsertBoardEntry(input.gid, { id: stale.id, text: stale.text, note: prevNote + `[boardfix 续单接卡 ${new Date().toLocaleDateString("zh-CN")}] 旧单 ${String(stale.dispatch_id || "无").slice(0, 8)} ${prevDesc}，本卡接续单 ${dispatchId.slice(0, 8)}——不另开新卡` });
-                this.emitChainAudit("board-adopt", `重派接卡：${stale.id}（题名匹配 backlog 陈卡，旧单${prevDesc}）接续单 ${dispatchId.slice(0, 8)}，note 留痕`);
-              }
-            }
-          }
-        } catch { /* 接卡尽力而为：失败回落新卡路径 */ }
+      // 搜索+判定已提前至 taskRefId 定值前（P3-b：prompt 头 task_ref 四处同键收敛），
+      // 此处只留写卡动作（note 留痕——spawn 后板写，throw 面不提前触发）。
+      if (adoptCard && claimEntryId === adoptCard.id) {
+        upsertBoardEntry(input.gid, { id: adoptCard.id, text: adoptCard.text, note: adoptCard.note });
+        this.emitChainAudit("board-adopt", `重派接卡：${adoptCard.id}（题名匹配 backlog 陈卡，旧单${adoptCard.prevDesc}）接续单 ${dispatchId.slice(0, 8)}，note 留痕`);
       }
       if (contCardId) {
         // W-ORPHANCARD 刀一复用分支（sessionId 已在此域）：原卡翻回 claimed+挂新

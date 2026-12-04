@@ -43,17 +43,28 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
   } else if (o.kind === "board_entry_status") {
     const status = typeof o.status === "string" ? o.status : "";
     if (!BOARD_STATUSES.has(status)) return { ok: false, error: `board_entry_status.status 必须是 ${[...BOARD_STATUSES].join("/")}` };
+    // E2（v8-M2）：entryId 精确键——非空串校验（空串=显式给键但无值，拒——防「以为
+    // 锚了卡」的幽灵规则空等 expires）；长度帽 64 与 textIncludes 同档（卡 id 形态
+    // t-8hex 远短于帽，帽防的是异常长载荷）。entryId 与 textIncludes 可同场（谓词 AND）。
+    const entryId = typeof o.entryId === "string" ? o.entryId.trim() : "";
+    if (o.entryId !== undefined && !entryId) return { ok: false, error: "board_entry_status.entryId 须为非空串（卡 id 精确键）" };
     predicate = {
       kind: "board_entry_status",
       status,
+      ...(entryId ? { entryId: entryId.slice(0, 64) } : {}),
       ...(typeof o.textIncludes === "string" && o.textIncludes ? { textIncludes: o.textIncludes.slice(0, 64) } : {}),
     };
+  } else if (o.kind === "children_done") {
+    // E2（v8-M2）：children_done——boardId 必填（组 id 精确键；空/缺=无组可判的幽灵规则）
+    const boardId = typeof o.boardId === "string" ? o.boardId.trim() : "";
+    if (!boardId) return { ok: false, error: "children_done.boardId 必填（组 id）" };
+    predicate = { kind: "children_done", boardId: boardId.slice(0, 64) };
   } else if (o.kind === "notification_pending") {
     const n = Number(o.minCount);
     if (!Number.isInteger(n) || n < 1 || n > 1000) return { ok: false, error: "notification_pending.minCount 须为 1..1000 整数" };
     predicate = { kind: "notification_pending", minCount: n };
   } else {
-    return { ok: false, error: "predicate.kind 必须是 session_status|board_entry_status|notification_pending" };
+    return { ok: false, error: "predicate.kind 必须是 session_status|board_entry_status|children_done|notification_pending" };
   }
   const numField = (v: unknown): number | undefined => {
     const n = Number(v);

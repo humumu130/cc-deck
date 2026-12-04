@@ -9,7 +9,10 @@
 //                           WORKING」；PM 候命位死亡=leader/duty 会话离场侧的等价
 //                           观测位，当前 no-leader 态下先供排产/演练用）
 //   · board_entry_status —— 板卡状态到位（如「某卡 submitted/done」——验收回流
-//                           断档 DL-P1-3 的观测位）
+//                           断档 DL-P1-3 的观测位）；E2（v8-M2）增 entryId 精确键
+//                           （替 textIncludes 弱锚——期望规则锚=实卡 id 等值）
+//   · children_done    —— 组内全卡终态（done）——E2（v8-M2）新谓词，W2「组内卡
+//                           全终态」唤醒源（设计 §2.3）；空组恒 false
 //   · notification_pending —— 通知账 pending 数越线（告警积压=无人消费的观测位）
 //
 // 存储形态：data/wakeup-rules.json（relay 原生状态文件——同 cloud-peers.json 族，
@@ -33,7 +36,8 @@ import { randomUUID } from "node:crypto";
 
 export type WakeupPredicate =
   | { kind: "session_status"; status: string; sessionId?: string; external?: boolean }
-  | { kind: "board_entry_status"; status: string; textIncludes?: string }
+  | { kind: "board_entry_status"; status: string; textIncludes?: string; entryId?: string }
+  | { kind: "children_done"; boardId: string }
   | { kind: "notification_pending"; minCount: number };
 
 export type WakeupRuleState = "armed" | "fired" | "expired";
@@ -78,7 +82,15 @@ export interface WakeupRule {
 
 export interface WakeupFacts {
   sessions: Array<{ sessionId: string; status: string; external: boolean }>;
-  boardEntries: Array<{ text: string; status: string }>;
+  /** E2（v8-M2）：id 一等字段（entry_id 精确键的事实面）；text 回纯卡文本（M1 弱锚
+   *  「text｜id」拼接已退役——index.ts 采集处不再拼）。id 可选：生产采集恒传；测试
+   *  手写 facts 允许缺省（谓词侧 id 匹配对缺 id 事实按不匹配处理）。 */
+  boardEntries: Array<{ id?: string; text: string; status: string }>;
+  /** E2（v8-M2）：children_done 组级事实——listBoards() 推导（不新增存储）：total=卡数、
+   *  terminal=done 终态计数（「done 是终态无复核态」projects.ts 口径，与 computeReady
+   *  依赖判定同源）。谓词判 total>0 && terminal===total（空组恒 false——防自反噪声，
+   *  与 triggerAfterMs 语义对齐）。 */
+  boardGroups: Array<{ id: string; total: number; terminal: number }>;
   notificationPending: number;
 }
 
@@ -96,9 +108,21 @@ function predicateHolds(p: WakeupPredicate, facts: WakeupFacts): boolean {
           s.status === p.status,
       );
     case "board_entry_status":
+      // E2（v8-M2）：entryId 在场时按卡 id 严格等值（精确键——事实缺 id 字段按不匹配
+      // 处理）；textIncludes 同场时与 id 键 AND。textIncludes 匹配面保留 M1 兼容兜底：
+      // 规则无 entryId 且 textIncludes 恰等于某卡 id 时按等值命中（M1 期「text｜id」
+      // 拼接退役后，存量 id 锚规则——v8-expectation M1 形态——不猝死；题名子串锚
+      // DEV-42 类本就走 text.includes 零变化。过渡兼容：存量 id 锚规则清零后可移除）。
       return facts.boardEntries.some(
-        (e) => e.status === p.status && (!p.textIncludes || e.text.includes(p.textIncludes)),
+        (e) =>
+          e.status === p.status &&
+          (p.entryId === undefined || (e.id !== undefined && e.id === p.entryId)) &&
+          (!p.textIncludes || e.text.includes(p.textIncludes) || (p.entryId === undefined && e.id === p.textIncludes)),
       );
+    case "children_done":
+      // E2（v8-M2）：组内全卡终态（done）才真；空组恒 false（防「创建即满足」自反
+      // 噪声——与 triggerAfterMs 语义对齐）；组缺席（boardId 无对应组）同 false。
+      return facts.boardGroups.some((g) => g.id === p.boardId && g.total > 0 && g.terminal === g.total);
     case "notification_pending":
       return facts.notificationPending >= p.minCount;
   }
@@ -371,7 +395,9 @@ export class WakeupService {
         } else {
           const batch: WakeBatchItem[] = wakeFired.map((r) => ({
             id: r.id, title: r.title, body: r.body,
-            ...(r.predicate.kind === "board_entry_status" && r.predicate.textIncludes ? { taskRef: r.predicate.textIncludes } : {}),
+            // E2（v8-M2）：taskRef 旁注对 entryId 规则同款补齐（可观测性不降级——entryId
+            // 优先，textIncludes 兜底——旧规则旁注不变）
+            ...(r.predicate.kind === "board_entry_status" && (r.predicate.entryId || r.predicate.textIncludes) ? { taskRef: r.predicate.entryId ?? r.predicate.textIncludes! } : {}),
             ...(r.createdBy ? { createdBy: r.createdBy } : {}),
           }));
           try {
@@ -456,12 +482,12 @@ export class WakeupService {
 
 // ---------- v8-M1 E3 期望联动参数推导（纯函数——session-manager dispatchWorker 建卡成功边消费） ----------
 // 设计 §3.1 M3：arm-on-dispatch——谓词 board_entry_status{status:"submitted",
-// textIncludes: task_ref}（零谓词扩展，M2 换 entry_id 精确键）；expiresInMs=预计
-// 工期×K（K=3 对齐 patrol-escalate 时敏余量口径）；triggerAfterMs=最小工期（防
-// 「创建即满足」自反——DEV-43 字段语义）。status 取 "submitted"＝交付边（claimed→
-// submitted 是「worker 干完了」的板面信号；直接翻 done 的形态由收口边 cancel 闭环
-// ＋expires 兜底覆盖，M2 entry_id 谓词收编）。随手办/无 gid 不进本面（期望账只覆盖
-// leader 派单）。
+// entryId: 卡id}（v8-M2 E2 切换：M1 期 textIncludes 弱锚（零谓词扩展）→ entry_id
+// 精确键，textIncludes 从期望规则绝迹）；expiresInMs=预计工期×K（K=3 对齐
+// patrol-escalate 时敏余量口径）；triggerAfterMs=最小工期（防「创建即满足」自反
+// ——DEV-43 字段语义）。status 取 "submitted"＝交付边（claimed→submitted 是
+// 「worker 干完了」的板面信号；直接翻 done 的形态由收口边 cancel 闭环＋expires
+// 兜底覆盖）。随手办/无 gid 不进本面（期望账只覆盖 leader 派单）。
 export const EXPECT_RULE_CREATED_BY = "v8-expectation";
 
 export function expectationArmParams(
@@ -474,7 +500,9 @@ export function expectationArmParams(
   const k = 3; // K=3 口径（设计 §3.1 M3）
   const t = (opts.title ?? "").slice(0, 40);
   return {
-    predicate: { kind: "board_entry_status", status: "submitted", textIncludes: taskRef.slice(0, 64) },
+    // E2（v8-M2）：entryId 精确键（taskRef 入参=建卡边实际落板卡 id——M1 r2 P2-3 起
+    // 锚已收敛实卡 id，与 task_ref 四处同键不变，仅匹配方式子串→等值）
+    predicate: { kind: "board_entry_status", status: "submitted", entryId: taskRef.slice(0, 64) },
     title: `期望卡 ${taskRef} 回报窗${t ? `（${t}）` : ""}`.slice(0, 120),
     body: `派单 ${opts.dispatchId.slice(0, 8)} 已派发（worker ${opts.workerSid.slice(0, 8)}）——板卡 submitted 即回报到达；预计工期 ${Math.round(baseMs / 60_000)}min，超窗（×${k}＝${Math.round((baseMs * k) / 60_000)}min）未回报则兜底触达处置`,
     createdBy: EXPECT_RULE_CREATED_BY,

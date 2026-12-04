@@ -859,11 +859,15 @@ if (process.env.CCR_WAKEUP !== "0") {
     },
     facts: () => ({
       sessions: mgr.snapshot().map((s) => ({ sessionId: s.session_id, status: s.status, external: !!s.external })),
-      // v8-M1 弱锚增强（E3）：板卡事实文本并入卡 id（「text｜id」）——期望规则的
-      // textIncludes=task_ref（卡 id）在生产卡文本不含 id（text=题名，boards 实测），
-      // 不并入则谓词永不命中、规则只剩 expires 兜底。M2 entry_id 精确键落地后本拼接
-      // 退役。题名子串锚（DEV-42 类）不受影响（子串匹配面只增不减）。
-      boardEntries: (listBoards() ?? []).flatMap((b) => (b.entries ?? []).map((e) => ({ text: `${String(e.text ?? "")}｜${String(e.id ?? "")}`, status: String(e.status ?? "") }))),
+      // v8-M2 E2 事实面升格：id 一等字段直传（entry_id 精确键的匹配面）；M1 弱锚
+      // 「text｜id」拼接退役（事实文本回纯 text——期望规则已切 entryId 等值锚，不再
+      // 依赖文本拼接；存量 textIncludes 规则的题名子串锚不受影响，M1 期 id 锚旧规则
+      // 由谓词侧 id 等值兼容兜底承接，见 wakeup.ts predicateHolds 注释）。
+      // boardGroups：children_done 组级事实（listBoards 推导不新增存储）——terminal
+      // 按 done 终态计数（「done 是终态无复核态」projects.ts 口径，computeReady 依赖
+      // 判定同源；submitted/ready_to_install 非终态不计入）。
+      boardEntries: (listBoards() ?? []).flatMap((b) => (b.entries ?? []).map((e) => ({ id: String(e.id ?? ""), text: String(e.text ?? ""), status: String(e.status ?? "") }))),
+      boardGroups: (listBoards() ?? []).map((b) => { const es = b.entries ?? []; return { id: String(b.gid ?? ""), total: es.length, terminal: es.filter((e) => e.status === "done").length }; }),
       notificationPending: mgr.notificationsList().filter((n) => !n.resolved_at).length,
     }),
     report: (line) => {
