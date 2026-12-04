@@ -351,6 +351,11 @@ export interface SessionState {
   // 记来源组 id——进程已停、可点开可发消息（消息路径 resumeAgent 天然复活）；
   // 组复活清除。路由表记录不受影响（档案永存，复活后查表拉原班）
   org_parked?: string;
+  /** v8-M2-S2「派完即睡」驻留标记（正交维度——不动 status/编制/归属，设计 v8-orchestration-semantics §2.1）：
+   * cause=receipt-close＝worker 收口即睡（四 outcome 收口且无他单在途——进程自然退、真活性如实显 dead，不占并发帽）；
+   * cause=no-expectation-30min＝Leader S1 驻留且期望账空持续 30min 退休边（halt 进程只留账）。
+   * 退出＝任何拉起边（resumeAgent/派单复用/用户消息）清标＝醒；与 org_parked 可并存（组挂起语义覆盖时由 retireSession 清）。 */
+  sleep_s2?: { since: number; cause: "receipt-close" | "no-expectation-30min" };
   // 最近一次任务完成汇报（#254）：TASK_DONE 是瞬态事件，客户端断线/进程被杀时收不到；
   // 记入会话状态仅随 SNAPSHOT 下发（SESSION_UPDATED 增量帧不携带），端上按 ts 去重后恢复
   // 未读汇报。remaining_count 为数字（剩余条数）——TASK_DONE 事件的 remaining 是 TodoItem[]，
@@ -1628,6 +1633,7 @@ export const CHAIN_AUDIT_ACTIONS = [
   "engine-install",
   "engine-patch-apply",
   "engine-patch-fail",
+  "sleep-s2", // v8-M2-S2 派完即睡：worker 收口即睡/Leader 无覆盖期望 30min 退休——驻留迁移入审计流（设计 v8-orchestration-semantics §2.1/§2.2）
   "board-recon", // [W-BOARDRECON]（1104 第三现；R1 分工=孤儿/滞留/告警——终态收殓归 recon）：三方对账器入审计流
   "deliver-callback", // W-DELIVERCB（用户 1102 拍板）：沃克交付直达——线一线二投递/去重跳过/无目标占坑全入审计流
   "watch-feed", // W-WATCHAGENT（1104 用户令）：巡查员喂料——投递/哑然/滞留水位全入审计流（喂料链可观测面）

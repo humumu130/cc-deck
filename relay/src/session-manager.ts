@@ -98,7 +98,7 @@ import {
 // v8-M1（E1/E3/S1）：wakeup 期望账三面——arm/cancel 参数纯函数＋S1 判据＋唤醒卡注入
 // 载荷类型；服务单例经 wakeup-api 登记（index.ts 装配，CCR_WAKEUP=0 时缺席＝三面全退
 // 化为现状，回滚位）。
-import { evaluateS1Convergence, expectationArmParams, type S1Coverage, type WakeBatchItem } from "./wakeup.js";
+import { evaluateS1Convergence, expectationArmParams, envMs, type S1Coverage, type WakeBatchItem } from "./wakeup.js";
 import { getWakeupService } from "./wakeup-api.js";
 // M12-7 验收回写读面（acceptance.ts 零依赖本文件，无环）：收单判定+单读+待填汇总+目录锚
 import { acceptanceClosure, acceptanceDir, listAcceptances, loadAcceptance } from "./acceptance.js";
@@ -857,6 +857,9 @@ export class SessionManager {
   // W-DUTYBACKOFF 刀2：无进展退避账（内存——重启即清=重启本身即复位事件）
   private dutyLastTopKey: string | null = null;
   private dutyNoProgressStreak = 0;
+  /** v8-M2-S2：S1 驻留且期望账空的起表时刻（无覆盖期望 30min 退休窗计时位——条件破弃
+   * 即清 null；内存态，重启即清＝重启复位事件同 duty 退避哲学）。 */
+  private s2NoExpectSince: number | null = null;
   private dutyReceiptFeedIds = new Set<string>(); // R1 P2-2：DUTY_RECEIPT feed_id 去重账（流式重复帧幂等）
   // W-DUTYBACKOFF-R2 件③：external 值守回合回执观测窗——duty PM（external）Stop 边沿起表，
   // 窗内无有效消费→审计 duty-receipt-missing（断链可见不惩罚）。单 slot（duty 目标唯一）。
@@ -4697,6 +4700,9 @@ export class SessionManager {
   // 双查同参——fire 时现算 dutyTarget/互斥/熔断/删除，防 3s 调度窗内的换届与竞态；
   // streak 闸防「拉起即退」死循环：连续无活动退出≥2 停拉，等真实消息/回合复位）
   private schedulePmKeepalive(s: ManagedSession, reason: string): void {
+    // v8-M2-S2（I2 睡眠零回合）：S2 驻留的 Leader 不排保活拉起——保活＝无事件轮询性拉起，
+    // 与「派完即睡、事件边沿唤醒」正交违禁；唤醒边（W1/W2/W4）走 resumeAgent 清标后本调度自然恢复。
+    if (s.state.sleep_s2) { if (s.pmKeepaliveTimer) { clearTimeout(s.pmKeepaliveTimer); s.pmKeepaliveTimer = null; } return; }
     if (s.pmKeepaliveTimer) clearTimeout(s.pmKeepaliveTimer);
     const check = () => pmKeepaliveEligible({
       envOff: process.env.CCR_PM_KEEPALIVE,
@@ -4748,6 +4754,12 @@ export class SessionManager {
   // prompt：每轮 duty 重推导队列重新生成）。可再生消息失败即丢弃：不进 unacked
   // 重放账（fresh 回退/看门狗接管/冷却补投全部跳过），下一轮 duty 注入全新 prompt
   private resumeAgent(s: ManagedSession, firstMessage: string, images?: string[], echo?: string, refs?: string[], opts?: { renewable?: boolean }): void {
+    // v8-M2-S2：拉起＝醒（W4 用户消息/派单复用/W 边沿唤醒的统一出口）——S2 驻留标在此清
+    //（I6 睡眠不阻塞手动：任何深度下用户消息直达 resume，豁免冷却既有路径不动）。
+    if (s.state.sleep_s2) {
+      s.state.sleep_s2 = undefined;
+      this.touchIfChanged(s.state, undefined, false);
+    }
     const reviveAbnormal = this.sdkReviveAbnormal(s); // [W-RESUMEBANNER]：入口捕获（spawn 成功路径即清 last_error，事后判不可行）
     const sdkId = s.state.relay_session_id;
     if (!sdkId) {
@@ -6197,6 +6209,54 @@ export class SessionManager {
     queueMicrotask(() => {
       try { this.drainDispatchQueue(""); } catch { /* 尽力而为 */ }
     });
+    // v8-M2-S2「收口即睡」（设计 §2.2 worker 行——四 outcome 全触发）：收口单落定后，
+    // 若该 worker 无他单在途、也无排队单接续（drain 微任务先于本判定注册＝先跑：复用即
+    // resumeAgent 拉起，本判定见 sleep_s2 被清即知已复用）→ 打 S2 驻留标（正交维度：不动
+    // status/编制/归属；进程自然退、真活性如实显 dead 不占并发帽——W-DISPATCHFIX 语义）。
+    // 被动形态：不主动杀流（回执落定后 worker 收尾自退）；下一次派单 pickVeteran resume
+    // 或用户消息＝唤醒（resumeAgent 边清标）。Leader 会话不在此挂（Leader 走 S1→S2 30min 边）。
+    queueMicrotask(() => {
+      try { this.markSleepS2OnClose(key, status); } catch { /* 睡眠标记尽力而为不阻断收口 */ }
+    });
+  }
+
+  /** v8-M2-S2：worker 收口即睡判定（closeOpenDispatches 尾部微任务——drain 之后跑，
+   * 复用拉起已清标/新单已入在途则自然跳过）。会话不存在/外部/Leader/组挂起（org_parked
+   * 语义覆盖）不打标。 */
+  private markSleepS2OnClose(key: string, status: DispatchOutcome): void {
+    const s = this.sessions.get(key);
+    if (!s || s.state.external || this.isLeaderSession(key)) return;
+    if (s.state.org_parked) return; // 组挂起已有更强语义（halt+org_parked 标）
+    if ((this.openDispatches.get(key)?.length ?? 0) > 0) return; // 他单在途=还在干活
+    if (s.state.sleep_s2) return; // 已在睡（幂等）
+    s.state.sleep_s2 = { since: Date.now(), cause: "receipt-close" };
+    this.emitChainAudit("sleep-s2", `worker 收口即睡（v8-M2-S2）：会话 ${key.slice(0, 8)} 收口 ${status} 后无在途单——S2 驻留（进程自然退、不占并发帽；唤醒=派单复用/用户消息）`);
+    this.emitUpdated(s, true);
+  }
+
+  /** v8-M2-S2 Leader 退休边：S1 无覆盖期望持续 30min → retire 进程只留账（设计 §2.2 :56）。
+   * 编制/leaderId/project_gid 全不动（与组挂起/成员退休语义分立——Leader 席位逻辑常驻，
+   * 唤醒＝W1/W2/W4 边沿走 resumeAgent 既有底座；用户消息任何端直达豁免冷却既有）。
+   * 清理面对齐 retireSession（退避定时器/unacked/wd 归 idle）但**不清归属不清编制**。 */
+  private retireLeaderToS2(from: number, idleMin: number): void {
+    const lid = this.leaderId;
+    if (!lid) return;
+    const s = this.sessions.get(lid);
+    if (!s || s.state.sleep_s2) return; // 无 Leader 会话/已在睡（幂等）
+    this.haltSessionStream(s);
+    if (s.rateLimitTimer) { clearTimeout(s.rateLimitTimer); s.rateLimitTimer = null; }
+    this.persistRateLimitBackoff(lid, undefined, undefined);
+    s.state.sleep_s2 = { since: from, cause: "no-expectation-30min" };
+    this.transition(lid, "DONE", "retire-s2");
+    s.state.done_reason = `S2 挂起（无覆盖期望 ${idleMin}min——派完即睡守夜完毕，期望账空）`;
+    s.state.action_summary = "已挂起（S2·零期望驻留）——任何回报/规则/消息即唤醒";
+    s.state.waiting_request = undefined;
+    s.state.waiting_started_at = undefined;
+    s.unacked = [];
+    s.wd.phase = "idle";
+    this.touchIfChanged(s.state, undefined, true);
+    this.emitChainAudit("sleep-s2", `Leader S2 退休（v8-M2-S2）：无覆盖期望持续 ${idleMin}min——进程停只留账（编制/leaderId 保留；唤醒=W1 回报/W2 规则 fire/W4 用户消息，resume 底座既有）`);
+    this.emitUpdated(s, true);
   }
 
   // ===== W-LEADFIX resume 熔断与自动恢复闸门 =====
@@ -7640,6 +7700,24 @@ ${lines.join("\n")}
       // 覆盖不可证（CCR_WAKEUP=0/arm 失败/规则已 fire-expired）→ 非 S1，reason 原样
       //（回滚位：语义回到收敛前）。
       const s1 = evaluateS1Convergence(verdict.reason, snap?.pending_user_confirms?.length ?? 0, this.expectationCoverage());
+      // v8-M2-S2 退休边（设计 §2.1 S2 行/§2.2 :56）：S1 驻留且**期望账空**（无在途 gid
+      // 派单＝无覆盖期望）持续 30min（CCR_S2_RETIRE_MS，0=关）→ Leader retire 进程只留
+      // 账（halt＋sleep_s2 标；编制/leaderId 不动——唤醒边沿 W1/W2/W4 走 resumeAgent 既有
+      // 底座拉起，用户消息任何端直达豁免）。计时随任一条件破弃清零（候选再满/期望再起）。
+      try {
+        const noExpect = s1.s1 && this.expectationCoverage().total === 0;
+        const winMs = envMs("CCR_S2_RETIRE_MS", 30 * 60_000);
+        if (noExpect && winMs > 0) {
+          if (!this.s2NoExpectSince) {
+            this.s2NoExpectSince = from;
+          } else if (from - this.s2NoExpectSince >= winMs) {
+            this.retireLeaderToS2(from, Math.round((from - this.s2NoExpectSince) / 60_000));
+            this.s2NoExpectSince = null;
+          }
+        } else {
+          this.s2NoExpectSince = null;
+        }
+      } catch { /* S2 边尽力而为，绝不影响值守主路径 */ }
       // 放行休眠（019 §3.2 第 2 步）：全 running（有活干）/blocked（等依赖·放行）/
       // empty（空闲）——只写审计不注入，chain 归零（真实休眠重置）
       this.dutyFeed = transitionDutyFeedCount(this.dutyFeed, "idle").state;
@@ -13288,6 +13366,7 @@ ${lines.join("\n")}
   // 正交：他组标记与归属不误伤）。unacked 即弃（中断语义，防复活后看门狗恢复重放挂起前的旧指令）
   private retireSession(s: ManagedSession, gid: string, mode: "parked" | "disbanded" | "retired"): void {
     this.haltSessionStream(s);
+    s.state.sleep_s2 = undefined; // v8-M2-S2：组挂起/退休语义覆盖睡眠（org_parked/retired 更强态在前，S2 标退位）
     if (mode === "parked") {
       s.state.org_parked = gid;
     } else if (mode === "disbanded") {

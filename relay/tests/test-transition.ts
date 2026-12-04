@@ -47,7 +47,7 @@ ok(classOfBy("spawn:new-entry") === "spawn" && classOfBy("anything-else") === "f
 
 // ---------- §C 收口完整性锚（行为零变化的机器证据面） ----------
 ok(!/\.state\.status = "/.test(sm), "session-manager 零 status 直写残留（25 处全收口 transition）");
-ok((sm.match(/this\.transition\(/g) || []).length === 29, `transition 调用点恰 29 处（got ${(sm.match(/this\.transition\(/g) || []).length}——DEV-38 锚随源刷新 25→29：收编批加四处经 transition 的合法写点）`);
+ok((sm.match(/this\.transition\(/g) || []).length === 30, `transition 调用点恰 30 处（got ${(sm.match(/this\.transition\(/g) || []).length}——锚随源刷新 25→29（DEV-38 收编批）→30（v8-M2-S2 retireLeaderToS2 经 transition 的合法写点）`);
 ok(sm.includes('emitChainAudit("transition-illegal"'), "非法转移经 emitChainAudit 记账（transition-illegal 词表已扩）");
 ok(tv.includes("transitionLegal"), "合法性表落点 lifecycle/transition.ts（纯函数可直测）");
 
