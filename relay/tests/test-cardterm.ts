@@ -175,9 +175,10 @@ async function main() {
     }
 
     console.log(`\n========== cardterm 套件：${pass} 通过 / ${fail} 失败 ==========`);
-    process.exit(fail > 0 ? 1 : 0);
+    return fail > 0 ? 1 : 0;
   } finally {
     for (const d of dirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } }
   }
 }
-void main();
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（dirs）必经
+main().then((c) => process.exit(c));

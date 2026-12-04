@@ -153,6 +153,7 @@ async function main() {
         return { id: "ae1", startedAt: Date.now(), ended: false, sendMessage: () => {}, allow: () => false, deny: () => false, answer: () => false, stop: async () => {}, setPermissionMode: async () => {} };
       }) as never);
       const anchorE = mkdtempSync(join(tmpdir(), "dbr2-e1-"));
+      dirs.push(anchorE); // [exit-finally-hygiene] 补登记——修前 anchor 档不在 dirs 清单（exit 跳 finally 掩盖）
       const cgE = f.mgr.orgAction("project-create", { name: "E1 组", anchor: anchorE, tier: "轻立项" }) as { ok: boolean; data?: { group?: { id: string }; confirm?: { id: string }; needsConfirm: boolean } };
       if (cgE.ok && cgE.data?.needsConfirm) await f.mgr.orgAction("confirm-decide", { confirm_id: cgE.data.confirm?.id ?? "", approve: true, by: "u" });
       const dpE = f.mgr.orgAction("dispatch", { anchor: anchorE, prompt: "E1 managed onLog 长输出真链夹具", gid: cgE.data?.group?.id ?? "", tier: "轻立项" }) as { ok: boolean; dispatch_id?: string; error?: string };
@@ -183,6 +184,7 @@ async function main() {
         return { id: "ae2", startedAt: Date.now(), ended: false, sendMessage: () => {}, allow: () => false, deny: () => false, answer: () => false, stop: async () => {}, setPermissionMode: async () => {} };
       }) as never);
       const anchorE2 = mkdtempSync(join(tmpdir(), "dbr2-e2-"));
+      dirs.push(anchorE2); // [exit-finally-hygiene] 补登记同上
       const cgE2 = f4.mgr.orgAction("project-create", { name: "E2 组", anchor: anchorE2, tier: "轻立项" }) as { ok: boolean; data?: { group?: { id: string }; confirm?: { id: string }; needsConfirm: boolean } };
       if (cgE2.ok && cgE2.data?.needsConfirm) await f4.mgr.orgAction("confirm-decide", { confirm_id: cgE2.data.confirm?.id ?? "", approve: true, by: "u" });
       const dpE2 = f4.mgr.orgAction("dispatch", { anchor: anchorE2, prompt: "E2 text-only 对照夹具", gid: cgE2.data?.group?.id ?? "", tier: "轻立项" }) as { ok: boolean; dispatch_id?: string; error?: string };
@@ -199,9 +201,10 @@ async function main() {
     }
 
     console.log(`\ndutybackoffr2: ${pass}/${pass + fail}${fail ? "（有红）" : ""}`);
-    process.exit(fail ? 1 : 0);
+    return fail ? 1 : 0;
   } finally {
     for (const d of dirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } }
   }
 }
-void main();
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（dirs）必经
+main().then((c) => process.exit(c));

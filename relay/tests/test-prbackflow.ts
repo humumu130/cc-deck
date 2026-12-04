@@ -248,17 +248,17 @@ async function main() {
     }
 
     console.log(`\nPASS: ${pass} passed, ${fail} failed`);
-    process.exit(fail > 0 ? 1 : 0);
+    return fail > 0 ? 1 : 0;
   } finally {
-    process.env.CCR_ORG_DIR = prevOrg;
+    if (prevOrg === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrg; // [随审P2-2] 守卫还原（防 "undefined" 字符串穿 orgDir）
     if (prevTitleGen === undefined) delete process.env.CCR_NO_TITLE_GEN; else process.env.CCR_NO_TITLE_GEN = prevTitleGen;
     if (prevCwdEnv === undefined) delete process.env.CCR_CWD; else process.env.CCR_CWD = prevCwdEnv;
     if (prevReadMode === undefined) delete process.env.CCR_STORAGE_READ_MODE; else process.env.CCR_STORAGE_READ_MODE = prevReadMode;
     if (prevTier === undefined) delete process.env.CCR_AUTO_TIER_PATROL; else process.env.CCR_AUTO_TIER_PATROL = prevTier;
     if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT; else process.env.CCR_WT_ROOT = prevWtRoot;
-    rmSync(ORG, { recursive: true, force: true });
-    rmSync(DATA, { recursive: true, force: true });
+    for (const d of [ORG, DATA, WT_ROOT]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } } // [随审P2-1] 裸 rmSync 统一 try 包裹（WT_ROOT 补清见 exit-finally-hygiene）
   }
 }
 
-main().catch((e) => { console.error("套件炸了:", e); process.exit(1); });
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（ORG/DATA）必经
+main().then((c) => process.exit(c)).catch((e) => { console.error("套件炸了:", e); process.exit(1); });

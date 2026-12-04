@@ -765,7 +765,7 @@ async function main() {
     }
 
     console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
-    process.exit(fail > 0 ? 1 : 0);
+    return fail > 0 ? 1 : 0;
   } finally {
     // 环境还原+清扫
     for (const [k, v] of Object.entries(prevEnv)) {
@@ -778,4 +778,5 @@ async function main() {
   }
 }
 
-void main();
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（ORG/DATA/WT）必经
+main().then((c) => process.exit(c));

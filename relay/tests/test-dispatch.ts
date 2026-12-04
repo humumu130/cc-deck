@@ -103,6 +103,7 @@ async function main() {
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-disp-"));
   // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
   const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-disp-"));
+  const lateDirs: string[] = []; // [exit-finally-hygiene] try 内中途建档登记（sentinel/ORG2/DATA2/EMP）——finally 统一清
   const prevOrg = process.env.CCR_ORG_DIR;
   const prevTitleGen = process.env.CCR_NO_TITLE_GEN;
   const prevCwdEnv = process.env.CCR_CWD;
@@ -120,6 +121,7 @@ async function main() {
       cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
     };
     const stickySentinel = mkdtempSync(join(tmpdir(), "ccr-sentinel-"));
+    lateDirs.push(stickySentinel);
     writeFileSync(join(DATA, "last-cwd"), stickySentinel, "utf-8");
     cfg.defaultCwd = stickySentinel;
 
@@ -298,6 +300,7 @@ async function main() {
     // 模拟上一进程崩在派单窗口（dispatched 未收 running）与回合中（running 未收口）
     const ORG2 = mkdtempSync(join(tmpdir(), "ccr-org-disp2-"));
     const DATA2 = mkdtempSync(join(tmpdir(), "ccr-data-disp2-"));
+    lateDirs.push(ORG2, DATA2);
     const prevOrg2 = process.env.CCR_ORG_DIR;
     process.env.CCR_ORG_DIR = ORG2;
     writeFileSync(join(ORG2, "dispatch-log.ndjson"),
@@ -1006,6 +1009,7 @@ async function main() {
       assert(mgr.snapshot().find((s) => s.session_id === d15a.session_id)?.employee === true, "worker 卡带雇员标记（身份恒在，与开关无关）");
       // 中途开启：新单立即生效（resume 原班与新 spawn 同口，都带 configHome）
       const EMP = mkdtempSync(join(tmpdir(), "ccr-emp-home-"));
+      lateDirs.push(EMP);
       cfg.employeeConfigDir = EMP;
       const before15b = created.length;
       const d15b = mgr.orgAction("dispatch", { anchor: anchor15, prompt: "独立家生效单" }) as { ok: boolean; session_id?: string };
@@ -1215,9 +1219,11 @@ async function main() {
 
     // ---------- 收尾 ----------
     console.log(`\n${fail === 0 ? "PASS" : "FAIL"}: ${pass} passed, ${fail} failed`);
-    process.exit(fail === 0 ? 0 : 1);
+    return fail === 0 ? 0 : 1;
   } finally {
-    process.env.CCR_ORG_DIR = prevOrg;
+    // [exit-finally-hygiene·随审P2-2] 守卫还原：prevOrg=undefined 时裸赋值会把字符串 "undefined"
+    // 写进 env，穿进 orgDir() truthy 直通 → relay/undefined/dispatch-queue.json 落盘（审查实证）
+    if (prevOrg === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrg;
     if (prevTitleGen) process.env.CCR_NO_TITLE_GEN = prevTitleGen; else delete process.env.CCR_NO_TITLE_GEN;
     if (prevCwdEnv) process.env.CCR_CWD = prevCwdEnv; else delete process.env.CCR_CWD;
     // 审查修正：env 开关恢复统一进 finally——D14 中途断言失败时不再泄漏
@@ -1227,10 +1233,10 @@ async function main() {
     }
     if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT;
     else process.env.CCR_WT_ROOT = prevWtRoot;
-    rmSync(ORG, { recursive: true, force: true });
-    rmSync(DATA, { recursive: true, force: true });
-    rmSync(WT_ROOT, { recursive: true, force: true });
+    // [exit-finally-hygiene·随审P2-1] 裸 rmSync 修后每跑必经——统一入循环 try 包裹（单项抛错不中断后续清场）
+    for (const d of [ORG, DATA, WT_ROOT, ...lateDirs]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } }
   }
 }
 
-void main();
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（ORG/DATA/WT_ROOT）必经
+main().then((c) => process.exit(c));

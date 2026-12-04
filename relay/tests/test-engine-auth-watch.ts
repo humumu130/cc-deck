@@ -64,6 +64,7 @@ async function waitFor(cond: () => boolean, ms: number): Promise<boolean> {
 type Watch = typeof import("../src/engine-auth-watch.js");
 let w: Watch;
 
+let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、finally 清场后单点退出（修前 exit 在 try 内，finally 永不执行）
 try {
   // ⚠ 动态 import：BASE/MAX 常量在模块体求值时读 env（批 B 同款教训——静态 import
   // 提升到 env 设置前会拿到缺省 60s，全件超时；SessionManager 等值依赖同因动态化）
@@ -237,11 +238,11 @@ try {
   assert(w.authWatchActive("codebuddy") === true, "I2b relay 重启后 needs_auth 会话挂上兜底重探");
 
   console.log(`\n${pass} passed, ${fail} failed`);
-  process.exit(fail > 0 ? 1 : 0);
+  exitCode = fail > 0 ? 1 : 0;
 } catch (e) {
   fail++;
   console.error(`  ✗ 测试件异常终止: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
-  process.exit(1);
+  exitCode = 1;
 } finally {
   if (savedCb === undefined) delete process.env.CCR_CODEBUDDY_PATH;
   else process.env.CCR_CODEBUDDY_PATH = savedCb;
@@ -251,5 +252,6 @@ try {
   delete process.env.CCR_ORG_DIR;
   delete process.env.CCR_TASKS_DIR;
   delete process.env.CCR_NO_TITLE_GEN;
-  rmSync(T, { recursive: true, force: true });
+  try { rmSync(T, { recursive: true, force: true }); } catch { /* 尽力 */ } // [随审P2-1] 裸 rmSync try 包裹
 }
+process.exit(exitCode);

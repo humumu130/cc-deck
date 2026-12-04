@@ -85,6 +85,7 @@ async function main() {
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-planlane-"));
   // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
   const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-planlane-"));
+  const lateDirs: string[] = []; // [exit-finally-hygiene] try 内中途建档登记（anchor）——finally 统一清
   const prev = { ...process.env };
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_ORG_DIR = ORG;
@@ -118,6 +119,7 @@ async function main() {
     assert(r0.ok === true, "Leader 首建");
     await waitFor(() => mgr.snapshot().some((s) => s.done_reason === "success"));
     const anchor = mkdtempSync(join(tmpdir(), "planlane-anchor-"));
+    lateDirs.push(anchor);
     const cg = mgr.orgAction("project-create", { name: "planlane 组", anchor, tier: "正经立项" }) as { ok: boolean; data?: { group?: { id: string }; confirm?: { id: string }; needsConfirm: boolean } };
     assert(cg.ok === true, "组建（正经立项）");
     const gid = cg.data?.group?.id ?? "";
@@ -346,15 +348,18 @@ async function main() {
     assert((teamDomain.match(/"planned"/g) ?? []).length >= 3, "web planned 锚多点在位（lanes/stripe/操作）");
 
     console.log(`\nplanlane: ${pass}/${pass + fail} passed`);
-    process.exit(fail > 0 ? 1 : 0);
+    return fail > 0 ? 1 : 0;
   } catch (err) {
     console.error("FATAL", err);
-    process.exit(1);
+    return 1;
   } finally {
     process.env = prev;
     try { rmSync(ORG, { recursive: true, force: true }); } catch {}
     try { rmSync(DATA, { recursive: true, force: true }); } catch {}
+    try { rmSync(WT_ROOT, { recursive: true, force: true }); } catch {} // [exit-finally-hygiene] 补清（修前不在清单）
+    for (const d of lateDirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } }
   }
 }
 
-void main();
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（ORG/DATA）必经
+main().then((c) => process.exit(c));

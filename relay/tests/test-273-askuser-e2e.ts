@@ -95,8 +95,10 @@ const lastText = (sid: string): string => {
 
 const HOLD_MS = 20_000;
 
+const phaseDirs: string[] = []; // [exit-finally-hygiene] phase 内 cwd 建档登记——finally 统一清（修前漏清单）
 async function phase(answerIt: boolean, tag: string): Promise<void> {
   const cwd = mkdtempSync(join(tmpdir(), `ccr-273e2e-${tag}-`));
+  phaseDirs.push(cwd);
   const ack = mgr.handleCommand(
     cmd({ type: "COMMAND_CREATE", payload: { cwd, prompt: PROMPT, engine: "claude", model: "glm-5.3[1m]" } }),
     "e2e",
@@ -144,16 +146,19 @@ async function phase(answerIt: boolean, tag: string): Promise<void> {
   }
 }
 
+let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、finally 清场后单点退出（修前 exit 在 try 内，finally 永不执行）
 try {
   await phase(true, "answer");
   await phase(false, "timeout");
   appendFileSync(join(EVID, "result.log"), `\n${passed} passed, ${failed} failed\n`);
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed > 0 ? 1 : 0);
+  exitCode = failed > 0 ? 1 : 0;
 } catch (e) {
   console.error(`E2E_ABORT: ${e instanceof Error ? e.message : String(e)}`);
   appendFileSync(join(EVID, "result.log"), `E2E_ABORT: ${e instanceof Error ? e.message : String(e)}\n`);
-  process.exit(2);
+  exitCode = 2;
 } finally {
-  rmSync(dataDir, { recursive: true, force: true });
+  try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* 尽力 */ } // [随审P2-1] 裸 rmSync try 包裹
+  for (const d of phaseDirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } }
 }
+process.exit(exitCode);

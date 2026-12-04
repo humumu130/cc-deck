@@ -415,10 +415,11 @@ async function main() {
     }
 
     console.log(`\ncardlifer2: ${pass}/${pass + fail}${fail ? "（有红）" : ""}`);
-    process.exit(fail ? 1 : 0);
+    return fail ? 1 : 0;
   } finally {
     for (const d of dirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } }
   }
 }
 async function readNdjson<T>(p: string): Promise<T[]> { try { return readFileSync(p, "utf-8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l) as T); } catch { return []; } }
-void main();
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（dirs）必经
+main().then((c) => process.exit(c));

@@ -135,7 +135,8 @@ ok(sd.includes("[data-relay-name-input]") && sd.includes("data-relay-name-save")
         }, 50);
       });
 
-    process.on("uncaughtException", (e) => { console.log("UNCAUGHT:", e && (e as Error).stack); console.log("CHILD OUT (tail):\n" + out.slice(-1500)); process.exit(2); });
+    // [exit-finally-hygiene] uncaughtException 路径同款清场：修前 exit(2) 跳过 finally，dataDir 泄留
+    process.on("uncaughtException", (e) => { console.log("UNCAUGHT:", e && (e as Error).stack); console.log("CHILD OUT (tail):\n" + out.slice(-1500)); try { kill(); rmSync(dataDir, { recursive: true, force: true }); } catch { /* 尽力 */ } process.exit(2); });
     let ws = await mkWs();
     const snap1 = await waitFrame((f) => f.type === "SNAPSHOT");
     ok(!!snap1 && (snap1.payload as Record<string, unknown>)?.relay_name === hostname().slice(0, 40), "C2 连接即收 SNAPSHOT，relay_name=hostname 默认（未命名态）");
