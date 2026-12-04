@@ -4848,7 +4848,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
         const pop = document.createElement("div"); pop.className = "create-pop add-server-pop"; pop.dataset.acctPop = "";
         pop.setAttribute("role", "dialog"); pop.setAttribute("aria-modal", "true"); pop.setAttribute("aria-label", register ? "创建账号" : "登录");
         pop.innerHTML = '<div class="create-head"><h3>' + (register ? "创建账号" : "登录") + '</h3><button type="button" class="create-x" data-acct-close aria-label="关闭" title="关闭">✕</button></div>'
-          + '<p class="create-sub">' + (register ? "注册一次，所有设备用同一账号自动发现 · 点击连接" : "同一账号的电脑自动发现 · 点击连接") + '</p>'
+          + '<p class="create-sub">' + (register ? "注册一次，所有设备用同一账号，自动发现 · 点击连接" : "同一账号的电脑自动发现 · 点击连接") + '</p>'
           + '<div class="create-label">用户名</div>'
           + '<div class="pair-link-row"><input class="create-field" data-acct-user type="text" maxlength="24" placeholder="3-24 位，字母 / 数字 / . _ -" aria-label="用户名" autocomplete="username"></div>'
           + '<div class="create-label">密码</div>'
