@@ -177,13 +177,17 @@ export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): 
  * EXPECT_BASE/MIN 负=triggerAfter/expires 倒挂，arm 即过期一声⏰噪声）；②显式 "0"
  * 的关频控/关窗意图被 falsy 静默回缺省；③"Infinity" 直通 → expiresAt=Infinity，
  * JSON.stringify(Infinity)=null 落盘 → 重载后永不过期＋注入体文案「预计工期
- * Infinitymin」。统一口径：undefined/空/非数字/负数/非有限（NaN/Infinity）→ 回落
- * 缺省；显式 "0" 按意图返回（0 语义各消费位自定义：GAP=关频控、CHECK=关服务、
- * RETRY=不重试窗、EXPECT=零窗立即兜底）。 */
+ * Infinitymin」。统一口径：undefined/空/纯空白/非数字/负数/非有限（NaN/Infinity）→
+ * 回落缺省；显式 "0" 按意图返回（0 语义各消费位自定义：GAP=关频控、CHECK=关服务、
+ * RETRY=不重试窗、EXPECT=零窗立即兜底）。纯空白视同未设（v8-M1 r2 反方 P3-a：
+ * 旧 `Number(" ")===0` 把 CCR_WAKEUP_CHECK_MS=" " 当显式 0——CHECK 位 0=静默关
+ * 服务）；两端空白夹值 trim 后可解析即按值返回（" 3000 "→3000，宽松化新语义）。 */
 export function envMs(name: string, def: number): number {
   const raw = process.env[name];
-  if (raw === undefined || raw === "") return def;
-  const n = Number(raw);
+  if (raw === undefined) return def;
+  const t = raw.trim(); // 纯空白（空格/制表符等）视同未设，不当显式 0
+  if (t === "") return def;
+  const n = Number(t);
   if (!Number.isFinite(n) || n < 0) return def;
   return n;
 }

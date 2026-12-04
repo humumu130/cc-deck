@@ -595,6 +595,11 @@ console.log("N 组 P3-4（r2）env 数值安全解析（负/0/NaN/Infinity 四�
     process.env.CCR_TEST_N1 = "Infinity"; ok(envMs("CCR_TEST_N1", D) === D, "N1f Infinity → 缺省（旧：expiresAt=Infinity 落盘 null=重载永不过期）");
     process.env.CCR_TEST_N1 = "0"; ok(envMs("CCR_TEST_N1", D) === 0, "N1g 显式 0 按意图返回（关频控/关窗）");
     process.env.CCR_TEST_N1 = "2500"; ok(envMs("CCR_TEST_N1", D) === 2500, "N1h 正常值直通");
+    // 纯空白形态（mech-wtlock-envms-guard 件2，v8-M1 r2 反方 P3-a）：旧 Number(" ")===0
+    // 把纯空白当显式 0——CHECK 位 0=静默关服务；trim 后纯空白视同未设、夹值按值返回。
+    process.env.CCR_TEST_N1 = " "; ok(envMs("CCR_TEST_N1", D) === D, "N1i 纯空格 → 缺省（旧：Number(' ')===0 当显式 0——CHECK 位 0=静默关服务）");
+    process.env.CCR_TEST_N1 = " 3000 "; ok(envMs("CCR_TEST_N1", D) === 3000, "N1j 两端空白夹值 trim 后按值返回（宽松化新语义，回执注明）");
+    process.env.CCR_TEST_N1 = "\t"; ok(envMs("CCR_TEST_N1", D) === D, "N1k 纯制表符 → 缺省（纯空白视同未设，同 N1i）");
     delete process.env.CCR_TEST_N1;
     // N2 EXPECT 经 env：非法回落＋显式 0 按意图
     process.env.CCR_EXPECT_BASE_MS = "-1";

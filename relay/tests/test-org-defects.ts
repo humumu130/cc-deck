@@ -8,7 +8,7 @@
 // 惯例对齐 test-dispatch：fake agentFactory / CCR_ORG_DIR+CCR_DATA_DIR 隔离 / 断言累计。
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
@@ -334,6 +334,24 @@ async function main() {
     assert(wins === 1, `陈锁接管连发 8 抢恰 1 胜（实=${wins}——接管后活锁在场，余者判负）`);
     const finalLock = JSON.parse(readFileSync(join(wtR2, ".cc-deck-lock"), "utf-8")) as { slug: string };
     assert(finalLock.slug === "take", "接管后盘上是赢者锁（最后 replace 者独占）");
+    // ②b 陈锁接管泄留归零（mech-wtlock-envms-guard 件1，w-exit-finally-hygiene 遗留#1）：
+    //    takeOverStale 旧写法 mkdtemp 目录句柄即弃、finally 只删内层文件——rename 后文件已
+    //    移走，每轮接管泄一只空 wtlock-* 壳（TMPDIR 实测曾积 166 只）。快照差法：接管循环
+    //    前后 tmpdir() 的 wtlock-* **空**目录名集合不得净增——只认空壳（=泄留形态：唯一
+    //    被建文件已 rename 走）；他进程在途目录非空（文件未移）不入集合，基线既有残留用
+    //    集合差不计绝对值，双保险防并发误红。
+    const wtlockShells = () => new Set(readdirSync(tmpdir()).filter((n) => n.startsWith("wtlock-") && (() => { try { return readdirSync(join(tmpdir(), n)).length === 0; } catch { return false; } })()));
+    const wtL = join(WT_ROOT, "cc-deck-w-leak1");
+    mkdirSync(wtL, { recursive: true });
+    const shellsBefore = wtlockShells();
+    let leakWins = 0;
+    for (let i = 0; i < 5; i++) {
+      writeWorktreeLock(wtL, { slug: `leak-${i}`, expires_at: Date.now() - 1000 }); // 每轮重造陈锁各接管一次
+      if (acquireWorktreeLock(wtL, { slug: `leak-take-${i}` }).ok) leakWins++;
+    }
+    assert(leakWins === 5, `②b 陈锁接管循环 5 轮全胜（实=${leakWins}——每轮独立接管，泄留面逐轮 exercised）`);
+    const grownShells = [...wtlockShells()].filter((n) => !shellsBefore.has(n));
+    assert(grownShells.length === 0, `②b 接管 5 轮 wtlock-* 空壳零净增（新壳=${grownShells.length}${grownShells.length ? "：" + grownShells.join(",") : ""}——旧：每轮泄一只空 mkdtemp 壳）`);
     // ③ 认领语义：他人 id 活锁判负 / 同 id 幂等 / 同 slug 哨兵接管
     const wtR3 = join(WT_ROOT, "cc-deck-w-race3");
     mkdirSync(wtR3, { recursive: true });
