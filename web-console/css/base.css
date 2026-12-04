@@ -4328,3 +4328,30 @@ html.app-hidden, html.app-hidden *, html.app-hidden *::before, html.app-hidden *
 @supports (color: color-mix(in srgb, red, blue)) { .msg-echo .echo-state .echo-retry { border: 1px solid color-mix(in srgb, var(--danger, #e5484d) 55%, transparent); } }
 .msg-echo .echo-state .echo-retry:hover { background: transparent; }
 @supports (color: color-mix(in srgb, red, blue)) { .msg-echo .echo-state .echo-retry:hover { background: color-mix(in srgb, var(--danger, #e5484d) 12%, transparent); } }
+/* v8-M2 期望账（板卡＋wakeup 规则同屏；team-domain expectationsSection）——
+   睡眠 ☾=正常态中性灰（词表 S2 standby 同相 --st-closed，不染橙/红）；
+   缺角=「需要你看」→ waiting 橙（纪律② tint=look here 合法位）；fired 绿=事实成立、
+   expired 灰=「等完了」不是出事（v8 §3.1 M4 不过期叫醒口径）。 */
+.exp-sec { margin: 10px 0 4px; border: 1px solid color-mix(in srgb, var(--text, #cfc9dd) 12%, transparent); border-radius: 10px; padding: 8px 12px 6px; }
+@supports not (color: color-mix(in srgb, red, blue)) { .exp-sec { border-color: rgba(207, 201, 221, 0.12); } }
+.exp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.exp-title { font-weight: 700; font-size: var(--fs-B, 12px); }
+.exp-sub { color: var(--dim, #9b93a8); font-size: var(--fs-micro, 10px); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp-miss-t, .exp-meta.miss-t { color: var(--st-blocked, #e5895b); font-weight: 600; }
+.exp-refresh { border: none; background: transparent; color: var(--dim, #9b93a8); cursor: pointer; padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+.exp-refresh:hover { color: var(--text, #cfc9dd); background: color-mix(in srgb, var(--text, #cfc9dd) 8%, transparent); }
+.exp-row { display: flex; align-items: center; gap: 7px; padding: 3px 0; font-size: var(--fs-B, 12px); border-bottom: 1px dashed color-mix(in srgb, var(--text, #cfc9dd) 6%, transparent); }
+.exp-row:last-child { border-bottom: none; }
+.exp-sleep { color: var(--st-closed, #7a889f); flex: none; font-size: 13px; }
+.exp-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp-lane { flex: none; color: var(--dim, #9b93a8); font-size: var(--fs-micro, 10px); }
+.exp-meta { flex: none; color: var(--dim, #9b93a8); font-size: var(--fs-micro, 10px); }
+.exp-subhead { color: var(--dim, #9b93a8); font-size: var(--fs-micro, 10px); margin: 6px 0 2px; letter-spacing: 0.5px; }
+.exp-empty { color: var(--dim, #9b93a8); font-size: var(--fs-B, 12px); margin: 4px 0; }
+.exp-closed { opacity: 0.62; }
+.exp-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.exp-dot.ok { background: var(--st-closed, #7a889f); } /* 覆盖 ✓=中性事实（非行动非终态确认，灰） */
+.exp-dot.miss { background: var(--st-blocked, #e5895b); box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-blocked, #e5895b) 25%, transparent); } /* 缺角=需要你看（橙=唯一行动色） */
+.exp-dot.warn { background: transparent; border: 1px solid var(--st-closed, #7a889f); } /* 悬挂期望=空心灰（提示非行动） */
+.exp-dot.done { background: var(--done, #35dc97); }
+.exp-dot.off { background: var(--st-closed, #7a889f); opacity: 0.6; }

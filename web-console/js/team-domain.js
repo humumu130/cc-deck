@@ -452,6 +452,142 @@
                   })();
                   return '<div class="task-card compact' + (isDone ? " task-done" : "") + '" data-team-task="' + escape(task.id) + '" data-stripe="' + stripe + '"' + (prio ? ' data-priority="' + prio + '"' : "") + ' title="' + escape(fullText) + '"><div class="task-title">' + (subCount ? '<button type="button" class="sub-toggle' + (task.__subRunning ? " sub-running" : "") + (subAllDone ? " sub-all" : "") + '" data-board-toggle="' + escape(task.id) + '" title="子任务折叠/展开（#G3 父子链' + (task.__subRunning ? "——内有运行中子任务" : "") + (subAllDone ? "——批次齐活（全部子卡 done）" : "") + '）">' + (subOpen ? "▾" : "▸") + " " + subDone + "/" + subCount + "</button>" : "") + '<strong>' + (isDone ? "✓ " : "") + escape(faceText) + '</strong>' + (prio ? '<span class="tchip prio-' + prio.toLowerCase() + '" title="优先级 ' + prio + '（#G3）">' + prio + "</span>" : "") + prChip + (subAllDone ? '<span class="tchip sub-all-chip" title="批次齐活：全部子任务已完成（M2b 父子联动）">批次齐活</span>' : "") + selfCheckHtml + '</div>' + (task.note ? "<p>" + escape(task.note) + "</p>" : "") + '<div class="task-owner' + (hasOwner ? "" : " unassigned") + '">' + ownerBits.join("") + "</div>" + '<div class="task-cline">' + clineBits.join("") /* W-PATROLFIX P2-4：显式 sep 元素退役——分隔符改 CSS ::before 前置（base.css），wrap/截断时分隔符随后随元素走，行末永不悬空 */ + "</div>" + planActs + (task.gate ? '<div class="task-flag">阻塞：' + escape(task.gate.reason || "等待人工解除") + "</div>" : "") + '<div class="task-pop"><b>' + escape(fullText) + "</b>" + (task.note ? "<p>" + escape(task.note) + "</p>" : "") + "<span>执行者：" + (hasOwner ? escape(dispName) + " · " + escape(info.role || "") : task.owner_session ? escape(dispName) + " · 失联" : "未指派") + " · 创建 " + created + " · 更新 " + updated + "</span>" + timeline + "</div>" + (subCount && subOpen ? '<div class="subtasks">' + (task.__subs || []).map((sub) => taskMarkup(sub, project)).join("") + "</div>" : "") + "</div>";
                 }
+                // ---------- v8-M2 期望账视图（板卡＋wakeup 规则同屏；设计 v8-orchestration-semantics §5-3/§6-M2） ----------
+                // 「哪些在睡、在等什么」一屏可读：armed 规则=relay 替谁守夜（期望账本体）；板卡在途单
+                // ×armed 互查=I1 覆盖完备的可视面（M2 验收「同屏对账零缺角」）。checks 计数=「谓词活着
+                // 但一直不满足」可观测（设计风险②）。数据链=本机 relay POST /api/wakeup {action:"list"}
+                //（规则无总线帧——15s 节流轮询＋每 render 补拍；token 同 /api/notify LAN 面＝
+                // window.__ccDeck005Token 壳探测全局，fetchMobileLanPeers 同款先例）。无 token/桥断：
+                // 段隐藏或沿用末次数据，不谎报。睡眠 glyph ☾=正常态中性灰（词表 S2 standby 同相，
+                // 与「等你」橙区分——status-vocabulary.md 派生复合态登记）。
+                const EXPS = { data: null, at: 0, busy: false, sig: "" };
+                function expApiBase() {
+                  // acctApiBase（settings-domain 闭包）同款复刻：http 同源用 origin；tauri/file 壳回落本机探测口
+                  if (/^https?:/.test(location.protocol) && !/tauri\.localhost/i.test(location.host)) return location.origin;
+                  return "http://127.0.0.1:" + ((typeof localRelayInfo !== "undefined" && localRelayInfo && localRelayInfo.port) || "8787");
+                }
+                async function fetchExpectations(force) {
+                  const token = String(window.__ccDeck005Token || "");
+                  if (!token || EXPS.busy) return;
+                  if (!force && Date.now() - EXPS.at < 15000) return; // 15s 节流（规则谓词拍 30s 粒度，轮询细过拍无意义）
+                  EXPS.busy = true; EXPS.at = Date.now();
+                  try {
+                    const r = await fetch(expApiBase() + "/api/wakeup?token=" + encodeURIComponent(token), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "list" }) });
+                    const d = r.ok ? await r.json() : null;
+                    const rules = d && d.ok && Array.isArray(d.rules) ? d.rules : [];
+                    const sig = rules.map((x) => x && [x.id, x.state, x.checks, x.expiresAt || "", x.firedAt || "", x.deliveryGaveUpAt || ""].join("|")).join(";");
+                    if (sig !== EXPS.sig) { EXPS.sig = sig; EXPS.data = rules; render(); } // 摘要变化才重渲（tSigWrite 签名含期望摘要，天然防抖）
+                  } catch { /* relay 未起/桥断：保留末次数据不炸 */ }
+                  finally { EXPS.busy = false; }
+                }
+                function expLaneName(st) { const hit = lanes.find((x) => x[0] === st); return hit ? hit[1] : String(st || ""); }
+                function expPredicateText(p) {
+                  // 谓词人话（双形态兼容）：board_entry_status 存量 textIncludes（M1 弱锚 task_ref）与
+                  // E2 落地后 entryId 精确键都渲染；children_done（E2 词表闸先行）照渲染；未知形态降级
+                  // 原始 JSON 不炸渲染（前向兼容铁要求——relay 升级新谓词时旧 UI 不瞎）。
+                  try {
+                    const o = p && typeof p === "object" ? p : {};
+                    if (o.kind === "board_entry_status") {
+                      const lane = expLaneName(o.status);
+                      if (typeof o.entryId === "string" && o.entryId) return "板卡 #" + o.entryId.slice(0, 8) + " 翻到「" + lane + "」";
+                      if (typeof o.textIncludes === "string" && o.textIncludes) return "板卡（含 “" + o.textIncludes + "”）翻到「" + lane + "」";
+                      return "任意板卡翻到「" + lane + "」";
+                    }
+                    if (o.kind === "children_done") return "组 " + (typeof o.boardId === "string" && o.boardId ? String(o.boardId).slice(0, 10) + "…" : "?") + " 内板卡全部终态"; // E2 实况：children_done 带 boardId（b2050c3d #257）
+                    if (o.kind === "session_status") return (o.external ? "外部会话" : "会话") + (typeof o.sessionId === "string" && o.sessionId ? " " + o.sessionId.slice(0, 10) + "…" : "") + " 状态变为 " + String(o.status || "");
+                    if (o.kind === "notification_pending") return "待处理通知 ≥ " + Number(o.minCount || 0);
+                    return "未知谓词 " + JSON.stringify(p).slice(0, 120);
+                  } catch { return "谓词不可读"; }
+                }
+                function expIn(ms) { // 剩余窗人话（expiresAt - now）
+                  if (!Number.isFinite(ms)) return "无过期";
+                  if (ms <= 0) return "已到期";
+                  if (ms < 60000) return Math.ceil(ms / 1000) + "s 后过期";
+                  if (ms < 3600000) return Math.ceil(ms / 60000) + "m 后过期";
+                  return (ms / 3600000).toFixed(1) + "h 后过期";
+                }
+                function expRuleCovers(pr, t) { // armed board 谓词是否罩住这张在途卡
+                  if (!pr || !t) return false;
+                  if (typeof pr.entryId === "string" && pr.entryId) return pr.entryId === t.id;
+                  const needle = typeof pr.textIncludes === "string" ? pr.textIncludes : "";
+                  return !!needle && String(t.text || "").includes(needle);
+                }
+                function expectationsSection(project) {
+                  const token = String(window.__ccDeck005Token || "");
+                  if (!token) return ""; // 壳探测未命中/无 token：fetch 不可达——段隐藏（fetchMobileLanPeers 同口径）
+                  const rules = EXPS.data;
+                  if (!Array.isArray(rules)) return '<section class="exp-sec" data-exp-section><div class="exp-head"><span class="exp-title">期望账</span><span class="exp-sub">本机 relay 替谁守夜</span></div><p class="exp-empty">期望账载入中…</p></section>';
+                  const armed = rules.filter((r) => r && r.state === "armed");
+                  const fired = rules.filter((r) => r && r.state === "fired");
+                  const expired = rules.filter((r) => r && r.state === "expired");
+                  // ---- 对账：本组在途单（claimed/submitted——干活中/待审查）× 期望覆盖 ----
+                  // 返修一轮（rev-a P1-1/rev-c P2-1/rev-a P2-1 三修）：
+                  // ① 覆盖集＝armed∪**近窗** fired/expired（7d）——E3 派单 arm 的规则是
+                  //    board_entry_status{status:"submitted"}：卡翻 submitted 当拍规则即 fire
+                  //    离场，而 submitted 卡（完工待收割）仍在在途集——armed-only 口径把这一
+                  //    **常态**窗口系统性假橙标（「完工待收割」等的是收割动作不是期望）。
+                  //    fire＝守望完成（事实已到）→ 覆盖闭环；cancel 撤销（firedReason
+                  //    undefined）不算；近窗防陈年 fired 洗白新缺角。
+                  // ② children_done{boardId===本组} 组级守望计覆盖（组被守望≠裸奔——
+                  //    rev-c 场景 B 实锤：仅组级守望的组在途卡被假标缺角）。
+                  // ③ 悬挂对照**全组**在途卡集（state.boards 全量）——他组在途罩住的
+                  //    armed 规则不再在本组视图误标悬挂。
+                  const board = state.boards.get(project && project.id);
+                  const boardLoaded = !!board;
+                  const tasks = Array.isArray(board && board.entries) ? board.entries : [];
+                  const inflight = tasks.filter((t) => t && ["claimed", "submitted"].includes(legacyStatuses.get(t.status) || t.status));
+                  const RECENT_COVER_MS = 7 * 24 * 3600000;
+                  const nowMs = Date.now();
+                  const coverRules = rules.filter((r) => r && r.predicate && r.predicate.kind === "board_entry_status"
+                    && (r.state === "armed"
+                      || ((r.state === "fired" || r.state === "expired") && (r.firedReason === "predicate" || r.firedReason === "expired") && Number(r.firedAt) > nowMs - RECENT_COVER_MS)));
+                  const groupWatches = rules.filter((r) => r && r.state === "armed" && r.predicate && r.predicate.kind === "children_done" && r.predicate.boardId === (project && project.id));
+                  const usedRuleIds = new Set();
+                  const reconRows = inflight.map((t) => {
+                    const cov = coverRules.filter((r) => expRuleCovers(r.predicate, t));
+                    cov.forEach((r) => usedRuleIds.add(r.id));
+                    const lane = expLaneName(legacyStatuses.get(t.status) || t.status);
+                    const armedN = cov.filter((r) => r.state === "armed").length;
+                    const grpCov = groupWatches.length > 0;
+                    const miss = armedN === 0 && cov.length === 0 && !grpCov;
+                    // 词形/点色三分：armed 罩=守望中（灰点）；仅 fired 罩/组级守望=期望闭环
+                    //（绿点·终态确认色——「已触发·等收割」是常态非行动，不染橙）；miss=橙（唯一行动位）
+                    const meta = armedN ? ("期望 ×" + armedN + (cov.length > armedN ? "（+" + (cov.length - armedN) + " 已触发）" : ""))
+                      : cov.length ? "已触发 · 等收割" : grpCov ? "组级守望" : "无期望罩着";
+                    const tip = miss ? "缺角：在途单无期望罩着（从未 arm/规则被撤）——请核期望账或重派（I1 覆盖完备）"
+                      : armedN ? "期望在账：relay 守望着这张卡的翻面"
+                        : cov.length ? "期望已触发（守望完成）——完工待收割，非缺角" : "组级守望（children_done）罩着全组";
+                    return '<div class="exp-row exp-recon"><span class="exp-dot ' + (miss ? "miss" : armedN ? "ok" : "done") + '" title="' + tip + '"></span><span class="exp-main">在途 · ' + escape(String(t.text || t.id).slice(0, 40)) + '</span><span class="exp-lane">' + escape(lane) + '</span><span class="exp-meta' + (miss ? " miss-t" : "") + '">' + meta + "</span></div>";
+                  });
+                  const danglingRows = coverRules.filter((r) => r.state === "armed" && !usedRuleIds.has(r.id))
+                    .filter((r) => { // 跨组收口（rev-a P2-1）：任何组的在途卡罩住的 armed 规则不标悬挂
+                      for (const b of state.boards.values()) {
+                        if (!Array.isArray(b && b.entries)) continue;
+                        for (const t of b.entries) if (t && ["claimed", "submitted"].includes(legacyStatuses.get(t.status) || t.status) && expRuleCovers(r.predicate, t)) return false;
+                      }
+                      return true;
+                    })
+                    .map((r) => '<div class="exp-row exp-recon"><span class="exp-dot warn" title="悬挂期望：armed 规则在守望，但所有组的在途单里都没有它等的那张卡（等翻面/已收口未撤/卡已删）"></span><span class="exp-main">' + escape(expPredicateText(r.predicate)) + '</span><span class="exp-lane">悬挂</span><span class="exp-meta">等的东西不在任何在途单</span></div>');
+                  const armedRows = armed.map((r) => {
+                    const wake = r.wake === "pm" ? "叫 PM" : r.wake === "both" ? "PM＋手机" : "推手机";
+                    return '<div class="exp-row"><span class="exp-sleep" title="目标在睡（派完即睡）——relay 替它守夜，零回合（v8 §2.1 S1/S2）">☾</span><span class="exp-main">' + escape(expPredicateText(r.predicate)) + '</span><span class="exp-lane">' + escape(wake) + '</span><span class="exp-meta">' + expIn(Number(r.expiresAt) - Date.now()) + " · 查了 " + Number(r.checks || 0) + " 次</span></div>";
+                  });
+                  const closedRows = fired.concat(expired).slice(-8).reverse().map((r) => {
+                    const firedTxt = r.state === "fired" ? "已触发" : (r.firedReason === "expired" ? "等完了" : "已撤销"); // 过期=「等完了」不是「出事了」（v8 §3.1 M4）；cancel 撤销（firedReason undefined）≠过期
+                    return '<div class="exp-row exp-closed"><span class="exp-dot ' + (r.state === "fired" ? "done" : "off") + '"></span><span class="exp-main">' + escape(expPredicateText(r.predicate)) + '</span><span class="exp-lane">' + firedTxt + '</span><span class="exp-meta">' + escape(String(r.title || "").slice(0, 24)) + "</span></div>";
+                  });
+                  const missN = reconRows.filter((x) => x.includes('exp-dot miss')).length;
+                  return '<section class="exp-sec" data-exp-section>'
+                    + '<div class="exp-head"><span class="exp-title">期望账</span><span class="exp-sub">本机 relay 替谁守夜 · 守望 ' + armed.length + (!boardLoaded ? " · 对账面未载" : missN ? ' · <b class="exp-miss-t">缺角 ' + missN + "</b>" : " · 对账零缺角") + '</span><button type="button" class="exp-refresh" data-exp-refresh title="刷新期望账（规则无推送帧，15s 节流轮询）">⟳</button></div>'
+                    + (armedRows.length ? armedRows.join("") : '<p class="exp-empty">' + (inflight.length ? "无守望规则——但上方有在途单（缺角）" : "无在守望的期望") + "</p>")
+                    + (reconRows.length || danglingRows.length ? '<div class="exp-subhead">对账（在途单 × 期望）</div>' + reconRows.join("") + danglingRows.join("") : "")
+                    + (closedRows.length ? '<div class="exp-subhead">最近等过</div>' + closedRows.join("") : "")
+                    + "</section>";
+                }
+                document.addEventListener("click", (ev) => {
+                  const t = ev.target;
+                  if (t && t.closest && t.closest("[data-exp-refresh]")) { void fetchExpectations(true); }
+                });
                 // W-DESIGNHUB 看板挂载图纸区（用户澄清并入）：当前组关联，匹配口径与
                 // 项目域 designSectionMarkup 同构——分词 ∩ tags 子串双向，中文项目名无空格
                 // 分词靠子串包含兜底。清单缺（旧 relay）整区不渲染；输出物第二区已迁
@@ -1344,7 +1480,9 @@
                   // 确认卡唯一落位=检查器栏「待你确认」（tSigWrite [data-team-confirms] 既有链），
                   // 等你拍板唯一落位=检查器栏 auBlock（角标计数保留）。
                   const boardFinal = boardMarkup(project)
+                    + expectationsSection(project) // v8-M2 期望账：板卡＋wakeup 规则同屏对账（插泳道与图纸区之间）
                     + teamDesignSection(project);
+                  void fetchExpectations(); // v8-M2：每 render 补拍（15s 节流内 no-op；规则无推送帧的轮询兜底）
                   tSigWrite(panes[1], "p1:" + tSigOf(boardFinal), boardFinal);
                   const headRefresh = query("[data-team-refresh]"); // 件四②：head 刷新钮禁用态随详情通道/加载中
                   if (headRefresh) headRefresh.disabled = !canDetail || Boolean(project && state.loads.get(project.id) === "loading");
