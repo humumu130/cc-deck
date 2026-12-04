@@ -114,14 +114,15 @@ async function main() {
     if (c1.dispatch_id) await waitFor(() => { const row = readDispatchLog().find((e) => e.id === c1.dispatch_id); return row?.status === "done" || row?.status === "failed"; });
 
     // ---------- T3 queue_replay 重入豁免 ----------
-    console.log("T3 queue_replay 重入豁免（同单段链不是第二张单）:");
+    console.log("T3 queue_replay 重入过闸（段链排除——同单段链不是第二张单）:");
     holdTurn = true;
     const d1 = mgr.orgAction("dispatch", { anchor, prompt: "重放靶单 D" }) as { ok: boolean; dispatch_id?: string };
     assert(d1.ok === true, "D 单受理");
     await waitFor(() => readDispatchLog().some((e) => e.id === d1.dispatch_id && e.status === "running"));
-    // 直调 dispatchWorker 带 queue_replay（内部重入形态）——不被 D 自己的活单挡
+    // 直调 dispatchWorker 带 queue_replay（内部重入形态）——锁排除自身段链行（relfix-
+    // gateorder 起豁免收口为「排除」语义），不被 D 自己的活单挡
     const replay = mgr.dispatchWorker({ anchor, prompt: "重放靶单 D（drain 重入）", queue_replay: d1.dispatch_id });
-    assert(replay.ok === true, "queue_replay 重入过闸（同 id 豁免）");
+    assert(replay.ok === true, "queue_replay 重入过闸（同 id 段链排除）");
     turnRelease();
 
     // ---------- T4 不同锚不受连坐 ----------
@@ -153,6 +154,55 @@ async function main() {
     const solo = mgr.orgAction("dispatch", { anchor: ganchor, prompt: "裸派撞组锚" }) as { ok: boolean; error?: string };
     assert(solo.ok === false && (solo.error ?? "").includes("目录锁"), "无 gid 随手办撞组锚目录仍拦（台账锚=真实写面形态锁死）");
     turnRelease();
+    // T6 前置清洁：等 w1/w2 收口链落定（异步收口边会触发 drain——不等待则 CAP=1 下
+    // 残留会话把 F 挤进排队，后续 6b 的注入项与收口边 drain 产生时序竞争）
+    await waitFor(() => [w1.dispatch_id, w2.dispatch_id].every((id) => {
+      const row = readDispatchLog().find((e) => e.id === id);
+      return row !== undefined && (row.status === "done" || row.status === "failed");
+    }));
+    await waitFor(() => (mgr as unknown as { dispatchQueueItems: unknown[] }).dispatchQueueItems.length === 0);
+
+    // ---------- T6 relfix-gateorder：闸序＋排水豁免收口 ----------
+    console.log("T6 帽满入队先过锚拒收＋排水重放重查锚（relfix-gateorder）:");
+    // 6a 帽满分支闸序：F 在默认帽下派出 running 后压 CAP=2（workerConcurrencyCap 下限 2
+    // 防误配——CAP=1 会被 floor 回缺省 6），在制活单+duty 会话≥2 即帽满 → 撞锚单在帽
+    // 分支即被拒（修前此路径返 ok:true queued——并发闸前置架空 S2 锁，本套件历史红签名）
+    const prevCap = process.env.CCR_WORKER_CONCURRENCY_CAP;
+    const anchor6 = join(DATA, "proj-s2-gate6");
+    mkdirSync(anchor6, { recursive: true });
+    holdTurn = true;
+    const f1 = mgr.orgAction("dispatch", { anchor: anchor6, prompt: "占帽活单 F" }) as { ok: boolean; dispatch_id?: string; queued?: boolean };
+    assert(f1.ok === true && f1.queued !== true, "6a 前置：F 真受理非排队");
+    await waitFor(() => readDispatchLog().some((e) => e.id === f1.dispatch_id && e.status === "running"));
+    process.env.CCR_WORKER_CONCURRENCY_CAP = "2";
+    const g6 = mgr.orgAction("dispatch", { anchor: anchor6, prompt: "帽满撞锚单 G" }) as { ok: boolean; queued?: boolean; error?: string };
+    assert(g6.ok === false && (g6.error ?? "").includes("目录锁"), `6a 帽满分支先过锚拒收（实测=${g6.ok === true ? "queued：架空复发" : (g6.error ?? "").slice(0, 44)}）`);
+    // 6b 排水重放重查锚（主流程锁路径）：CAP 恢复后注入存量撞锚排队项（修前已入队的
+    // 坏单形态）→ drain 重放带 queue_replay → 锁不再豁免：撞 F 拒收+failed 收口行
+    if (prevCap === undefined) delete process.env.CCR_WORKER_CONCURRENCY_CAP; else process.env.CCR_WORKER_CONCURRENCY_CAP = prevCap;
+    const staleId = randomUUID();
+    (mgr as unknown as { dispatchQueueItems: { dispatch_id: string; enqueued_at: number; input: Record<string, unknown> }[] }).dispatchQueueItems.push(
+      { dispatch_id: staleId, enqueued_at: Date.now(), input: { anchor: anchor6, prompt: "存量撞锚排队单（修前形态坏单）" } },
+    );
+    (mgr as unknown as { drainDispatchQueue(gid: string): void }).drainDispatchQueue("");
+    const staleDone = await waitFor(() => {
+      const last = readDispatchLog().filter((e) => e.id === staleId).pop();
+      return last !== undefined && (last.status === "failed" || last.status === "dispatched" || last.status === "running");
+    });
+    const staleLast = readDispatchLog().filter((e) => e.id === staleId).pop();
+    assert(staleDone && staleLast?.status === "failed" && (staleLast?.receipt ?? "").includes("目录锁"), `6b 排水重放撞锚拒收+failed 收口（末行=${staleLast?.status ?? "无行"}）`);
+    // 6c 排水回队保 id（段链不漂移）：重放单帽满回队后队列项 id 不变（修前 randomUUID 漂移）
+    const replayCapId = randomUUID();
+    process.env.CCR_WORKER_CONCURRENCY_CAP = "2"; // F（+duty 会话）在制 ≥2 → 重放必回队
+    const rr = mgr.dispatchWorker({ anchor: join(DATA, "no-clash-free"), prompt: "回队保 id 靶单（无同锚活单）", queue_replay: replayCapId });
+    const qItems = (mgr as unknown as { dispatchQueueItems: { dispatch_id: string }[] }).dispatchQueueItems;
+    const backIn = qItems.find((x) => x.dispatch_id === replayCapId);
+    assert((rr as { queued?: boolean }).queued === true && !!backIn, "6c 帽满回队保 id（重放单不漂移新 UUID）");
+    // 清场：撤队列项+恢复 CAP+放行 F
+    (mgr as unknown as { dispatchQueueItems: { dispatch_id: string }[] }).dispatchQueueItems = qItems.filter((x) => x.dispatch_id !== replayCapId);
+    if (prevCap === undefined) delete process.env.CCR_WORKER_CONCURRENCY_CAP; else process.env.CCR_WORKER_CONCURRENCY_CAP = prevCap;
+    turnRelease();
+    if (f1.dispatch_id) await waitFor(() => { const row = readDispatchLog().find((e) => e.id === f1.dispatch_id); return row?.status === "done" || row?.status === "failed"; });
 
     console.log(`\nS2 结果: ${pass} pass / ${fail} fail`);
     process.exit(fail > 0 ? 1 : 0);
