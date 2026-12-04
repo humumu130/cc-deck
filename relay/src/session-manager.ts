@@ -23,6 +23,18 @@ export function workerConcurrencyCap(): number {
   const v = Number(process.env.CCR_WORKER_CONCURRENCY_CAP);
   return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 6;
 }
+
+/** [v8-M2 E5]（设计 §3.1 M2 outcome 四值＋§4.2 E5）：回执「结果：」行头 outcome 前缀
+ * 词法——`结果：blocked｜<原因/依赖>`＝外部依赖未就绪；`结果：question｜<要拍板的
+ * 问题>`＝需 Leader/用户答。前缀匹配大小写不敏感；\b 词边界防中缀/后缀误匹配
+ * （「结果：任务被 blocked 卡住」「结果：unblocked 完成」「结果：questions 太多」
+ * 均为自由文本＝现语义零变化）。与 hasResultLine 同一行同源（receiptWithResultLine
+ * 单点消费）——blocked/question 结果行天然满足 hasResultLine，零产出闸不误翻（闸
+ * 三复合判定零变化）。纯函数，测试直吃。 */
+export function parseOutcomePrefix(line: string): "blocked" | "question" | undefined {
+  const m = /^结果：\s*(blocked|question)\b/i.exec(String(line ?? "").trim());
+  return m ? (m[1].toLowerCase() as "blocked" | "question") : undefined;
+}
 import { classifyReportStatus } from "./deliver-callback.js"; // domstep1：Report 六态（回执落账枚举位——散文本 waiting 不认）
 import { appendSubagentRow, countRunningSubagents, markPendingDispose, readSubagentLedger, scanOrphanSubagents, shouldLessonBackfill, SUBAGENT_KINDS, type SubagentKind, type SubagentRow } from "./subagent-ledger.js"; // W-PMRESOURCE-V1（#106）：子代理轻账（件1 模块——register/done/fail/list+orphan 扫描+回流门控）
 import {
@@ -36,7 +48,7 @@ import { chainBaseSlug, findContCard, harvestKeyOf } from "./board-recon.js"; //
 import { supersededChainPrs, branchBaseOf, type OpenPrSnap } from "./board-truth.js"; // W-BOARDTRUTH 刀1：同链 PR 收割即闭判定（纯函数）
 import { ghRepoFlag } from "./gh-repo.js"; // W-RELDEATH：gh pr list/close 显式 -R（治内嵌 cwd 非 git 仓库的裸 stderr）
 import { appendDutyFeedLog, dutyActivityWindowMin, lastFrameAtFromEvents, sessionActiveByEvents, lastRealUserMessageAt, dutyUserActiveMin, dutyNoProgressDelayMs, type DutyFeedKind } from "./duty-feed.js"; // [W-DUTYWIRE] 纯函数底座（org.ts 同纪律：无环纯 fs）；W-DUTYBACKOFF：三刀数据面
-import { classifyDispatchFailure, isTransientFailure, scheduleTransientRetry, backoffDelayMs, type DispatchFailureReason } from "./dispatch-retry.js"; // #G5 失败分类+瞬态重试（S1：type 供收口行显式 failure_reason 透传）；W-RATELIMIT429 backoffDelayMs 限流指数退避
+import { classifyDispatchFailure, isTransientFailure, scheduleTransientRetry, backoffDelayMs, type DispatchFailureReason, type DispatchOutcome } from "./dispatch-retry.js"; // #G5 失败分类+瞬态重试（S1：type 供收口行显式 failure_reason 透传）；W-RATELIMIT429 backoffDelayMs 限流指数退避；v8-M2 E5 DispatchOutcome=收口 outcome 四值（词表权威在彼处注释）
 import { archiveDispatchPrompt } from "./dispatch-run-archive.js"; // M1 run 留档①任务书快照（multica 借①）
 import type { CommandRole, DispatchTier, ForbiddenCommandAck } from "./org.js";
 import { harvestCheck } from "./harvest.js"; // W-CMDIMPL ①：收割机器闸（只读）
@@ -1658,6 +1670,11 @@ export class SessionManager {
     // 量级，同 id 末行收敛读入毫秒级。
     const ledInterrupt = new Set<string>(); // W-CARDTERM-R2 P1：中断补记行在册（receipt「relay 重启」前缀）——守护语义修判据
     for (const e of readDispatchLog(undefined, 20_000)) {
+      // [v8-M2 E5] blocked/question 收口行**有意跳过**——设计 §4.2 E5「挂 gate/重排」
+      // 决策面：卡留 backlog 待 PM 重排/拍板，对账器不自动搬（区别于 failed→backlog
+      // 的搬卡语义：failed 行进 led 是为了把非 backlog 残卡收敛到 backlog，而
+      // blocked/question 收口边已搬 backlog，此处跳过=防「>1h 后被误收敛」）。测试
+      // 锚死：test-cardterm T5（停 backlog ≥1h 不被自动搬）。
       if (e.status !== "done" && e.status !== "failed") continue;
       if (now - e.ts < 3_600_000) continue; // 1h 缓冲窗（防收口在途）
       led.set(e.id, e.status);
@@ -4475,7 +4492,7 @@ export class SessionManager {
           // W-SMIMPL ②：回执契约双档（receiptWithResultLine 拆 {receipt,hasResultLine}）
           // ——done 且无「结果：」行时 receipt_missing:true 透传台账（worker 静默收工
           // 可见化：看板「无回执」角标+通知账一行；failed 不标=本身即异常信号不双计）
-          const receiptProbe = delivered ? this.receiptWithResultLine(managed.state.session_id, reason) : { receipt: reason, hasResultLine: true };
+          const receiptProbe = delivered ? this.receiptWithResultLine(managed.state.session_id, reason) : { receipt: reason, hasResultLine: true, outcome: undefined as undefined };
           // S1 零产出闸（relfix-s 批，multica poisoned.go 假成功翻转范式）：done 收口
           // 三复合判定——files_changed===0 ∧ 该席有在途派单 ∧ 回执无「结果：」行——
           // 全中则 done 翻转 failed（failure_reason=zero_output 收口侧显式落值），唤醒
@@ -4485,7 +4502,7 @@ export class SessionManager {
           // done+receipt_missing 观测标记不变；用户中断/换家失联（delivered=false）不
           // 过闸（中断口径另有收口语义）；stats 未知（外部会话无统计）不判零——宁漏
           // 勿误。L-1026-1 零产出吞单根治件。
-          let closeStatus: "done" | "failed" = ok ? "done" : "failed";
+          let closeStatus: DispatchOutcome = ok ? "done" : "failed";
           let closeReceipt = receiptProbe.receipt;
           // leader-weave-regression 修①：S1 闸补咨询档豁免——在途单全部为咨询档
           //（tier=咨询/Leader 分诊对话）时不过闸。误伤实锤：Leader 回合的回执=答案/
@@ -4507,17 +4524,31 @@ export class SessionManager {
             closeReceipt = `零产出闸：done 被拒（0 文件改动且有单在身但回执无「结果：」行）｜${truncate(receiptProbe.receipt, 120)}`;
             console.log(`[dispatch] S1 zero-output gate flipped done→failed: session=${managed.state.session_id.slice(0, 8)}`);
           }
+          // [v8-M2 E5]（设计 §3.1 M2 outcome 四值＋§4.2 E5）：回执「结果：」行头带
+          // blocked/question 前缀（parseOutcomePrefix 词法，大小写不敏感/中缀不误匹配）
+          // → 收口行落 outcome 原值——「等外部」「要人」不再伪装 done/failed。仅
+          // delivered 分支解析（中断/换家失联非交付，outcome 无从谈起）；与零产出闸
+          // 互斥（闸要求 !hasResultLine，outcome 前缀必带结果行——闸三复合判定零变化，
+          // blocked/question 结果行天然过闸不翻 failed）。板去向/熟手账/PM 注入路由
+          // 见 closeOpenDispatches 内 E5 块。
+          else if (receiptProbe.outcome) {
+            closeStatus = receiptProbe.outcome;
+          }
           this.closeOpenDispatches(managed.state.session_id, closeStatus,
             closeReceipt, false,
             // 路由表记账恢复原判：failed 回合照记（干砸也是 worker 的账，failed 计数
             // 是避开调度的信号）；仅「成功被用户中断」与「换家失联」不记——
             // 中断≠交付，换家≠干砸。S1 翻转单不记路由账（零产出≠干砸：熟手可能只是
-            // 回执漏写，failed 计数会错杀调度面——闸的语义是「质检拒收待复核」）
+            // 回执漏写，failed 计数会错杀调度面——闸的语义是「质检拒收待复核」）。
+            // [v8-M2 E5] blocked/question 也不记——收口侧按 status 统一收口
+            //（closeOpenDispatches recordRouting 门，覆盖全部调用面）
             !(ok && reason === "interrupted") && !homeLost && !zeroOutputBlocked,
             undefined,
             // 板去向：正常交付=undefined（随 status 走 done）；中断/失败=退 backlog；
-            // S1 翻转=退 backlog（活未验收，PM 复核后再定去向——与 failed 同口径）
-            delivered && !zeroOutputBlocked ? undefined : "backlog",
+            // S1 翻转=退 backlog（活未验收，PM 复核后再定去向——与 failed 同口径）；
+            // [v8-M2 E5] blocked/question=退 backlog（保留对账面待 PM 重排/拍板——
+            // 同 failed 单口径，但收口行落 outcome 原值台账可辨）
+            delivered && !zeroOutputBlocked && !receiptProbe.outcome ? undefined : "backlog",
             zeroOutputBlocked
               ? { failureReason: "zero_output" }
               : ok && reason === "interrupted"
@@ -5770,7 +5801,9 @@ export class SessionManager {
   // 内容（§3.5 回执语义未落到台账字段）。回合收口时从时间线尾部捞最近一条 assistant
   // 消息里的「结果：」行拼进回执；无此行（咨询档/中断/未按纪律回）保持原 reason。
   // 只看最近一条 assistant（更早回合的回执不串台）；text 截断时 full 存原文优先取。
-  private receiptWithResultLine(key: string, reason: string): { receipt: string; hasResultLine: boolean } {
+  // [v8-M2 E5] 返回扩 outcome：命中「结果：」行时同源解析 blocked/question 前缀
+  // （parseOutcomePrefix 单点词法——收口语义见 onTurnEnd 收口块注释）。
+  private receiptWithResultLine(key: string, reason: string): { receipt: string; hasResultLine: boolean; outcome?: "blocked" | "question" } {
     const m = this.sessions.get(key);
     if (!m) return { receipt: reason, hasResultLine: false };
     for (let i = m.logs.length - 1; i >= 0; i--) {
@@ -5781,7 +5814,7 @@ export class SessionManager {
         const t = lines[j].trim();
         // 160 = terminal_reason 截 200 略收紧：组详情回执流单行不爆版（result 行
         // 本身是 worker 手写一句话，正常远短于此）
-        if (t.startsWith("结果：")) return { receipt: `${reason}｜${truncate(t, 160)}`, hasResultLine: true };
+        if (t.startsWith("结果：")) return { receipt: `${reason}｜${truncate(t, 160)}`, hasResultLine: true, outcome: parseOutcomePrefix(t) };
       }
       break;
     }
@@ -5856,7 +5889,7 @@ export class SessionManager {
     }
   }
 
-  private closeOpenDispatches(key: string, status: "done" | "failed", receipt: string, all = false, recordRouting = true, onlyGid?: string, boardTo?: "done" | "backlog", opts?: { receiptMissing?: boolean; /** W-DELIVERCB R2 P1-c：中断口径收口（流关闭兜底/重放合并——done 但非交付，不直达 PM 改中断文案） */ interrupted?: boolean; /** S1 零产出闸（relfix-s）：收口行显式 failure_reason（跳过文本分类器——闸的判定是结构性的，receipt 前缀「零产出闸」会被分类器误落 logic_error） */ failureReason?: DispatchFailureReason }): void {
+  private closeOpenDispatches(key: string, status: DispatchOutcome, receipt: string, all = false, recordRouting = true, onlyGid?: string, boardTo?: "done" | "backlog", opts?: { receiptMissing?: boolean; /** W-DELIVERCB R2 P1-c：中断口径收口（流关闭兜底/重放合并——done 但非交付，不直达 PM 改中断文案） */ interrupted?: boolean; /** S1 零产出闸（relfix-s）：收口行显式 failure_reason（跳过文本分类器——闸的判定是结构性的，receipt 前缀「零产出闸」会被分类器误落 logic_error） */ failureReason?: DispatchFailureReason }): void {
     const q = this.openDispatches.get(key);
     if (!q || q.length === 0) return;
     // P0 排队排水挂点前置说明：方法尾部对本批受影响 gid 逐个 drainDispatchQueue——
@@ -5888,8 +5921,10 @@ export class SessionManager {
       // 覆盖新终态）；②末行 generation 存在且 ≠ 内存引用的 generation → 该单已被
       // 重投推进到新世代，本引用过期，跳过。两跳都 warn 留痕（对账面可见）。
       // 旧行无 generation（宽容）：不参与判定照旧写。
+      // [v8-M2 E5] 终态口径扩 blocked/question——outcome 出口也是终态（残留引用
+      // 不得把 blocked 收口行覆写成 done/failed，与 done/failed 收口同款保护）。
       const lastRow = readDispatchLog().find((x) => x.id === e.id);
-      if (lastRow && (lastRow.status === "done" || lastRow.status === "failed")) {
+      if (lastRow && (lastRow.status === "done" || lastRow.status === "failed" || lastRow.status === "blocked" || lastRow.status === "question")) {
         console.warn(`[dispatch] S3-CAS 跳过收口：单 ${e.id.slice(0, 8)} 台账末行已终态（${lastRow.status}），本引用为残留（drain/双挂）`);
         continue;
       }
@@ -6118,7 +6153,10 @@ export class SessionManager {
         // 直接走 appendDispatch 不经此，天然豁免——relay 重启不是 worker 的账）。
         // recordRouting=false = 挂起联动收口：回合中断是用户决策不是 worker 干砸，
         // 熟手评价无感
-        if (recordRouting) {
+        // [v8-M2 E5] 熟手账纯净：blocked/question 是出口不是判决（等外部/要拍板），
+        // 既不记 failed 账（污染调度回避信号=错杀）也不抬 count（非成功交付）——
+        // 路由表零笔。按 status 收口（覆盖全部调用面，非仅 onTurnEnd 出口）
+        if (recordRouting && (status === "done" || status === "failed")) {
           // W-REVIEWSEAT-R1 P1-5：评审席收口现判带角色（评审单路由史标 reviewer——
           // pickVeteranEligible 历史维排除依据，运行态 isReviewerSeat 之外的兜底）
           recordRoutingResult(e.gid, key, status, receipt, undefined, this.isReviewerSeat(key) ? "reviewer" : undefined); // R3：role 尾插位（第 6 参），dir 显式 undefined 占位
@@ -6670,7 +6708,7 @@ ${lines.join("\n")}
     }
   }
 
-  private notifyDispatchClosed(e: { id: string; tier: DispatchTier; gid?: string; anchor?: string; actor?: string }, status: "done" | "failed", receipt: string, workerSessionId: string, interrupted = false): void {
+  private notifyDispatchClosed(e: { id: string; tier: DispatchTier; gid?: string; anchor?: string; actor?: string }, status: DispatchOutcome, receipt: string, workerSessionId: string, interrupted = false): void {
     // [W-DUTYWIRE]（1105 断档第三现）：收割完成（done 且非中断口径）入 duty feed——
     // 值守 PM 被唤醒跟进后续（板面收敛/下一单分诊）；空位入 pending。尽力而为不阻断收口。
     if (status === "done" && !interrupted) {
@@ -6725,11 +6763,15 @@ ${lines.join("\n")}
     // ——通知文案区分「中断待重派」（action 可操作）vs「完成」（activity），且**不走
     // deliverCallback 直达**（伪「已交付·待收割」根除——PM 不再被指向收割一张 backlog 卡）
     const isInterruptedDone = interrupted && status === "done";
+    // [v8-M2 E5] blocked/question 通知面：不是完成也不是失败——action 桶可操作
+    //（重排/拍板要对账决策，与 failed 同桶），severity=waiting（等人的琥珀语义，
+    // 不染 error 红——非异常态）
+    const ocLabel = status === "blocked" ? "blocked 待重排" : status === "question" ? "question 待拍板" : "";
     this.upsertNotification("dispatch", e.id, undefined, {
-      title: isInterruptedDone ? `${e.tier} 单中断（待重派）` : `${e.tier} 单${status === "done" ? "完成" : "失败"}`,
+      title: isInterruptedDone ? `${e.tier} 单中断（待重派）` : ocLabel ? `${e.tier} 单${ocLabel}` : `${e.tier} 单${status === "done" ? "完成" : "失败"}`,
       body: truncate(receipt, 160),
-      severity: isInterruptedDone ? "waiting" : status === "done" ? "done" : "error",
-      group: isInterruptedDone ? "action" : status === "done" ? "activity" : "action",
+      severity: isInterruptedDone ? "waiting" : ocLabel ? "waiting" : status === "done" ? "done" : "error",
+      group: isInterruptedDone ? "action" : ocLabel ? "action" : status === "done" ? "activity" : "action",
       actionable: status !== "done" || isInterruptedDone,
       sessionId: workerSessionId,
       domain: "dispatch",
@@ -6747,6 +6789,28 @@ ${lines.join("\n")}
     // 追加六态修正行（末行赢=deliverCallbackSeen 读侧即见 failed）。修「failed 生产
     // 无源+失败回执误分 ready」；无既有行=no-op（非 leader 单本就无回执行）。
     if (status === "failed") amendFailedReport(e.id);
+    // [v8-M2 E5]（设计 §4.2 E5＋§3.1 M2）：blocked/question 出口路由——同通道注入
+    // PM（failed 注入的「省 token 口径」对面：done 才不注入，这两值恰是「必须有人
+    // 接手」的信号，注入即路由）。blocked→「待重排」决策面（依赖就绪后 redispatch/
+    // 换人/挂 gate——重投终态判据已扩，:10768 邻域）；question→escalation 指名（要
+    // Leader/用户答，文案带问题摘要＋指名标记）。熔断/pin 闸与 failed 注入同款
+    //（W-LEADFIX：死卡不拉 resume，压制时通知账上方已落可操作行，手动恢复可补投）。
+    if ((status === "blocked" || status === "question") && e.actor === "leader" && this.leaderId && this.leaderId !== workerSessionId) {
+      const sum = truncate(receipt, 160);
+      const prompt = status === "blocked"
+        ? `[派单 blocked 回执·待重排] 你派的 ${e.tier} 单（${e.id.slice(0, 8)}${e.gid ? ` · 组 ${e.gid.slice(0, 8)}` : ""}）blocked 待重排：${sum}\n请决策重排（依赖就绪后 redispatch 原单/换人/挂 gate），并同步任务板。`
+        : `[派单 question 回执·escalation 指名] 你派的 ${e.tier} 单（${e.id.slice(0, 8)}${e.gid ? ` · 组 ${e.gid.slice(0, 8)}` : ""}）需拍板：${sum}\n请裁决作答（自答或转达用户），裁决后重派/收口，并同步任务板。`;
+      this.emitChainAudit("outcome-escalate", `dispatch=${e.id.slice(0, 8)} outcome=${status} 指名注入 PM（${status === "blocked" ? "待重排" : "待拍板"}）：${truncate(receipt, 80)}`);
+      const ocLeader = this.sessions.get(this.leaderId);
+      if (!(ocLeader && this.suppressAutoResume(ocLeader, `派单 ${status} 回执`, prompt))) {
+        try {
+          this.pushExternalLog(this.leaderId, "system", `[派单 ${status} 回执] ${e.tier} 单 ${e.id.slice(0, 8)} ${status === "blocked" ? "blocked 待重排" : "需拍板（escalation 指名）"}：${sum}`);
+          this.resumeAgent(this.require(this.leaderId), prompt);
+        } catch (err) {
+          console.warn(`[m4] 派单 ${status} 回执注入 Leader 失败: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
     if (status !== "failed" || e.actor !== "leader" || !this.leaderId || this.leaderId === workerSessionId) return;
     // W-LEADFIX：回执注入先过熔断/pin 休眠闸——Leader 死卡时这里曾是死循环主驱动
     // 之一（每条 failed 回执拉一次 resume）。压制时 prompt 入队 unacked，手动恢复后
@@ -9657,14 +9721,15 @@ ${lines.join("\n")}
             .reverse();
           // W-DISPVIS B4：逐行拼「已消费」——readDispatchLog 本就是同 id 收敛视图（org.ts
           // byId 末行赢），读出的行即该单末行，逐行判定=末行判定。消费语义=回合收口
-          //（done/failed：消息必然被 CLI 吃下并跑完）；running 只是承接成功（消息可能仍在
+          //（done/failed/blocked/question：消息必然被 CLI 吃下并跑完——E5 outcome 出口
+          // 也是回合终态，worker 消费了消息只是结论为等外部/要拍板）；running 只是承接成功（消息可能仍在
           // 注入队列/换流窗口/排队消息中——正是「已派单·等待处理」角标的可观测窗口，
           // 托管链 unacked/外部链 pending_inputs 的消息级证据在台账上不可见，收口行是
           // 最保守的可观测代理）。末行停在 dispatched/queued/running=已注入未消费。
           // 服务端拼好端上零 join（本仓 detail 惯例）
           const receipts = receiptsRows.map((e) => ({
             ...e,
-            consumed: e.status === "done" || e.status === "failed",
+            consumed: e.status === "done" || e.status === "failed" || e.status === "blocked" || e.status === "question",
             // W-DISPATCHFIX 验收③：派单单态同源真活性——claimed（dispatched/running）
             // 行带承接 worker 真态；dead=「失联」（非「在跑」——1119 夜在审假态根治）。
             // queued/终态行不带（无承接者/已收口）。
@@ -10759,13 +10824,15 @@ ${lines.join("\n")}
     // 导入侧 import-dispatch-lesson 按行序终态切分自动出 <id>#r<N> 段、attempt+1、
     // parent 指前段——运行时零段号零新字段，两面对齐）。原单须存在且已终态（在途
     // 单重投=双跑同活，拒收）；段 id 尾（#rN）剥掉归位 root（导入器同款正则口径）
+    // [v8-M2 E5] 终态口径扩 blocked/question——blocked 单重排（PM 依 blocked 回执
+    // redispatch）是 E5 主路由，出口终态须可重投
     let dispatchId: string = input.queue_replay ?? randomUUID();
     if (input.redispatch_of && !input.queue_replay) {
       const root = input.redispatch_of.trim().replace(/#r\d+$/, "");
       if (!root) return { ok: false, error: "redispatch_of 必填原单 dispatch_id" };
       const prev = readDispatchLog().find((e) => e.id === root);
       if (!prev) return { ok: false, error: `重投原单不存在: ${input.redispatch_of.slice(0, 8)}（核对台账 id）` };
-      if (prev.status !== "done" && prev.status !== "failed")
+      if (prev.status !== "done" && prev.status !== "failed" && prev.status !== "blocked" && prev.status !== "question")
         return { ok: false, error: `原单 ${root.slice(0, 8)} 仍在途（${prev.status}），不可重投（等终态或先停单）` };
       dispatchId = root;
     }
@@ -11153,7 +11220,7 @@ ${lines.join("\n")}
               const last = rows[rows.length - 1];
               prevTerm = last ? { status: String(last.status || "") } : null;
             }
-            const adoptable = !stale.dispatch_id || !!(prevTerm && (prevTerm.status === "done" || prevTerm.status === "failed"));
+            const adoptable = !stale.dispatch_id || !!(prevTerm && (prevTerm.status === "done" || prevTerm.status === "failed" || prevTerm.status === "blocked" || prevTerm.status === "question")); // [v8-M2 E5] 终态口径扩 outcome 两值（blocked/question 收口后的 backlog 卡可被同题续单接续）
             // boardfix R3 补（双审 B-P2①）：就绪闸——显式 entry_id 认领在 :7682 前置检查
             // 会被 computeReady 拒（依赖未全 done/gate 未过），题名接卡不得成侧门绕行：
             // 未就绪不接（回落新卡），跳过入审计流（不静默——板面上旧卡带 gate 留人处置）。
@@ -11438,6 +11505,8 @@ ${lines.join("\n")}
       // 归一题名匹配同组 backlog 陈卡（R2/R3 续单经 leader-dispatch 不带 entry_id，
       // 旧路径必开新卡=同题双卡+旧卡 dispatch_id 悬空停积）。命中旧卡走认领分支接回
       // （新 dispatch_id 写入+note 留痕续单），题名不匹配才开新卡。
+      // [v8-M2-E5-r2 rebase 适配]：搜索+判定已由 E2-r2（#257 P3-b）提前至 taskRefId
+      // 定值前（adoptable 四值扩值随迁至该块 :11223 邻域），此处只留写卡动作。
       // 搜索+判定已提前至 taskRefId 定值前（P3-b：prompt 头 task_ref 四处同键收敛），
       // 此处只留写卡动作（note 留痕——spawn 后板写，throw 面不提前触发）。
       if (adoptCard && claimEntryId === adoptCard.id) {

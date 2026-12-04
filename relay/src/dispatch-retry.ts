@@ -24,6 +24,17 @@ export const DISPATCH_FAILURE_REASONS = [
   "network_error", "timeout", "tool_crash", "model_overload", "logic_error", "cancelled", "zero_output",
 ] as const;
 
+/** [v8-M2 E5]（设计 §3.1 M2 outcome 四值分家＋§4.2 E5）：收口 outcome 词表——
+ *  done＝完成了（哪怕有 bug，发现写正文）；failed＝没法完成（零产出闸既有）；
+ *  blocked＝外部依赖未就绪（gate/depends_on 映射）；question＝要 Leader/用户答
+ *  （escalation 指名）。blocked/question 是**出口不是失败**：不入
+ *  DispatchFailureReason 分类（语义分立不混表——出口走重排/拍板路由，失败走重试/
+ *  回避路由）；不记路由表熟手账；卡退 backlog 保留对账面（收口行落 outcome 原值，
+ *  台账可辨不伪装 failed）。出口由回执末行「结果：」行头前缀词法携带（大小写不
+ *  敏感，无前缀自由文本＝现语义零变化，解析器见 session-manager
+ *  parseOutcomePrefix）。 */
+export type DispatchOutcome = "done" | "failed" | "blocked" | "question";
+
 /** 瞬态类（自动重试一次的资格集）：网络/超时/模型过载——重跑大概率好；逻辑类
  * （参数错/编制闸/工具崩/取消）重跑同结果，留给人工/PM。 */
 export const TRANSIENT_FAILURES: ReadonlySet<string> = new Set(["network_error", "timeout", "model_overload"]);

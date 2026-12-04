@@ -10,7 +10,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
-import { SessionManager, wrapDispatchPrompt } from "../src/session-manager.js";
+import { SessionManager, wrapDispatchPrompt, parseOutcomePrefix } from "../src/session-manager.js";
 import { readDispatchLog } from "../src/org.js";
 import { addMember, listGroups, listPendingConfirms, loadBoard, removeMember, upsertBoardEntry } from "../src/projects.js";
 import { routingFor } from "../src/routing.js";
@@ -40,6 +40,10 @@ let stopNoop = false;
 // 冲刺 F-02：非空时 fake agent 在 onTurnEnd 前回一条带「结果：」末行的 assistant
 // 消息（模拟 worker 纪律模板回执），验台账 receipt 拼入该行
 let emitResultLine: string | null = null;
+// [v8-M2 E5]：非空时覆盖 fake worker 的 onStats（默认 files_changed:1 过 S1 零产出
+// 闸白名单；置 {files_changed:0,...} 验闸与 outcome 出口的交互——blocked/question
+// 结果行天然满足 hasResultLine，闸不误翻）
+let statsOverride: { files_changed: number; lines_added: number; lines_deleted: number } | null = null;
 // 冲刺 F-07：true 时 resume 形态的 spawn 静默挂死（不 init/不报错/不退出——上游
 // CLI 对悬空 transcript 的实锤行为），验 init 超时回退 fresh spawn
 let hangResume = false;
@@ -63,7 +67,7 @@ const makeFakeFactory = (created: SpawnRec[]) =>
           // S1 夹具适配（relfix-s 批）：真 CLI 回合每有 diff 的 tool_result 都回调
           // onStats——假 worker 等价上报一处文件改动，走 S1 零产出闸的「有改动正常
           // done」白名单（本套件夹具不写「结果：」回执行，靠 stats 过闸）
-          cb.onStats({ files_changed: 1, lines_added: 2, lines_deleted: 1 });
+          cb.onStats(statsOverride ?? { files_changed: 1, lines_added: 2, lines_deleted: 1 });
           if (emitResultLine) cb.onLog("assistant_text", `分析并动手改了。\n${emitResultLine}`, {});
           cb.onTurnEnd(okNext, okNext ? "success" : "error exit 1", 12);
         }, 10);
@@ -86,7 +90,7 @@ const makeFakeFactory = (created: SpawnRec[]) =>
       if (prompt !== undefined) setTimeout(() => {
         if (a.ended) return;
         // S1 夹具适配（relfix-s 批）：同上——回合收口前上报一处文件改动过闸
-        cb.onStats({ files_changed: 1, lines_added: 2, lines_deleted: 1 });
+        cb.onStats(statsOverride ?? { files_changed: 1, lines_added: 2, lines_deleted: 1 });
         if (emitResultLine) cb.onLog("assistant_text", `分析并动手改了。\n${emitResultLine}`, {});
         cb.onTurnEnd(ok, ok ? "success" : "error exit 1", 12);
       }, 10);
@@ -1215,6 +1219,103 @@ async function main() {
       assert(mgrAny.openDispatches.has(liveSid) && !readDispatchLog().some((e) => e.id === "dsp-sweep-live"), "防线②：pid 活 holder 零动作（1104 pmseat 误伤防线——进程活=回合在途）");
       // 清理对照残悬账（zombie 辖区席留给看门狗语义，不泄漏给后续段）
       mgrAny.openDispatches.delete(liveSid);
+      // [v8-M2 E5 随批] 极简直塞 session 条目同清——D18 原为末段（收尾快于 5s 心跳
+      // 未暴露）；E5 段接其后跑超 5s，tickWatchdog 撞 wd-less 条目即 TypeError。测试
+      // 卫生修复（非产品面：生产 sessions 三构造口恒带 wd）。
+      mgrAny.sessions.delete(deadSid);
+      mgrAny.sessions.delete(zSid);
+    }
+
+    // ---------- D19 [v8-M2 E5] 收口 outcome 四值（blocked/question 出口路由） ----------
+    // 设计锚：docs/design/v8-orchestration-semantics.md §3.1 M2（outcome 四值分家）＋
+    // §4.2 E5（收口解析补 blocked/question＋对应路由）。全链走 dispatch→fake 回合→
+    // onTurnEnd 收口（非直调 closeOpenDispatches）：结果行头前缀词法/卡去向/路由账/
+    // PM 指名注入/零产出闸交互/重投终态判据全链断言。
+    console.log("D19 v8-M2 E5 outcome 四值（blocked/question）:");
+    {
+      // (0) 纯函数词法直测（parseOutcomePrefix 单点——大小写/中缀/后缀负向）
+      assert(parseOutcomePrefix("结果：blocked｜依赖 DEV-x 未就绪") === "blocked", "E5-0a blocked 前缀命中");
+      assert(parseOutcomePrefix("结果：question｜X 需拍板") === "question", "E5-0b question 前缀命中");
+      assert(parseOutcomePrefix("结果：BLOCKED｜大写") === "blocked", "E5-0c 大小写不敏感");
+      assert(parseOutcomePrefix("结果：Question｜混合大小写") === "question", "E5-0d 大小写不敏感（question）");
+      assert(parseOutcomePrefix("结果：blocked") === "blocked", "E5-0e 无分隔符尾缀命中（\\b 词边界）");
+      assert(parseOutcomePrefix("结果：任务被 blocked 卡住｜改动文件：a.ts") === undefined, "E5-0f 中缀不误匹配（自由文本）");
+      assert(parseOutcomePrefix("结果：unblocked 完成｜改动文件：a.ts") === undefined, "E5-0g 后缀词不误匹配");
+      assert(parseOutcomePrefix("结果：questions 太多｜改动文件：a.ts") === undefined, "E5-0h 复数词不误匹配");
+      assert(parseOutcomePrefix("分析：blocked") === undefined, "E5-0i 非结果行头不匹配");
+      assert(parseOutcomePrefix("结果：完成了｜改动文件：a.ts") === undefined, "E5-0j 常规结果行零变化");
+
+      // (a) blocked 正向全链：组派单→blocked 回执→收口行 blocked＋卡退 backlog＋路由零笔＋PM 注入
+      const anchorOc = join(DATA, "proj-oc");
+      mkdirSync(anchorOc, { recursive: true });
+      const cOc = mgr.orgAction("project-create", { name: "oc 组", anchor: anchorOc, tier: "轻立项" }) as { ok: boolean; data?: { needsConfirm?: boolean; confirm?: { id: string }; group?: { id: string } } };
+      const gidOc = cOc.data?.group?.id ?? "";
+      if (cOc.data?.needsConfirm) mgr.orgAction("confirm-decide", { confirm_id: cOc.data.confirm?.id ?? "", approve: true, by: "u" });
+      emitResultLine = "结果：blocked｜依赖 DEV-x 未就绪｜改动文件：无";
+      const dOc1 = mgr.orgAction("dispatch", { anchor: anchorOc, prompt: "被依赖卡住的单", gid: gidOc, title: "blocked 演示" }) as { ok: boolean; dispatch_id?: string; session_id?: string };
+      const didOc1 = dOc1.ok ? (dOc1 as { dispatch_id: string }).dispatch_id : "";
+      const widOc1 = dOc1.ok ? (dOc1 as { session_id: string }).session_id : "";
+      assert(await waitFor(() => readDispatchLog().filter((e) => e.id === didOc1).some((e) => e.status === "blocked")), "E5-a1 blocked 回执 → 收口行 status=blocked（不伪装 failed）");
+      emitResultLine = null;
+      const rowOc1 = readDispatchLog().find((e) => e.id === didOc1);
+      assert((rowOc1?.receipt ?? "").includes("依赖 DEV-x 未就绪"), "E5-a2 回执保留原因摘要（台账可辨）");
+      assert(loadBoard(gidOc).entries.find((x) => x.dispatch_id === didOc1)?.status === "backlog", "E5-a3 卡退 backlog（对账面保留，同 failed 单口径）");
+      assert(routingFor(gidOc).find((x) => x.session_id === widOc1) === undefined, "E5-a4 路由表零笔（熟手账纯净——failed 不记、count 不抬）");
+      assert((rowOc1?.failure_reason ?? "") === "", "E5-a5 blocked 不入 failure 分类（出口不是失败）");
+      const fOc1 = doneFrames.find((f) => f.dispatch_id === didOc1);
+      assert(fOc1?.status === "blocked", "E5-a6 DISPATCH_DONE 帧带 outcome=blocked");
+      const hack19 = mgr as unknown as { leaderId: string; sessions: Map<string, { logs: { kind: string; text?: string }[] }> };
+      const leaderLogs19 = hack19.sessions.get(hack19.leaderId)?.logs ?? [];
+      assert(leaderLogs19.some((l) => l.kind === "system" && (l.text ?? "").includes("[派单 blocked 回执]") && (l.text ?? "").includes("blocked 待重排") && (l.text ?? "").includes(didOc1.slice(0, 8))), "E5-a7 blocked 单指名注入 PM（时间线 system 行含「blocked 待重排」+原因摘要）");
+      const notifOc = (() => { try { return JSON.parse(readFileSync(join(DATA, "notifications.json"), "utf-8")) as { notifications?: { title?: string; body?: string }[] }; } catch { return { notifications: [] }; } })();
+      assert((notifOc.notifications ?? []).some((n) => (n.title ?? "").includes("blocked 待重排")), "E5-a8 通知账 action 桶「blocked 待重排」");
+
+      // (b) question 正向：escalation 指名注入＋审计词
+      emitResultLine = "结果：question｜方案 A/B 需拍板｜改动文件：无";
+      const dOc2 = mgr.orgAction("dispatch", { anchor: anchorOc, prompt: "要拍板的单", gid: gidOc, title: "question 演示" }) as { ok: boolean; dispatch_id?: string; session_id?: string };
+      const didOc2 = dOc2.ok ? (dOc2 as { dispatch_id: string }).dispatch_id : "";
+      assert(await waitFor(() => readDispatchLog().filter((e) => e.id === didOc2).some((e) => e.status === "question")), "E5-b1 question 回执 → 收口行 status=question");
+      emitResultLine = null;
+      assert(loadBoard(gidOc).entries.find((x) => x.dispatch_id === didOc2)?.status === "backlog", "E5-b2 卡退 backlog 保留");
+      const leaderLogs19b = hack19.sessions.get(hack19.leaderId)?.logs ?? [];
+      assert(leaderLogs19b.some((l) => l.kind === "system" && (l.text ?? "").includes("escalation 指名") && (l.text ?? "").includes("需拍板") && (l.text ?? "").includes(didOc2.slice(0, 8))), "E5-b3 question 单 escalation 指名注入 PM（文案带问题摘要＋指名标记）");
+      const audit19 = (() => { try { return readFileSync(join(DATA, "chain-audit.jsonl"), "utf-8"); } catch { return ""; } })();
+      assert(audit19.includes("outcome-escalate") && audit19.includes(`outcome=question`), "E5-b4 审计词 outcome-escalate 留痕（question）");
+      assert(audit19.includes(`outcome=blocked`), "E5-b5 审计词 outcome-escalate 留痕（blocked）");
+
+      // (c) 自由文本回归：无前缀结果行=done（现语义零变化——D1b 同款路径新证）
+      emitResultLine = "结果：任务被 blocked 卡住但已完成｜改动文件：a.ts";
+      const dOc3 = mgr.orgAction("dispatch", { anchor: anchorOc, prompt: "中缀回归单", gid: gidOc, title: "自由文本回归" }) as { ok: boolean; dispatch_id?: string };
+      const didOc3 = dOc3.ok ? (dOc3 as { dispatch_id: string }).dispatch_id : "";
+      assert(await waitFor(() => readDispatchLog().filter((e) => e.id === didOc3).some((e) => e.status === "done")), "E5-c1 中缀 blocked 自由文本 → done（不误判出口）");
+      emitResultLine = null;
+
+      // (d) 零产出闸交互：files_changed=0 ∧ blocked 结果行 → 不翻 failed（hasResultLine 语义保持）
+      statsOverride = { files_changed: 0, lines_added: 0, lines_deleted: 0 };
+      emitResultLine = "结果：blocked｜零改动也 blocked｜改动文件：无";
+      const dOc4 = mgr.orgAction("dispatch", { anchor: anchorOc, prompt: "零产出闸交互单", gid: gidOc, title: "闸交互" }) as { ok: boolean; dispatch_id?: string };
+      const didOc4 = dOc4.ok ? (dOc4 as { dispatch_id: string }).dispatch_id : "";
+      assert(await waitFor(() => readDispatchLog().filter((e) => e.id === didOc4).some((e) => e.status === "blocked")), "E5-d1 零产出闸不误翻：blocked 结果行＋0 文件改动 → 仍 blocked");
+      emitResultLine = null;
+      // 对照：0 文件改动＋无结果行 → 闸照翻 failed（闸活性证明——非因本批改动失活）。
+      // 独立新组派单（fresh worker）：同组熟手复用时 receiptWithResultLine「只看最近
+      // 一条 assistant」会捞到上一单的陈旧结果行（既有回执契约启发式的已知边界——
+      // 串台防护注释同款形态；E5 outcome 解析继承同一边界非新增风险面），闸活性
+      // 对照需要无历史 assistant 行的净会话才成立。
+      const anchorOc2 = join(DATA, "proj-oc2");
+      mkdirSync(anchorOc2, { recursive: true });
+      const cOc2 = mgr.orgAction("project-create", { name: "oc2 组", anchor: anchorOc2, tier: "轻立项" }) as { ok: boolean; data?: { needsConfirm?: boolean; confirm?: { id: string }; group?: { id: string } } };
+      const gidOc2 = cOc2.data?.group?.id ?? "";
+      if (cOc2.data?.needsConfirm) mgr.orgAction("confirm-decide", { confirm_id: cOc2.data.confirm?.id ?? "", approve: true, by: "u" });
+      const dOc5 = mgr.orgAction("dispatch", { anchor: anchorOc2, prompt: "闸活性对照单", gid: gidOc2, title: "闸活性" }) as { ok: boolean; dispatch_id?: string };
+      const didOc5 = dOc5.ok ? (dOc5 as { dispatch_id: string }).dispatch_id : "";
+      assert(await waitFor(() => readDispatchLog().filter((e) => e.id === didOc5).some((e) => e.status === "failed" && String((readDispatchLog().find((x) => x.id === didOc5) ?? { receipt: "" }).receipt ?? "").includes("零产出闸"))), "E5-d2 闸活性对照：0 改动＋无结果行 → 照翻 failed（zero_output）");
+      statsOverride = null;
+
+      // (e) blocked 终态可重投（E5 主路由：PM 依 blocked 回执 redispatch 原单）
+      const rOc = mgr.orgAction("dispatch", { anchor: anchorOc, prompt: "依赖就绪重排", gid: gidOc, title: "blocked 重排", redispatch_of: didOc1 }) as { ok: boolean; error?: string; dispatch_id?: string };
+      assert(rOc.ok === true && (rOc.dispatch_id ?? "") === didOc1, `E5-e1 blocked 单 redispatch 受理（同 root id 段链，${rOc.error ?? ""}）`);
+      assert(await waitFor(() => readDispatchLog().filter((e) => e.id === didOc1).some((e) => e.status === "running") || readDispatchLog().filter((e) => e.id === didOc1).some((e) => e.status === "done")), "E5-e2 重投行推进（段链 running/done）");
     }
 
     // ---------- 收尾 ----------

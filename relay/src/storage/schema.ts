@@ -361,4 +361,39 @@ CREATE TABLE task_v10 (
   note TEXT
 )`),
   },
+  {
+    // [v8-M2 E5] dispatch.status CHECK 扩 blocked/question（收口 outcome 四值——回执
+    // 「结果：」行头前缀携带的两出口：「等外部」「要人」不再伪装 failed）。与
+    // in_review/queued 的 loss 先例不同：两值是**终态**，sqlite 档丢行=收敛视图
+    // （readDispatchFromDbCached）永停 running——锚锁/重投终态判据/对账全断，故
+    // CHECK 必须重建扩值（importer 词表 import-dispatch-lesson.ts 同步）。SQLite
+    // CHECK 不可 ALTER，v10 planlane 同款 M 序重建（defer → TEMP 快照 → 建新表 →
+    // **先 DELETE 旧表行**（违例记账 COMMIT 按现值复查可解）→ DROP 空表 → RENAME →
+    // 回灌 → 重建索引）。列集与 v1 基线+v4/v5/#G3/#G5/S3/run_ref/v11 累积列逐字同构
+    // （ALTER ADD 列恒尾插，行内展开同序），仅 CHECK 词表 +blocked/question；
+    // idx_dispatch_open 随表俱灭须重建（索引 DDL 同 v1）。
+    version: 13,
+    name: "v8-m2-e5 dispatch.status CHECK 扩 blocked/question（outcome 四值终态出口·defer+TEMP 快照重建表）",
+    up: (p) => {
+      p.exec("PRAGMA defer_foreign_keys = ON");
+      p.exec("CREATE TEMP TABLE dispatch_m13 AS SELECT * FROM dispatch");
+      p.exec(`
+CREATE TABLE dispatch_v13 (
+  id TEXT PRIMARY KEY, task_id TEXT REFERENCES task(id), group_id TEXT REFERENCES "group"(id),
+  tier TEXT NOT NULL, target_member_id TEXT REFERENCES member(id),
+  source_session_id TEXT REFERENCES session(id), actor TEXT NOT NULL, command_id TEXT,
+  status TEXT NOT NULL CHECK(status IN ('dispatched','running','done','failed','blocked','question')),
+  receipt TEXT, attempt_no INTEGER NOT NULL DEFAULT 1,
+  parent_dispatch_id TEXT REFERENCES dispatch(id), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  receipt_missing INTEGER, failure_reason TEXT, retry_of TEXT, priority TEXT,
+  generation INTEGER, task_snapshot_json TEXT, run_ref TEXT, pr_url TEXT, pr_state TEXT
+)`);
+      p.exec("DELETE FROM dispatch");
+      p.exec("DROP TABLE dispatch");
+      p.exec("ALTER TABLE dispatch_v13 RENAME TO dispatch");
+      p.exec("INSERT INTO dispatch SELECT * FROM dispatch_m13");
+      p.exec("DROP TABLE dispatch_m13");
+      p.exec("CREATE INDEX idx_dispatch_open ON dispatch(group_id,status)");
+    },
+  },
 ];

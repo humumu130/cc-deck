@@ -1020,7 +1020,7 @@ export interface RulesUpdatedPayload {
 export interface DispatchDonePayload {
   dispatch_id: string;          // 同台账分单 id
   tier: string;                 // DispatchTier（圈 tier 字符串宽松化：端上只读展示）
-  status: "done" | "failed";
+  status: "done" | "failed" | "blocked" | "question"; // [v8-M2 E5] outcome 四值（blocked=待重排/question=待拍板——端上词表缺项回落原词渲染，零炸面）
   receipt: string;              // 回执（≤200 字，与台账同源）
   worker_session_id: string;    // 承接方会话（详情跳转用）
   gid?: string;                 // 项目组单才有（板联动跳转）
@@ -1689,5 +1689,7 @@ export const CHAIN_AUDIT_ACTIONS = [
   "expect-cancel", // E3 cancel-on-receipt：closeOpenDispatches 收口边撤期望规则（回报到达——等待结束）
   "wake-card", // E1 唤醒卡注入 Leader（W2 规则 fire 边沿——extInput/resumeAgent 双路径＋熔断入队形态）
   "wake-card-fail", // E1 唤醒卡注入失败（回落手机腿兜底——双投先到先投）
+  // ---- v8-M2 E5（DEV-59 设计 §4.2 E5）：收口 outcome 四值路由 ----
+  "outcome-escalate", // blocked/question 收口出口的 PM 指名注入留痕（blocked=待重排决策面/question=escalation 拍板——同 failed 注入通道，熔断压制形态也记）
 ] as const;
 export type ChainAuditAction = (typeof CHAIN_AUDIT_ACTIONS)[number];

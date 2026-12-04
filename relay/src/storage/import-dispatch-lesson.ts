@@ -53,9 +53,12 @@ export const DISPATCH_LESSON_IMPORT_SCHEMA_VERSION = 1;
 export const DEFAULT_BATCH_SIZE = 500;
 
 /** dispatch.status 四态词表（DDL CHECK；org.ts DispatchStatus 同域直落）。 */
-const DISPATCH_STATUS = new Set(["dispatched", "running", "done", "failed"]);
-/** 终态集合（一行状态机的段切分锚：终态行后再现行=重投）。 */
-const TERMINAL_STATUS = new Set(["done", "failed"]);
+const DISPATCH_STATUS = new Set(["dispatched", "running", "done", "failed", "blocked", "question"]);
+/** 终态集合（一行状态机的段切分锚：终态行后再现行=重投）。[v8-M2 E5] +blocked/question
+ * ——outcome 出口也是终态（blocked 后 PM 重排 redispatch 同 root 新行=重投段，与
+ * done/failed 后重投同构）；与 DISPATCH_STATUS 词表同步扩（基线 CHECK 由迁移 v13
+ * 重建扩值——两值非 loss 面：终态丢行=收敛视图永停 running）。 */
+const TERMINAL_STATUS = new Set(["done", "failed", "blocked", "question"]);
 
 // ---------- 源行模型（自持宽松行型——坏行字段宽松，校验后落库） ----------
 interface DispatchLine {
