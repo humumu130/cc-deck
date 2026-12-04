@@ -23,13 +23,15 @@
 // one-shot——fired 后不再评；expired 同理。评估纯函数化（evaluateWakeup）供
 // 测试锚：事实成立触发/不成立不触发/expires 兜底三负向见 tests/test-wakeup.ts。
 //
-// ---------- 必达重试（DEV-52，对齐 patrol-standalone 必达位） ----------
+// ---------- 必达重试（DEV-52，对齐 patrol-standalone 必达位；E4 v8-M2 收编退避） ----------
 // fired≠投达：外发带回执（WakeupPushOutcome），未达（手机离线桥 404）不终态——
-// 每拍重发至任一目标 delivered 或必达窗耗尽（CCR_WAKEUP_RETRY_MS，缺省 24h——
+// 重发至任一目标 delivered 或必达窗耗尽（CCR_WAKEUP_RETRY_MS，缺省 24h——
 // E4 防风暴 runaway 上限口径：one-shot 规则无 episode 恢复事件可闭合重试，须自
 // 带硬上限；patrol 靠 relay 恢复关 episode，wakeup 靠窗）。投达即闭合不再重发
-//（防刷屏）；窗尽/通道缺席转 PUSH-GAVEUP 报告行（触达降级不静默）。桥侧限流
-//（突发 5/10s 回 1）天然节流超限重发——429 按未达计，下拍续试。
+//（防刷屏）；窗尽/通道缺席转 PUSH-GAVEUP 报告行（触达降级不静默）。
+// E4（v8-M2）DEV-52 收编：重发节奏由「每拍重发（30s×2880/窗，全靠桥侧限流 5/10s
+// 节流）」改客户端退避梯（retryBackoffMs 缺省 1→5→15→30→60min 封顶，对齐
+// patrol 限流/退避族——429 按未达计，退避后续试）；24h 窗内至多 ~25 次尝试。
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -74,6 +76,9 @@ export interface WakeupRule {
   deliveredAt?: number;
   /** 外发尝试次数（fire 拍 +1、每次重发拍 +1——观测面） */
   deliveryAttempts?: number;
+  /** 末次外发时刻（E4 v8-M2 DEV-52 收编：退避梯计时锚——下次重发须满
+   *  backoff[deliveryAttempts]；缺省（旧规则/首拍前）按 firedAt 计） */
+  lastPushAt?: number;
   /** 末次外发失败摘要（≤120 字；投达后清除） */
   lastPushError?: string;
   /** 必达终局放弃时刻（窗耗尽或通道缺席——不再扫描，规则留档不静默） */
@@ -216,6 +221,13 @@ export function envMs(name: string, def: number): number {
   return n;
 }
 
+/** E4（v8-M2）：计数族 env 解析——语义与 envMs 同（未设/空白/非数字/负/非有限→
+ *  缺省，显式 0 按意图返回）；次数/条数量纲键（RATE_MAX/RUNAWAY_MAX 族）复用
+ *  同口径，不另立第二套解析器。 */
+export function envCount(name: string, def: number): number {
+  return envMs(name, def);
+}
+
 // ---------- 服务（周期评估 + 外发） ----------
 
 /** 外发投达回执（DEV-52 必达语义）。delivered=任一目标确认投达（patrol 必达位
@@ -261,6 +273,25 @@ export interface WakeupServiceOptions {
   /** E1 频控（v8-M1）：同一唤醒目标注入间隔下限（ms）。缺省 env
    *  CCR_WAKEUP_WAKE_GAP_MS，再缺省 60s。 */
   wakeGapMs?: number;
+  /** E4（v8-M2）频控：同目标滑动窗注入上限——窗内注入次数达上限→W5 路由（注入
+   *  挂起＋pm 档回落手机腿必达，不删规则不丢触达账）。缺省 env
+   *  CCR_WAKEUP_WAKE_RATE_MAX，再缺省 6（设计 §4.2「同目标 1h ≤N」；0=显式全禁
+   *  注入＝恒转 W5）。 */
+  wakeRateMax?: number;
+  /** E4（v8-M2）频控：滑动窗长（ms）。缺省 env CCR_WAKEUP_RATE_WINDOW_MS，再
+   *  缺省 1h。 */
+  wakeRateWindowMs?: number;
+  /** E4（v8-M2）runaway：相邻注入间隔 ≤wakeRunawayGapMs 的连击达上限→暂停注入
+   *  至连击链滑出窗（multica loop 三连暂停对齐）。缺省 env
+   *  CCR_WAKEUP_RUNAWAY_MAX，再缺省 3。 */
+  wakeRunawayMax?: number;
+  /** E4（v8-M2）runaway：连击判定相邻间隔阈值（ms）。缺省 env
+   *  CCR_WAKEUP_RUNAWAY_GAP_MS，再缺省 10min。 */
+  wakeRunawayGapMs?: number;
+  /** E4（v8-M2）DEV-52 收编：必达重发退避梯（ms 升序；尝试次数超出取末档封顶）。
+   *  缺省 [1min,5min,15min,30min,60min]——替代每拍重发（原 30s×2880/窗全靠桥侧
+   *  限流节流；patrol 限流/退避族对齐）。 */
+  retryBackoffMs?: number[];
 }
 
 export class WakeupService {
@@ -268,6 +299,8 @@ export class WakeupService {
   private running = false;
   /** E1 频控位（v8-M1）：上次唤醒卡注入时刻（同目标 ≥gap 间隔——防注入面风暴） */
   private lastWakeInjectAt = 0;
+  /** E4（v8-M2）频控位：注入时刻环（滑动窗计数＋runaway 连击链尾——同目标） */
+  private wakeInjects: number[] = [];
 
   constructor(private opts: WakeupServiceOptions) {}
 
@@ -359,8 +392,11 @@ export class WakeupService {
           outbound.push({ id: rule.id, wake: rule.wake, ...outboundOf(rule) }); // expire 不进注入腿（§3.1 M4：过期满兜底走手机）
         }
       }
-      // 必达扫描：终态未投达且未放弃的规则——窗内重发，窗外补记放弃（跨重启/
-      // 长停机窗的规则也能落到终局报告行，不静默）。本拍新 fire 的已在 outbound。
+      // 必达扫描：终态未投达且未放弃的规则——窗内按退避梯重发（E4 v8-M2 DEV-52
+      // 收编：原「每拍重发」全靠桥侧限流节流，改客户端退避——attempts 驱动档位，
+      // lastPushAt 为计时锚），窗外补记放弃（跨重启/长停机窗的规则也能落到终局
+      // 报告行，不静默）。本拍新 fire 的已在 outbound（fresh 排除）。
+      const backoffLadder = this.opts.retryBackoffMs ?? [60_000, 300_000, 900_000, 1_800_000, 3_600_000];
       const fresh = new Set(outbound.map((o) => o.id));
       const gaveUpIds = new Set<string>();
       for (const rule of rules) {
@@ -368,7 +404,12 @@ export class WakeupService {
         if (rule.deliveredAt !== undefined || rule.deliveryGaveUpAt !== undefined) continue;
         if (fresh.has(rule.id)) continue;
         if (rule.firedAt !== undefined && now < rule.firedAt + retryMs) {
-          outbound.push({ id: rule.id, ...outboundOf(rule) });
+          // E4 退避档位：第 1 次失败后等梯[0]（1min），第 2 次后梯[1]（5min）……超出末档恒末档
+          const idx = Math.min(Math.max((rule.deliveryAttempts ?? 1) - 1, 0), backoffLadder.length - 1);
+          const step = backoffLadder[idx]!;
+          if (now >= (rule.lastPushAt ?? rule.firedAt) + step) {
+            outbound.push({ id: rule.id, ...outboundOf(rule) }); // 退避满档才重发（档内静默跳过——不推不发不记）
+          }
         } else {
           gaveUpIds.add(rule.id);
         }
@@ -387,8 +428,25 @@ export class WakeupService {
       // 报告行——降级不静默）。 ----
       const wakeDelivered = new Set<string>();
       if (wakeFired.length > 0) {
+        // ---- E4（v8-M2）防风暴两闸（设计 §4.2：频控＋runaway，超限转 W5——注入挂起、
+        // pm 档回落手机腿必达，不删规则不丢触达账）。闸序：rate/runaway（窗级）→ gap
+        // （M1 的 60s 突发闸）→ 注入。窗滑动自然恢复（验收：恢复行为）。----
+        const rateWindow = this.opts.wakeRateWindowMs ?? envMs("CCR_WAKEUP_RATE_WINDOW_MS", 3_600_000);
+        const rateMax = this.opts.wakeRateMax ?? envCount("CCR_WAKEUP_WAKE_RATE_MAX", 6);
+        const runawayMax = this.opts.wakeRunawayMax ?? envCount("CCR_WAKEUP_RUNAWAY_MAX", 3);
+        const runawayGap = this.opts.wakeRunawayGapMs ?? envMs("CCR_WAKEUP_RUNAWAY_GAP_MS", 600_000);
+        this.wakeInjects = this.wakeInjects.filter((t) => now - t < rateWindow);
+        let chain = this.wakeInjects.length > 0 ? 1 : 0; // 尾起连击链长（相邻间隔 ≤runawayGap）
+        for (let i = this.wakeInjects.length - 2; i >= 0; i--) {
+          if (this.wakeInjects[i + 1]! - this.wakeInjects[i]! <= runawayGap) chain++;
+          else break;
+        }
         const gap = this.opts.wakeGapMs ?? envMs("CCR_WAKEUP_WAKE_GAP_MS", 60_000);
-        if (now - this.lastWakeInjectAt < gap) {
+        if (rateMax <= 0 || this.wakeInjects.length >= rateMax) {
+          this.opts.report?.(`WAKE-RATE-LIMITED ${wakeFired.length} 条规则命中事实但注入挂起（同目标 ${Math.round(rateWindow / 60_000)}min 窗内已注入 ${this.wakeInjects.length}/${rateMax} 达上限）——E4 转 W5：pm 档回落手机腿必达（不删规则），窗滑出自然恢复`);
+        } else if (this.wakeInjects.length > 0 && chain >= runawayMax) {
+          this.opts.report?.(`WAKE-RUNAWAY-PAUSED ${wakeFired.length} 条规则命中事实但注入暂停（相邻 ≤${Math.round(runawayGap / 60_000)}min 连击 ${chain}/${runawayMax}——multica 三连暂停对齐）——E4 转 W5：pm 档回落手机腿必达（不删规则），连击链滑出窗自然恢复`);
+        } else if (now - this.lastWakeInjectAt < gap) {
           this.opts.report?.(`WAKE-THROTTLED ${wakeFired.length} 条规则并窗（目标 ${Math.round(gap / 1000)}s 内已注入，不二次叫醒）——pm 档回落手机腿必达兜底（并窗≠投达）`);
         } else if (!this.opts.wake) {
           this.opts.report?.(`WAKE-NOLEG ${wakeFired.length} 条 pm/both 规则 fire 但注入腿缺席（回调未装配）——手机腿兜底`);
@@ -403,6 +461,7 @@ export class WakeupService {
           try {
             this.opts.wake(batch);
             this.lastWakeInjectAt = now;
+            this.wakeInjects.push(now); // E4：入窗记账（rate 计数＋runaway 连击链）
             for (const r of wakeFired) if (r.wake === "pm") wakeDelivered.add(r.id);
             this.opts.report?.(`WAKE-INJECTED ${batch.length} 条规则聚合注入 Leader（${batch.map((b) => `[${b.id}] ${b.title}`).join("；").slice(0, 200)}）`);
           } catch (e) {
@@ -446,6 +505,7 @@ export class WakeupService {
         for (const { id, outcome } of results) {
           apply(id, (rule) => {
             rule.deliveryAttempts = (rule.deliveryAttempts ?? 0) + 1;
+            rule.lastPushAt = now; // E4：退避梯计时锚（投达即闭合不再重发——锚只为未达续用）
             if (outcome.delivered) {
               rule.deliveredAt = now;
               rule.lastPushError = undefined;

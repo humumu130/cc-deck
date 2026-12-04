@@ -829,6 +829,13 @@ export class SessionManager {
   private xmsgCtl: XmsgController = createXmsgCommands(this);
   /** W-SEATALIVE 刀4：no_pm_target 连击计数（feedPM 成功投喂即清零；≥2 出 streak 告警卡） */
   private noTargetStreak = 0;
+  /** E4（v8-M2）I5 自触发硬闸闩：**唤醒卡注入**成功置位（值守喂活注入不置——PM
+   *  自馈续办是 P5 锁定的产品语义，K=3＋无进展退避＋WORKING 合并三闸已保护）；
+   *  闩上时目标自身的 CLI Stop 第一方自报（turn-report·self）不再唤己（「会话
+   *  自己的动作不构成对自己的唤醒」，multica 语义升格为不变量——托管 turn_end
+   *  边照常评估）；任一外部边沿（worker 回报/回执落盘/额度放行）解闩。内存态
+   *  跨重启重置＝天然防持久卡死。 */
+  private dutySelfWakeLatch = false;
   private openDispatches = new Map<string, { id: string; tier: DispatchTier; gid?: string; anchor?: string; actor?: string; engine?: string; provider?: string; model?: string; receiptPath?: string; retry_of?: string; slug?: string; generation?: number; task_snapshot?: { text?: string; status?: string; updated_at?: number }; /** v8-M1 E3：建卡成功边 arm 的期望规则 id（收口边 cancel 的映射键＋S1 覆盖判据源） */ expectRuleId?: string }[]>(); /* #G5：retry_of 随在途记录（收口行透传源）；S3 generation/task_snapshot=收口 CAS+板基线比对源；W-DISPATCHFIX：slug 随在途记录（workerBoardEvent 黑板行透传源）；v8-M1：expectRuleId 随在途记录（期望账在途态） */
   // M12-6 值守喂活 chain 状态（019 §3.4 K=3 连续计数+回合计数）：内存态跨重启重置
   // ——duty-rounds.ndjson 是独立审计日志（D18 不参加业务状态机），chain 断了从新
@@ -1449,7 +1456,7 @@ export class SessionManager {
     const isPm = this.dutyTargetId() === sid || this.isLeaderSession(sid);
     if (isPm) {
       this.emitChainAudit("pm-wake", `trigger=turn-report sid=${sid.slice(0, 12)}（CLI Stop 第一方信号，重跑值守）`, sid);
-      this.feedPM("turn-report");
+      this.feedPM("turn-report", { self: true }); // E4（v8-M2）I5：PM 自身回合的自报=自身边沿（闩上不唤己）
       this.runLedgerRecon("turn-report");
     } else {
       this.emitChainAudit("pm-wake", `trigger=turn-report(worker) sid=${sid.slice(0, 12)} key=${String(key).slice(0, 12)}`, sid);
@@ -6662,6 +6669,7 @@ ${lines.join("\n")}
         // 目标卡不在场（重启窗）：抛错回落手机腿（W5）——通知面兜底由 duty 族既有机制承接
         throw new Error("唤醒目标会话不在场（重启窗/未建）");
       }
+      this.dutySelfWakeLatch = true; // E4（v8-M2）I5：唤醒卡注入成功置闩——目标自身 turn-report 自报在闩上不再唤己（托管 turn_end 边照常评估——P5 续办语义不伤）
       this.emitChainAudit("wake-card", `唤醒卡 ${batch.length} 条规则 → ${targetId.slice(0, 8)}（${t?.state.external ? "extInput" : "resumeAgent"}）：${batch.map((b) => b.taskRef ?? b.id.slice(0, 8)).join("、")}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -7440,7 +7448,7 @@ ${lines.join("\n")}
   // 喂活单一入口（019 §3.3 feedPM）。判定用 leader-duty 纯函数 evaluateLeaderActionableWork
   // （四值 reason：actionable→喂；all_running/blocked/empty→sleep 放行——「全 running
   // 放行」由纯函数 :170-174 既有判定承接，健康干活中不催）。
-  private feedPM(trigger: string, opts?: { continuation?: boolean }): void {
+  private feedPM(trigger: string, opts?: { continuation?: boolean; self?: boolean }): void {
     if (!dutyEnabled() || !this.leaderId) return;
     // P71 产品门两级之全局总闸（019 §6.1/§6.2）：plugin_config.duty=false=全组停止
     // 值守 feed——不注入但写 disabled 审计行（§6.1「值守审计仍记录 disabled」；环境门
@@ -7489,6 +7497,23 @@ ${lines.join("\n")}
       return;
     }
     this.noTargetStreak = 0; // W-SEATALIVE 刀4：座位在（拿到目标）即清零连击
+    // E4（v8-M2）I5 自触发硬闸（窄域·实勘后定档）：闩由**唤醒卡注入**置位（dutyWake
+    // 链不置闩——PM 自馈续办是 P5 锁定的产品语义，受 K=3＋无进展退避＋WORKING 合并
+    // 三闸保护，不属本闸打击面）；闩上时目标自身的 CLI Stop 第一方自报（turn-report·
+    // self）不再唤己——第一方信号本是托管 turn_end 的补充边（重启窗/丢帧窗兜底），
+    // 「自报自吃」是唤醒注入→自身活动→再唤醒环路的唯一残余形态（托管 turn_end 边
+    // 照常评估＝续办语义不伤）。外部边沿（worker 回报/回执落盘/额度放行等）解闩；
+    // 退避续办（continuation）豁免——定时器是有界重评不是事件自环。
+    if (opts?.self && this.dutySelfWakeLatch && !opts?.continuation) {
+      this.appendDutyRound({
+        feed_id: randomUUID(), feed_generation: randomUUID(), trigger: [trigger],
+        result: "sleep", reason: "self_trigger",
+        detail: "目标自身 CLI Stop 自报不唤己（E4 I5 硬闸——上次为唤醒卡注入，第一方自报是托管 turn_end 的补充边非新事件）；下一外部边沿恢复喂活",
+        from: Date.now(),
+      });
+      return;
+    }
+    if (trigger !== "turn_end" && !opts?.self) this.dutySelfWakeLatch = false; // 外部边沿解闩（turn_end/自身自报不吃闸也不解闩）
     // W-DUTYBACKOFF 刀1（1106 用户实锤「一直在对话中还巡什么检」）：PM-用户对话活跃窗
     // 内（最近真实 user_message <CCR_DUTY_USER_ACTIVE_MIN 缺省 10min，**排除值守注入
     // 回显**）本轮跳过——不注入不唤醒，窗口过后自然恢复。审计 sleep·reason=user_active。

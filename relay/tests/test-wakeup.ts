@@ -4,7 +4,7 @@
 //   S 组  存储：round-trip / 坏文件空表 / arm-cancel 生命周期
 //   V 组  服务 tick：fire 外发一次 / 不满足零外发 / expires 兜底触达 / checks 计数
 //   R 组  tick/arm 竞争回归（DEV-51 P2-1：状态先落盘再外发）
-//   D 组  必达重试（DEV-52：fired≠投达——未达每拍重发至投达/窗尽，对齐 patrol 必达位）
+//   D 组  必达重试（DEV-52：fired≠投达——退避梯重发至投达/窗尽；E4 v8-M2 收编后每拍重发退役）
 //   P 组  cloud-push 单元：端点推导 / fetch 桩断言（头/载荷/超时）/ 配对手机解析
 //   H 组  HTTP 载荷校验（armWakeupFromHttp 词表闸）
 //   M 组  装配面（DEV-54：wakeup 闸在顶层解耦 patrol——防意外耦合回潮；DEV-52：外发腿消费投达真值）
@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
   evaluateWakeup, loadWakeupRules, saveWakeupRules, newWakeupRule, WakeupService,
-  evaluateS1Convergence, expectationArmParams, EXPECT_RULE_CREATED_BY, envMs,
+  evaluateS1Convergence, expectationArmParams, EXPECT_RULE_CREATED_BY, envMs, envCount,
   type WakeupFacts, type WakeupRule, type WakeBatchItem,
 } from "../src/wakeup.js";
 import { armWakeupFromHttp, setWakeupService } from "../src/wakeup-api.js";
@@ -112,6 +112,106 @@ console.log("Y 组 E2（v8-M2）谓词族：entry_id 精确键＋children_done�
   ok(w4.ok && (w4.rule?.predicate as { boardId?: string }).boardId === "pg-1", "Y8d children_done 合法透传");
   ok(armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "children_done" } }).ok === false, "Y8e children_done 缺 boardId 拒");
   ok(armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "board_entry_v2", status: "done" } }).ok === false, "Y8f 幽灵 kind 拒（词表闸）");
+}
+
+console.log("Z 组 E4（v8-M2）防风暴：注入频控／runaway／DEV-52 退避");
+const zDirs: string[] = []; // E4（v8-M2）Z 组频控/退避服务沙盒（尾清与 gDirs 合流）
+let zSeq = 0;
+{
+  const mkE4 = (opts: { rateMax?: number; runawayMax?: number; runawayGapMs?: number; rateWindowMs?: number; backoff?: number[]; retryMs?: number; pushFail?: boolean; wake?: boolean }) => {
+    const D = mkdtempSync(join(tmpdir(), `wakeup-e4-${++zSeq}-`));
+    zDirs.push(D);
+    const st = { clock: 1_000_000, injects: 0, pushes: 0 };
+    const reports: string[] = [];
+    const svc = new WakeupService({
+      dataDir: D,
+      push: async () => { st.pushes++; return { delivered: !opts.pushFail }; },
+      facts: () => ({ sessions: [], boardEntries: [], boardGroups: [], notificationPending: 1 }),
+      now: () => st.clock,
+      report: (l) => reports.push(l),
+      ...(opts.wake === false ? {} : { wake: () => { st.injects++; } }),
+      wakeGapMs: 0,
+      ...(opts.rateMax !== undefined ? { wakeRateMax: opts.rateMax } : {}),
+      ...(opts.rateWindowMs !== undefined ? { wakeRateWindowMs: opts.rateWindowMs } : {}),
+      ...(opts.runawayMax !== undefined ? { wakeRunawayMax: opts.runawayMax } : {}),
+      ...(opts.runawayGapMs !== undefined ? { wakeRunawayGapMs: opts.runawayGapMs } : {}),
+      ...(opts.backoff ? { retryBackoffMs: opts.backoff } : {}),
+      ...(opts.retryMs !== undefined ? { retryMs: opts.retryMs } : {}),
+    });
+    const arm = (title: string, wake: "pm" | "user" = "pm") => svc.arm({ predicate: { kind: "notification_pending", minCount: 1 }, title, body: "b", createdBy: "t", wake });
+    return { st, reports, svc, arm, D };
+  };
+  // ---- Z1 频控：1h 窗 ≤N，超限转 W5（注入挂起＋pm 档回落手机腿，不删规则）----
+  {
+    const { st, reports, svc, arm, D } = mkE4({ rateMax: 2, rateWindowMs: 3_600_000, runawayMax: 99, runawayGapMs: 60_000 });
+    arm("z1-r1"); await svc.tick(); ok(st.injects === 1, "Z1a 首注入过闸（窗内 1/2）");
+    arm("z1-r2"); st.clock += 1_000; await svc.tick(); ok(st.injects === 2, "Z1b 第二注入过闸（窗内 2/2）");
+    arm("z1-r3"); st.clock += 1_000; await svc.tick();
+    const r3 = loadWakeupRules(D).find((r) => r.title === "z1-r3");
+    ok(st.injects === 2 && reports.some((l) => l.startsWith("WAKE-RATE-LIMITED")), "Z1c 窗满第 3 注入挂起（WAKE-RATE-LIMITED 可观测——超限转 W5）");
+    ok(!!r3 && r3.state === "fired" && r3.deliveredAt !== undefined, "Z1d 超限规则不删不丢触达：照常 fire＋手机腿投达（pm 档回落）");
+    arm("z1-r4"); st.clock += 3_600_001; await svc.tick();
+    ok(st.injects === 3, "Z1e 恢复行为：窗滑出后注入自然恢复（E4 频控非终身上限）");
+    svc.stop();
+  }
+  // ---- Z2 runaway：相邻 ≤gap 连击达 3 → 暂停；稀疏注入不误伤；链滑出恢复 ----
+  {
+    const { st, reports, svc, arm } = mkE4({ rateMax: 99, runawayMax: 3, runawayGapMs: 600_000, rateWindowMs: 3_600_000 });
+    const t0 = 1_000_000;
+    for (const [i, dt] of [0, 5 * 60_000, 8 * 60_000].entries()) { st.clock = t0 + dt; arm(`z2-r${i + 1}`); await svc.tick(); }
+    ok(st.injects === 3, "Z2a 三连注入（相邻 ≤10min）全过（连击 3/3 恰未越界——第 3 次是链成时点）");
+    st.clock = t0 + 9 * 60_000; arm("z2-r4"); await svc.tick();
+    ok(st.injects === 3 && reports.some((l) => l.startsWith("WAKE-RUNAWAY-PAUSED")), "Z2b 三连后第 4 注入暂停（multica 三连暂停对齐，WAKE-RUNAWAY-PAUSED 可观测）");
+    st.clock = t0 + 9 * 60_000 + 61 * 60_000; arm("z2-r5"); await svc.tick();
+    ok(st.injects === 4, "Z2c 恢复行为：连击链滑出窗后注入恢复");
+    svc.stop();
+  }
+  {
+    const { st, reports, svc, arm } = mkE4({ rateMax: 99, runawayMax: 3, runawayGapMs: 600_000, rateWindowMs: 3_600_000 });
+    const t0 = 1_000_000;
+    for (const [i, dt] of [0, 11 * 60_000, 22 * 60_000, 33 * 60_000].entries()) { st.clock = t0 + dt; arm(`z2s-r${i + 1}`); await svc.tick(); }
+    ok(st.injects === 4 && !reports.some((l) => l.startsWith("WAKE-RUNAWAY-PAUSED")), "Z2d 负向：稀疏注入（相邻 >10min 连击恒 1）不触发 runaway——密集环才断、正常工作流不误伤");
+    svc.stop();
+  }
+  // ---- Z3 DEV-52 收编：必达重发退避梯（替代每拍重发）；窗尽放弃不变；投达即闭合 ----
+  {
+    const { st, reports, svc, arm, D } = mkE4({ backoff: [60_000, 300_000], retryMs: 600_000, pushFail: true, wake: false });
+    const t0 = 1_000_000;
+    arm("z3-r1", "user"); await svc.tick();
+    ok(st.pushes === 1 && reports.some((l) => l.startsWith("PUSH-PENDING")), "Z3a fire 拍首发失败（attempts=1，PUSH-PENDING 可观测）");
+    st.clock = t0 + 30_000; await svc.tick();
+    ok(st.pushes === 1, "Z3b 退避档内（1min 未满）不重发——原「每拍重发」形态就此收口");
+    st.clock = t0 + 61_000; await svc.tick();
+    ok(st.pushes === 2, "Z3c 退避满档（1min）第 2 次重发");
+    st.clock = t0 + 301_000; await svc.tick();
+    ok(st.pushes === 2, "Z3d 第 2 档（5min）未满不重发");
+    st.clock = t0 + 361_001; await svc.tick();
+    ok(st.pushes === 3, "Z3e 第 2 档满第 3 次重发（attempts=3 起恒取末档封顶）");
+    st.clock = t0 + 601_000; await svc.tick();
+    const r = loadWakeupRules(D).find((x) => x.title === "z3-r1");
+    ok(st.pushes === 3 && r?.deliveryGaveUpAt !== undefined && (r.deliveryAttempts ?? 0) === 3, "Z3f 必达窗尽转 PUSH-GAVEUP（放弃口径不变：窗仍是硬上限，退避只改节奏）");
+    svc.stop();
+  }
+  {
+    const { st, svc, arm, D } = mkE4({ backoff: [60_000], pushFail: true, wake: false });
+    const t0 = 1_000_000;
+    arm("z4-r1", "user"); await svc.tick();
+    ok(st.pushes === 1, "Z4a 首发失败");
+    st.clock = t0 + 61_000; await svc.tick();
+    ok(st.pushes === 2, "Z4b 退避满档续发");
+    const r = loadWakeupRules(D).find((x) => x.title === "z4-r1");
+    ok(!!r && r.deliveryAttempts === 2 && r.lastPushAt === t0 + 61_000, "Z4c lastPushAt 退避锚落账（E4 记账位）");
+    svc.stop();
+  }
+  // ---- Z5 envCount（E4 计数族解析：与 envMs 同口径） ----
+  {
+    ok(envCount("CCR_TEST_Z5", 6) === 6, "Z5a 未设 → 缺省");
+    process.env.CCR_TEST_Z5 = " "; ok(envCount("CCR_TEST_Z5", 6) === 6, "Z5b 纯空白 → 缺省");
+    process.env.CCR_TEST_Z5 = "-3"; ok(envCount("CCR_TEST_Z5", 6) === 6, "Z5c 负数 → 缺省");
+    process.env.CCR_TEST_Z5 = "0"; ok(envCount("CCR_TEST_Z5", 6) === 0, "Z5d 显式 0 按意图返回（0=全禁注入语义）");
+    process.env.CCR_TEST_Z5 = "12"; ok(envCount("CCR_TEST_Z5", 6) === 12, "Z5e 正常值直通");
+    delete process.env.CCR_TEST_Z5;
+  }
 }
 
 console.log("S 组 存储");
@@ -215,7 +315,8 @@ console.log("R 组 tick/arm 竞争回归（DEV-51 P2-1：状态先落盘再外�
 
 console.log("D 组 必达重试（DEV-52：fired≠投达——对齐 patrol-standalone 必达位）");
 {
-  // D1-D4：fire 未达 → 每拍重发；投达 → 闭合不再发（防刷屏）
+  // D1-D4：fire 未达 → 退避梯重发（E4 v8-M2 DEV-52 收编：原「每拍重发」改 1→5→15→30→60min
+  // 退避——attempts 驱动档位）；投达 → 闭合不再发（防刷屏）
   const dir = mkdtempSync(join(tmpdir(), "wakeup-dlv-"));
   let tick = 2_000_000;
   const pushes: string[] = [];
@@ -226,7 +327,7 @@ console.log("D 组 必达重试（DEV-52：fired≠投达——对齐 patrol-sta
     push: async (title) => { pushes.push(title); return deliverNext ? { delivered: true } : { delivered: false, error: "target offline" }; },
     facts: () => FACTS,
     now: () => tick,
-    retryMs: 600_000,
+    retryMs: 30_600_000,
     report: (l) => lines.push(l),
   });
   svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "PM 死亡", body: "b", createdBy: "t" });
@@ -235,13 +336,17 @@ console.log("D 组 必达重试（DEV-52：fired≠投达——对齐 patrol-sta
   let st = loadWakeupRules(dir).find((x) => x.firedReason === "predicate")!;
   ok(st.deliveredAt === undefined && st.deliveryAttempts === 1 && st.lastPushError === "target offline", "D1b 未达落账：无 deliveredAt、attempts=1、lastPushError 在案（投递观测面）");
   ok(lines.some((l) => l.includes("PUSH-PENDING")), "D1c 首败落 PUSH-PENDING 报告行");
-  r = await svc.tick(); // 拍2：事实不再评（fired=0）但未达 → 重发
-  ok(r.fired === 0 && pushes.length === 2, "D2 未达次拍重发（不重复评估，重发腿独立）");
+  r = await svc.tick(); // 拍2 同刻：退避档内（1min 未满）不重发
+  ok(r.fired === 0 && pushes.length === 1, "D2 未达退避档内不重发（E4 收编后「每拍重发」退役——档内静默）");
+  tick += 60_000; // 满 1min 退避档
+  r = await svc.tick(); // 拍3：退避满档重发（不重复评估，重发腿独立）
+  ok(r.fired === 0 && pushes.length === 2, "D2b 退避满档（1min）重发");
   deliverNext = true;
-  r = await svc.tick(); // 拍3：重发投达
+  tick += 300_000; // 第 2 档（5min）：attempts=2 → 梯[1]=300s 满档
+  r = await svc.tick(); // 拍4：重发投达
   ok(r.delivered === 1 && pushes.length === 3, "D3 重发投达——必达位闭合");
   st = loadWakeupRules(dir).find((x) => x.firedReason === "predicate")!;
-  ok(st.deliveredAt === 2_000_000 && st.deliveryAttempts === 3 && st.lastPushError === undefined, "D3b 投达落账：deliveredAt 落、attempts=3、err 清除");
+  ok(st.deliveredAt === 2_360_000 && st.deliveryAttempts === 3 && st.lastPushError === undefined, "D3b 投达落账：deliveredAt 落、attempts=3、err 清除");
   await svc.tick();
   await svc.tick(); // 拍4-5：投达后不再发
   ok(pushes.length === 3, "D4 投达后不再重发（同 episode 不再推——patrol 防刷屏语义）");
@@ -327,8 +432,10 @@ console.log("D 组 必达重试（DEV-52：fired≠投达——对齐 patrol-sta
   svc.arm({ predicate: { kind: "session_status", status: "WAITING" }, title: "永不满足", body: "b", createdBy: "t", expiresInMs: 100_000 });
   tick += 200_000;
   await svc.tick(); // expire 兜底触达（未达）
+  await svc.tick(); // 退避档内（E4 收编）不重发
+  tick += 60_000; // 满梯[0]（1min）
   await svc.tick(); // 必达重发
-  ok(pushes.length === 2 && pushes[0].title.startsWith("⏰ 唤醒规则过期"), "D8 expired 兜底也进必达（未达重发）");
+  ok(pushes.length === 2 && pushes[0].title.startsWith("⏰ 唤醒规则过期"), "D8 expired 兜底也进必达（未达重发——退避满档）");
   ok(pushes[1].title === pushes[0].title && pushes[1].body === pushes[0].body, "D8b 重发内容=兜底原文（outboundOf 复用，不重新包装）");
   rmSync(dir, { recursive: true, force: true });
 }
@@ -349,13 +456,13 @@ console.log("D 组 必达重试（DEV-52：fired≠投达——对齐 patrol-sta
     dataDir: dir,
     push: async () => { pushes++; return { delivered: true }; },
     facts: () => FACTS,
-    now: () => 2_030_000,
+    now: () => 2_060_001, // E4 退避：首档 1min 满（fire 后 60s+1ms——重启不重置退避锚）
     report: () => {},
   });
-  const r = await svc2.tick(); // 「重启」后首拍：未达规则续试并投达
+  const r = await svc2.tick(); // 「重启」后首拍（退避满档）：未达规则续试并投达
   const st = loadWakeupRules(dir)[0];
   ok(pushes === 1 && r.fired === 0 && r.delivered === 1, "D9 重启后续试投达（不重评估、重发闭合）");
-  ok(st.deliveredAt === 2_030_000 && st.deliveryAttempts === 2, "D9b attempts 跨实例累计（1+1）");
+  ok(st.deliveredAt === 2_060_001 && st.deliveryAttempts === 2, "D9b attempts 跨实例累计（1+1——退避锚 lastPushAt 随盘走，重启不重置）");
   rmSync(dir, { recursive: true, force: true });
 }
 {
@@ -445,6 +552,11 @@ console.log("M 组 装配面（DEV-54 解耦锚）");
   // E2（v8-M2）验收②实证：事实采集无「｜」拼接（弱锚增强退役）＋id 一等直传＋boardGroups 在装配
   ok(!idxSrc.includes("｜${String(e.id") && idxSrc.includes("id: String(e.id ?? \"\")"), "M4 E2 事实面：id 直传＋「text｜id」拼接退役（弱锚增强退役实证）");
   ok(/boardGroups: \(listBoards\(\) \?\? \[\]\)/.test(idxSrc), "M5 E2 事实面：boardGroups 组级事实在装配（children_done 数据源）");
+  // E4（v8-M2）源锚：I5 自触发硬闸接线（窄域——唤醒卡置闩＋turn-report self 位＋feedPM 闸）
+  const smSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "session-manager.ts"), "utf-8");
+  ok((smSrc.match(/this\.dutySelfWakeLatch = true;/g) ?? []).length === 1, "M6 E4 置闩恰一处（唤醒卡注入成功边——值守喂活不置闩：PM 自馈续办是 P5 产品语义）");
+  ok(smSrc.includes('this.feedPM("turn-report", { self: true })'), "M7 E4 PM 自身 turn-report 带 self 位（CLI Stop 第一方自报＝自身边沿）");
+  ok(smSrc.includes('reason: "self_trigger"') && smSrc.includes('if (trigger !== "turn_end" && !opts?.self) this.dutySelfWakeLatch = false;'), "M8 E4 feedPM 自触发闸（窄域）＋外部边沿解闩——托管 turn_end 不设闸（I5 升格不伤 P5 续办语义）");
   ok(/permanent: true/.test(idxSrc) && /云桥未配置/.test(idxSrc), "M3 云桥缺席报 permanent（首拍放弃必达转报告行——不无谓重试）");
 }
 
@@ -562,9 +674,9 @@ console.log("W 组 E1 wake-session 注入腿（v8-M1：分级路由＋频控＋�
   ok(pushes.length === 2 && pushes[1] === "并窗必达规则", `W10c 并窗 pm 规则回落手机外发（实发 ${pushes.length}）`);
   ok(throttled?.deliveredAt === undefined && (throttled?.deliveryAttempts ?? 0) === 1, "W10d 手机未达 → 必达位不闭合（并窗≠投达——与旧有损语义的分水岭断言）");
   ok(throttled?.lastPushError !== undefined, "W10e 未达留错误摘要（观测位）");
-  clock += 31_000; // 窗满＋必达窗内
+  clock += 61_000; // E4 退避首档（1min）满＋必达窗内（原「窗满即重发」改退避满档）
   deliverNow = true;
-  await svc.tick(); // 必达扫描重发 → 投达闭合
+  await svc.tick(); // 必达扫描重发（退避满档）→ 投达闭合
   const final = loadWakeupRules(dir).find((r) => r.title === "并窗必达规则");
   ok(pushes.length === 3 && pushes[2] === "并窗必达规则", "W10f 必达重发（手机腿承接——事实不丢）");
   ok(final?.deliveredAt === clock, "W10g 终达闭合 deliveredAt（账实一致）");
@@ -948,6 +1060,27 @@ async function gMain() {
       ok(cd?.state === "fired" && cd?.firedReason === "predicate", "G8b children_done 端到端：组内末卡翻 done 当拍 fire");
     } finally { fx.cleanup(); }
   }
+  // ---- G9（E4 I5 窄域）自触发硬闸：唤醒卡置闩→PM 自身 turn-report 自报不唤己；
+  //      托管 turn_end 边照常评估（P5 续办语义不伤）→外部边沿解闩 ----
+  {
+    const fx = mkG();
+    try {
+      const li = fx.ensureLeaderIdx();
+      const mgrAny = fx.mgr as unknown as { dutySelfWakeLatch: boolean; feedPM: (t: string, o?: { continuation?: boolean; self?: boolean }) => void };
+      const leaderSid = String((fx.mgr as unknown as { dutyTargetId: () => string }).dutyTargetId());
+      const selfRounds = () => fx.rounds().filter((r) => r.reason === "self_trigger");
+      mgrAny.dutySelfWakeLatch = true; // 模拟「唤醒卡注入成功置闩」（置闩位接线由 M6 源锚锁）
+      fx.mgr.handleTurnReport(leaderSid, "g9-k1"); // PM 自身 CLI Stop 第一方自报（isPm→self 位）
+      ok(selfRounds().length === 1, "G9-1 闩上 PM 自身 turn-report → sleep·self_trigger（I5 硬闸窄域——自报自吃环残余形态断链）");
+      fx.created[li].cb.onTurnEnd(true, "success", 100); // 托管 turn_end 边（relay 观测权威边）
+      ok(selfRounds().length === 1 && !fx.rounds().some((r) => r.reason === "self_trigger" && (r.trigger as string[] | undefined)?.[0] === "turn_end"), "G9-2 托管 turn_end 不设闸（照常评估——P5 自馈续办产品语义不伤，E4 实勘定档）");
+      fx.dispatch("G9 在途任务"); // worker 派单＝外部边（worker 在跑 all_running 睡态、不注入）
+      mgrAny.feedPM("worker_done");
+      ok(!(mgrAny.dutySelfWakeLatch as boolean), "G9-3 外部边沿（worker_done）解闩（恢复自报喂活资格）");
+      fx.mgr.handleTurnReport(leaderSid, "g9-k2");
+      ok(selfRounds().length === 1, "G9-4 解闩后 PM 自报回正常评估（负向——闸非终身上限）");
+    } finally { fx.cleanup(); }
+  }
   // ---- G6 P1-1（r2 返修·路径二）：suppressAutoResume 命中 → injectWakeupCard 抛错（入账≠投达） ----
   {
     const fx = mkG();
@@ -988,7 +1121,7 @@ async function gMain() {
   }
 }
 await gMain();
-for (const d of gDirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
+for (const d of [...gDirs, ...zDirs]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
 
 console.log(`\nwakeup: ${pass} ok / ${fail} FAIL`);
 process.exit(fail === 0 ? 0 : 1);
