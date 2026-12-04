@@ -2,7 +2,7 @@
 // /api/wakeup 消费。WakeupService 实例由 index.ts 在 patrol 同闸内构造（mgr/cfg 在
 // 手边），HTTP 面经此单例取用——不把服务塞进 StartServerOptions（装配序：ws-server
 // 起在 patrol 之前，opts 传递时服务还不存在）。
-import type { ArmWakeupInput, WakeupPredicate, WakeupService } from "./wakeup.js";
+import type { ArmWakeupInput, WakeupPredicate, WakeupService, WakeTarget } from "./wakeup.js";
 
 let svc: WakeupService | null = null;
 
@@ -18,6 +18,8 @@ export function getWakeupService(): WakeupService | null {
 // 防拼写幽灵键进规则表后永远不满足）
 const SESSION_STATUSES = new Set(["WORKING", "WAITING", "ERROR", "DONE"]);
 const BOARD_STATUSES = new Set(["planned", "backlog", "claimed", "submitted", "ready_to_install", "done"]);
+// E1（v8-M1）：wake 目标词表（pm/user/both——HTTP 面同词表闸口径，防幽灵档位）
+const WAKE_TARGETS = new Set(["pm", "user", "both"]);
 
 /** POST /api/wakeup action=arm 载荷校验。合法返回 {ok:true, rule}，否则 {ok:false, error}。 */
 export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; rule?: ArmWakeupInput; error?: string } {
@@ -60,6 +62,10 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
   const triggerAfterMs = numField(p.triggerAfterMs);
   const expiresInMs = numField(p.expiresInMs);
   const expiresAt = numField(p.expiresAt);
+  if (p.wake !== undefined && !WAKE_TARGETS.has(String(p.wake))) {
+    return { ok: false, error: `wake 必须是 ${[...WAKE_TARGETS].join("/")}` };
+  }
+  const wake = p.wake === undefined ? undefined : String(p.wake) as WakeTarget;
   return {
     ok: true,
     rule: {
@@ -71,6 +77,7 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
       ...(triggerAfterMs !== undefined ? { triggerAfterMs } : {}),
       ...(expiresInMs !== undefined ? { expiresInMs } : {}),
       ...(expiresAt !== undefined ? { expiresAt } : {}),
+      ...(wake ? { wake } : {}),
     },
   };
 }

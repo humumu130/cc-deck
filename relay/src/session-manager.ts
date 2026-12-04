@@ -83,6 +83,11 @@ import { loadDispatchQueue, saveDispatchQueue, type QueuedDispatch } from "./dis
 import {
   evaluateLeaderActionableWork, transitionDutyFeedCount, parseDutyReceipt, markDutyReviewed, readDutyReviewed,
   type DutyBlockedItem, type DutyFeedCountState, type DutyQueueSnapshot } from "./leader-duty.js"; // W-DUTYBACKOFF 刀3（DUTY_RECEIPT 接线）
+// v8-M1（E1/E3/S1）：wakeup 期望账三面——arm/cancel 参数纯函数＋S1 判据＋唤醒卡注入
+// 载荷类型；服务单例经 wakeup-api 登记（index.ts 装配，CCR_WAKEUP=0 时缺席＝三面全退
+// 化为现状，回滚位）。
+import { evaluateS1Convergence, expectationArmParams, type S1Coverage, type WakeBatchItem } from "./wakeup.js";
+import { getWakeupService } from "./wakeup-api.js";
 // M12-7 验收回写读面（acceptance.ts 零依赖本文件，无环）：收单判定+单读+待填汇总+目录锚
 import { acceptanceClosure, acceptanceDir, listAcceptances, loadAcceptance } from "./acceptance.js";
 import { readPluginConfig, listWorkerPluginPaths } from "./plugin-config.js";
@@ -824,7 +829,7 @@ export class SessionManager {
   private xmsgCtl: XmsgController = createXmsgCommands(this);
   /** W-SEATALIVE 刀4：no_pm_target 连击计数（feedPM 成功投喂即清零；≥2 出 streak 告警卡） */
   private noTargetStreak = 0;
-  private openDispatches = new Map<string, { id: string; tier: DispatchTier; gid?: string; anchor?: string; actor?: string; engine?: string; provider?: string; model?: string; receiptPath?: string; retry_of?: string; slug?: string; generation?: number; task_snapshot?: { text?: string; status?: string; updated_at?: number } }[]>(); /* #G5：retry_of 随在途记录（收口行透传源）；S3 generation/task_snapshot=收口 CAS+板基线比对源；W-DISPATCHFIX：slug 随在途记录（workerBoardEvent 黑板行透传源） */
+  private openDispatches = new Map<string, { id: string; tier: DispatchTier; gid?: string; anchor?: string; actor?: string; engine?: string; provider?: string; model?: string; receiptPath?: string; retry_of?: string; slug?: string; generation?: number; task_snapshot?: { text?: string; status?: string; updated_at?: number }; /** v8-M1 E3：建卡成功边 arm 的期望规则 id（收口边 cancel 的映射键＋S1 覆盖判据源） */ expectRuleId?: string }[]>(); /* #G5：retry_of 随在途记录（收口行透传源）；S3 generation/task_snapshot=收口 CAS+板基线比对源；W-DISPATCHFIX：slug 随在途记录（workerBoardEvent 黑板行透传源）；v8-M1：expectRuleId 随在途记录（期望账在途态） */
   // M12-6 值守喂活 chain 状态（019 §3.4 K=3 连续计数+回合计数）：内存态跨重启重置
   // ——duty-rounds.ndjson 是独立审计日志（D18 不参加业务状态机），chain 断了从新
   // chain 起算无对账风险；跨重启持久化属 #71 产品面
@@ -5527,7 +5532,7 @@ export class SessionManager {
   // 回执 = terminal_reason 截 200 字；gid 条目联动任务板：done→done、failed→todo
   //（退回待认领）。boardTo 显式覆盖板去向：兜底收口（流关闭/恢复待命）台账记
   // done（中断≠交付，回执写实）但活没交付，板须退 todo——不能用台账 status 推板。
-  private pushOpenDispatch(key: string, e: { id: string; tier: DispatchTier; gid?: string; anchor?: string; actor?: string; engine?: string; provider?: string; model?: string; receiptPath?: string; retry_of?: string; slug?: string; /** S3 世代 CAS（relfix-s）：dispatched 行世代戳（收口前比对防旧引用覆盖新世代） */ generation?: number; /** S3 板基线（relfix-s）：认领既有卡时的快照（收口对比「板被谁动过」） */ task_snapshot?: { text?: string; status?: string; updated_at?: number } }): void {
+  private pushOpenDispatch(key: string, e: { id: string; tier: DispatchTier; gid?: string; anchor?: string; actor?: string; engine?: string; provider?: string; model?: string; receiptPath?: string; retry_of?: string; slug?: string; /** S3 世代 CAS（relfix-s）：dispatched 行世代戳（收口前比对防旧引用覆盖新世代） */ generation?: number; /** S3 板基线（relfix-s）：认领既有卡时的快照（收口对比「板被谁动过」） */ task_snapshot?: { text?: string; status?: string; updated_at?: number }; /** v8-M1 E3：期望规则 id（arm 在建卡成功边晚于本登记——attachExpectationRule 补写） */ expectRuleId?: string }): void {
     const q = this.openDispatches.get(key) ?? [];
     q.push(e);
     this.openDispatches.set(key, q);
@@ -5763,7 +5768,7 @@ export class SessionManager {
         })()
       : all
         ? q.splice(0)
-        : [q.shift()].filter((x): x is { id: string; tier: DispatchTier; gid?: string; anchor?: string; actor?: string; engine?: string; provider?: string; model?: string; receiptPath?: string; retry_of?: string; generation?: number; task_snapshot?: { text?: string; status?: string; updated_at?: number } } => !!x);
+        : [q.shift()].filter((x): x is { id: string; tier: DispatchTier; gid?: string; anchor?: string; actor?: string; engine?: string; provider?: string; model?: string; receiptPath?: string; retry_of?: string; generation?: number; task_snapshot?: { text?: string; status?: string; updated_at?: number }; expectRuleId?: string } => !!x);
     if (q.length === 0) this.openDispatches.delete(key);
     // P1-b：近窗收口记账（handleTurnReport「刚收工单」判据——只记 leader 派单）
     for (const e of es) {
@@ -5864,6 +5869,11 @@ export class SessionManager {
         // 后续审计面可按世代分辨段链）；快照不透传（一次性基线，收口对比已消费）
         ...(e.generation !== undefined ? { generation: e.generation } : {}),
       });
+      // v8-M1 E3 cancel-on-receipt（设计 §3.1 M3）：收口边撤销期望规则——回报已到，
+      // 等待结束。cancel 只动 armed 态：fire 已落盘（板卡先一步 submitted 被 W2 命中）
+      // 则不撤，走 I3 幂等去重（唤醒卡照投、不双投由注入频控兜底）。CAS 跳过的残留
+      // 引用不撤（该单已由别的路径收口，规则随之已撤）。服务缺席（CCR_WAKEUP=0）零动作。
+      if (e.expectRuleId) this.cancelExpectationRule(e.expectRuleId, e.id);
       // #40 M4 派单完成回调（谁派活谁收通知）：收口即通知——端上广播帧恒发；
       // Leader 会话注入仅 failed 单（见 notifyDispatchClosed 注释的省 token 口径）
       // W-TASKFLOW：通知文本同带 [task_ref] 头（回执流四处同键）
@@ -6437,6 +6447,118 @@ ${lines.join("\n")}
     } catch (e) {
       console.warn(`[delivercb] 上线补扫失败（留通知面兜底）: ${e instanceof Error ? e.message : String(e)}`);
       return 0;
+    }
+  }
+
+  // ============ v8-M1 编排层最小闭环（E1 wake 腿＋E3 期望联动＋S1 收敛） ============
+  // 设计 docs/design/v8-orchestration-semantics.md §6 M1。三面全挂 CCR_WAKEUP 闸内
+  //（服务缺席即退化——index.ts 装配序保证 getWakeupService() 有值当且仅当闸开）。
+
+  /** E3 arm-on-dispatch：dispatchWorker 建卡成功边调用。参数推导纯函数在
+   * wakeup.ts（expectationArmParams——expiresIn=预计×3/triggerAfter=最小工期）。
+   * 尽力而为不阻断派单：arm 失败返回 null（覆盖不完备 → S1 不进，值守照旧——
+   * fail-safe 方向恒为「多醒」不「睡死」）。随手办/无 gid 不进本面。 */
+  private armExpectationRule(input: { gid?: string; taskRef: string; dispatchId: string; workerSid: string; title?: string }): string | null {
+    if (!input.gid || !input.taskRef) return null; // 期望账只覆盖 leader 派单（gid 单）；无 task_ref 无从锚定
+    try {
+      const svc = getWakeupService();
+      if (!svc) return null; // CCR_WAKEUP=0：不 arm（回滚位——E3 全链退化）
+      const rule = svc.arm(expectationArmParams(input.taskRef, { dispatchId: input.dispatchId, workerSid: input.workerSid, title: input.title }));
+      this.emitChainAudit("expect-arm", `单 ${input.dispatchId.slice(0, 8)} 期望规则 ${rule.id} 已 arm（${input.taskRef}→submitted，wake=both）——派完即睡的守夜位`);
+      return rule.id;
+    } catch (e) {
+      console.warn(`[v8-expect] arm 失败（不阻断派单；S1 将因覆盖缺口不进入）: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  }
+
+  /** E3：期望规则 id 补写在途记录（arm 在建卡成功边，晚于 pushOpenDispatch 登记——
+   * 本方法把 rule id 回填到对应在途条目，供收口 cancel 与 S1 覆盖判据消费）。 */
+  private attachExpectationRule(workerSid: string, dispatchId: string, ruleId: string): void {
+    const q = this.openDispatches.get(workerSid);
+    const e = q?.find((x) => x.id === dispatchId);
+    if (!e) return; // 在途记录已不在（极端竞态：收口先于建卡边完成）——规则由 expires 兜底收尾
+    e.expectRuleId = ruleId;
+  }
+
+  /** E3 cancel-on-receipt：closeOpenDispatches 收口边调用（尽力而为）。 */
+  private cancelExpectationRule(ruleId: string, dispatchId: string): void {
+    try {
+      const svc = getWakeupService();
+      if (!svc) return;
+      if (svc.cancel(ruleId)) {
+        this.emitChainAudit("expect-cancel", `单 ${dispatchId.slice(0, 8)} 期望规则 ${ruleId} 已撤（回报到达——等待结束）`);
+      }
+      // cancel=false：规则已 fire（板卡先一步 submitted 被 W2 命中）或已撤——幂等不重记
+    } catch { /* 尽力而为：撤不掉由 expires 兜底（触达降级不静默） */ }
+  }
+
+  /** S1 判据②：期望覆盖完备性（名下在途 gid 派单每笔都有 armed 期望规则）。
+   * 服务缺席 → complete:false（覆盖不可证——S1 不进，值守回到收敛前语义）。 */
+  private expectationCoverage(): S1Coverage {
+    const svc = getWakeupService();
+    if (!svc) return { complete: false, total: 0, uncovered: [] };
+    try {
+      const armed = new Set(svc.list().map((r) => r.id));
+      const uncovered: string[] = [];
+      let total = 0;
+      for (const q of this.openDispatches.values()) {
+        for (const e of q) {
+          if (!e.gid) continue; // 随手办不 arm（期望账只覆盖 leader 派单→gid 单）
+          total++;
+          if (!e.expectRuleId || !armed.has(e.expectRuleId)) uncovered.push(e.id);
+        }
+      }
+      return { complete: uncovered.length === 0, total, uncovered };
+    } catch {
+      return { complete: false, total: 0, uncovered: [] }; // 读表异常=覆盖不可证（fail-safe 多醒）
+    }
+  }
+
+  /** E1 唤醒卡注入（WakeupService wake 回调的消费端——index.ts 装配）。目标解析与
+   * 双路径分叉复用 deliverCallbackToPM 先例：external→bridge.extInput 排队跟随；
+   * 托管→resumeAgent（suppressAutoResume 命中时入 unacked 补投账——唤醒卡锚定
+   * one-shot 规则 fire 事实，不可再生，与值守 prompt 的 renewable 语义分立）。
+   * 抛错=注入失败（service 侧回落手机腿兜底——双投先到先投）。 */
+  injectWakeupCard(batch: WakeBatchItem[]): void {
+    const targetId = this.leaderId ?? this.dutyTargetId();
+    if (!targetId) throw new Error("无唤醒目标（leader 缺席且无在册 PM）");
+    // 唤醒卡注入体（设计 §3.1 M4）：原因（哪条规则 fire）＋dutySnapshot 候选 digest
+    const from = Date.now();
+    let digest = "（值守快照不可读）";
+    try {
+      const verdict = evaluateLeaderActionableWork(this.dutySnapshot(from));
+      digest = verdict.reason === "actionable"
+        ? `候选 ${verdict.candidates.length} 项（最老：${verdict.candidates[0].kind} ${truncate(verdict.candidates[0].id, 14)}）`
+        : `候选清空（${verdict.reason}）`;
+    } catch { /* digest 尽力而为 */ }
+    const lines = batch.map((b) => `· ${b.taskRef ? `[task_ref:${b.taskRef}] ` : ""}${b.title}——${truncate(b.body, 120)}`);
+    const prompt = `[唤醒卡 · v8 W2 条件唤醒] ${batch.length} 条规则成立：
+${lines.join("\n")}
+值守候选 digest：${digest}
+请核验收割/处置对应事项（规则 id：${batch.map((b) => b.id).join("、")}）；本卡为事件驱动唤醒，无需应答「值守」。`;
+    const t = this.sessions.get(targetId);
+    try {
+      this.pushExternalLog(targetId, "system", `[唤醒卡] ${batch.length} 条规则成立（${batch.map((b) => b.taskRef ?? b.id.slice(0, 8)).join("、")}）`);
+      if (t?.state.external) {
+        if (!this.bridge) throw new Error("外部会话通道未就绪（bridge 未挂）");
+        const r = this.bridge.extInput(targetId, prompt);
+        if (!r.ok) throw new Error(r.error ?? "外部会话注入失败");
+      } else if (t) {
+        if (this.suppressAutoResume(t, "唤醒卡", prompt)) {
+          this.emitChainAudit("wake-card", `唤醒卡 ${batch.length} 条 → ${targetId.slice(0, 8)}（熔断/停放：入 unacked 补投账——手动恢复即达）`);
+          return;
+        }
+        this.resumeAgent(this.require(targetId), prompt);
+      } else {
+        // 目标卡不在场（重启窗）：抛错回落手机腿（W5）——通知面兜底由 duty 族既有机制承接
+        throw new Error("唤醒目标会话不在场（重启窗/未建）");
+      }
+      this.emitChainAudit("wake-card", `唤醒卡 ${batch.length} 条规则 → ${targetId.slice(0, 8)}（${t?.state.external ? "extInput" : "resumeAgent"}）：${batch.map((b) => b.taskRef ?? b.id.slice(0, 8)).join("、")}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.emitChainAudit("wake-card-fail", `唤醒卡注入失败（${truncate(msg, 120)}）——回落手机腿兜底`);
+      throw err instanceof Error ? err : new Error(msg);
     }
   }
 
@@ -7298,8 +7420,10 @@ ${lines.join("\n")}
     const generation = randomUUID();
     this.dutyEpoch += 1;
     let verdict;
+    let snap: DutyQueueSnapshot | null = null;
     try {
-      verdict = evaluateLeaderActionableWork(this.dutySnapshot(from));
+      snap = this.dutySnapshot(from);
+      verdict = evaluateLeaderActionableWork(snap);
     } catch (e) {
       this.appendDutyRound({
         feed_id: feedId, feed_generation: generation, trigger: [trigger], result: "failed",
@@ -7312,12 +7436,20 @@ ${lines.join("\n")}
       top_items: verdict.candidates.slice(0, 3).map((c) => ({ kind: c.kind, id: c.id, ...(c.age_ms !== undefined ? { age_ms: c.age_ms } : {}) })),
     };
     if (verdict.reason !== "actionable") {
+      // v8-M1 S1 收敛判据（设计 §2.2 三条件全满足 → 打盹态）：候选清空（本分支前提）
+      // ＋无 pending_user_confirms＋期望覆盖完备（名下在途 gid 派单每笔有 armed 规则）。
+      // S1＝零回合驻留：审计行落 reason=s1_covered（DL-P0-3 的 sleep 轮账单形态在此
+      // 分档可辨——「盖着被子睡」vs「裸睡」）；唤醒边沿＝W1 回报/W2 规则 fire/W4 手动。
+      // 覆盖不可证（CCR_WAKEUP=0/arm 失败/规则已 fire-expired）→ 非 S1，reason 原样
+      //（回滚位：语义回到收敛前）。
+      const s1 = evaluateS1Convergence(verdict.reason, snap?.pending_user_confirms?.length ?? 0, this.expectationCoverage());
       // 放行休眠（019 §3.2 第 2 步）：全 running（有活干）/blocked（等依赖·放行）/
       // empty（空闲）——只写审计不注入，chain 归零（真实休眠重置）
       this.dutyFeed = transitionDutyFeedCount(this.dutyFeed, "idle").state;
       this.appendDutyRound({
         feed_id: feedId, feed_generation: generation, trigger: [trigger],
-        result: "sleep", reason: verdict.reason, blocked: verdict.blocked, observed, from,
+        result: "sleep", reason: s1.s1 ? "s1_covered" : verdict.reason, blocked: verdict.blocked, observed, from,
+        ...(s1.s1 ? { detail: `S1 打盹（v8-M1）：三判据满足（${s1.why}）——期望账守夜，零注入零回合；唤醒边沿=W1 回报/W2 规则 fire/W4 手动` } : {}),
       });
       // duty R2 P2-B（1102 双审 B）：挂起期感知面——user_confirm 在场且最老卡龄达阈值
       // →通知面升级提醒（此前挂起态零通知：dismiss/漏看后静默永续；pm_parked/resume_breaker
@@ -11165,6 +11297,12 @@ ${lines.join("\n")}
         : // W-TASKFLOW task_ref：新卡带预生成 id（与 prompt 头注入的 [task_ref:...] 同键）
           { id: taskRefId, text: input.title?.trim() || input.prompt.split("\n")[0].slice(0, 60), status: "claimed", owner_session: sessionId, dispatch_id: dispatchId, ...(input.priority ? { priority: input.priority } : {}), ...(input.parent_id ? { parent_id: input.parent_id } : {}) }); /* #G3：priority/parent_id 透传建卡（认领模式既有卡不动富字段——只新卡带；改卡走显式 upsert）；W-ORPHANCARD 刀一：contCardId 路径上方已 upsert 复用——此处跳过防双写 */
       this.emitBoard(input.gid);
+      // v8-M1 E3 arm-on-dispatch（建卡成功边——任务书指定挂点，与 approval-pm-replant/
+      // relfix-gateorder 两在途单的区域分离）：建卡/接卡落定后 arm 期望规则（板卡
+      // submitted 即回报、超窗兜底触达、wake=both 唤醒 Leader）。随手办/无 gid 天然
+      // 不进（外层 if (input.gid)）；arm 失败不阻断派单（S1 因覆盖缺口不进=多醒方向）。
+      const expectRuleId = this.armExpectationRule({ gid: input.gid, taskRef: taskRefId, dispatchId, workerSid: sessionId, title: input.title });
+      if (expectRuleId) this.attachExpectationRule(sessionId, dispatchId, expectRuleId);
     }
     if (input.title?.trim()) this.setTitleOverride(sessionId, input.title.trim().slice(0, 40)); // 1013 用户令：会话名不带 [立项档] 前缀（档位在项目数据里，名字保持干净）
     // 徽标帧：create 的 SESSION_CREATED 早于归属字段写入（同 tick 内），补一帧部分

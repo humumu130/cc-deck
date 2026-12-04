@@ -38,6 +38,12 @@ export type WakeupPredicate =
 
 export type WakeupRuleState = "armed" | "fired" | "expired";
 
+/** E1 wake-session 外发腿（v8-M1，设计 §3.1 M4 分级路由）：规则 fire 的事实该叫醒谁。
+ *  user=推手机（缺省＝DEV-43 现状，零变化）；pm=注入 Leader 会话（唤醒卡——本单新腿，
+ *  手机腿由注入结果决定：注入成功即替代、失败回落手机兜底）；both=双投先到先投。
+ *  expire 一律不过期叫醒（「等完了」不是「出事了」——W5 兜底语义只走手机腿）。 */
+export type WakeTarget = "pm" | "user" | "both";
+
 export interface WakeupRule {
   id: string;
   createdAt: number;
@@ -50,6 +56,8 @@ export interface WakeupRule {
   title: string;
   body: string;
   level?: string;
+  /** E1（v8-M1）：fire 目标分档；缺省 "user"（旧规则零变化——向后兼容） */
+  wake?: WakeTarget;
   state: WakeupRuleState;
   firedAt?: number;
   /** 触发原因：predicate=事实成立；expired=兜底过期。undefined=cancel 撤销
@@ -138,6 +146,8 @@ export interface ArmWakeupInput {
   /** 相对过期（ms）——与 expiresAt 二选一，都给以 expiresAt 为准 */
   expiresInMs?: number;
   expiresAt?: number;
+  /** E1（v8-M1）：fire 目标分档，缺省 "user" */
+  wake?: WakeTarget;
 }
 
 export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): WakeupRule {
@@ -151,6 +161,7 @@ export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): 
     title: input.title.slice(0, 120),
     body: input.body.slice(0, 500),
     level: input.level,
+    wake: input.wake,
     state: "armed",
     checks: 0,
   };
@@ -169,6 +180,21 @@ export interface WakeupPushOutcome {
 
 export type WakeupPushFn = (title: string, body: string, level?: string) => Promise<WakeupPushOutcome>;
 
+/** E1 唤醒卡批次项（v8-M1）：本拍 fire 的 wake=pm/both 规则聚合投给注入腿。
+ *  taskRef=谓词锚（期望规则带 task_ref；自由规则缺省）。 */
+export interface WakeBatchItem {
+  id: string;
+  title: string;
+  body: string;
+  taskRef?: string;
+  createdBy?: string;
+}
+
+/** E1 注入腿回调（v8-M1，index.ts 装配接 mgr.injectWakeupCard）：同拍多规则聚合
+ *  一次（digest 合并——「合并单条推」纪律）；抛错=注入失败（手机腿回落兜底，
+ *  不阻断）。expire 不进本腿（§3.1 M4：过期满兜底走手机，不过期叫醒）。 */
+export type WakeInjectFn = (batch: WakeBatchItem[]) => void;
+
 export interface WakeupServiceOptions {
   dataDir: string;
   push: WakeupPushFn;
@@ -180,11 +206,19 @@ export interface WakeupServiceOptions {
   retryMs?: number;
   now?: () => number;
   report?: (line: string) => void;
+  /** E1（v8-M1）：wake=pm/both 规则 fire 时注入 Leader 的外发半边；缺席=纯手机腿
+   *  （wake="pm" 规则回落手机——触达降级不静默）。 */
+  wake?: WakeInjectFn;
+  /** E1 频控（v8-M1）：同一唤醒目标注入间隔下限（ms）。缺省 env
+   *  CCR_WAKEUP_WAKE_GAP_MS，再缺省 60s。 */
+  wakeGapMs?: number;
 }
 
 export class WakeupService {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  /** E1 频控位（v8-M1）：上次唤醒卡注入时刻（同目标 ≥gap 间隔——防注入面风暴） */
+  private lastWakeInjectAt = 0;
 
   constructor(private opts: WakeupServiceOptions) {}
 
@@ -250,7 +284,8 @@ export class WakeupService {
       const rules = loadWakeupRules(this.opts.dataDir);
       let dirty = false;
       let facts: WakeupFacts | null = null;
-      const outbound: Array<{ id: string; title: string; body: string; level?: string }> = [];
+      const outbound: Array<{ id: string; title: string; body: string; level?: string; wake?: WakeTarget }> = [];
+      const wakeFired: WakeupRule[] = []; // E1：本拍 predicate-fire 且 wake=pm/both 的规则（聚合注入腿）
       for (const rule of rules) {
         if (rule.state !== "armed") continue;
         if (facts === null) facts = this.opts.facts();
@@ -263,7 +298,8 @@ export class WakeupService {
           rule.firedReason = "predicate";
           fired++;
           this.opts.report?.(`FIRED [${rule.id}] ${rule.title}`);
-          outbound.push({ id: rule.id, ...outboundOf(rule) });
+          outbound.push({ id: rule.id, wake: rule.wake, ...outboundOf(rule) });
+          if (rule.wake === "pm" || rule.wake === "both") wakeFired.push(rule);
         } else if (out.action === "expire") {
           rule.state = "expired";
           rule.firedAt = now;
@@ -271,7 +307,7 @@ export class WakeupService {
           expired++;
           // 兜底触达：过期≠静默死——到期仍发一条（低级别），等的人知道等完了
           this.opts.report?.(`EXPIRED [${rule.id}] ${rule.title}（事实未成立，兜底触达）`);
-          outbound.push({ id: rule.id, ...outboundOf(rule) });
+          outbound.push({ id: rule.id, wake: rule.wake, ...outboundOf(rule) }); // expire 不进注入腿（§3.1 M4：过期满兜底走手机）
         }
       }
       // 必达扫描：终态未投达且未放弃的规则——窗内重发，窗外补记放弃（跨重启/
@@ -289,9 +325,40 @@ export class WakeupService {
         }
       }
       if (dirty) saveWakeupRules(this.opts.dataDir, rules);
+      // ---- E1 wake-session 注入腿（v8-M1）：本拍 fire 的 wake=pm/both 规则聚合一次注入
+      // Leader（同窗多事实 digest 合并）；频控=同目标 ≥wakeGapMs（默认 60s——通知面频控
+      // 扩到注入面）。注入成功（或频控并窗）的 pm 规则从手机 outbound 摘除（注入腿替代
+      // 手机腿）；注入失败/回调缺席保留手机外发（触达降级不静默，双投先到先投）。
+      // 「频控并窗」计投达：目标 60s 内刚被注入过，候选 digest 会在下一次唤醒重推导——
+      // 事实未丢，只是并进上一窗（§3.1 M4 频控口径）。 ----
+      const wakeDelivered = new Set<string>();
+      if (wakeFired.length > 0) {
+        const gap = this.opts.wakeGapMs ?? (Number(process.env.CCR_WAKEUP_WAKE_GAP_MS) || 60_000);
+        if (now - this.lastWakeInjectAt < gap) {
+          for (const r of wakeFired) if (r.wake === "pm") wakeDelivered.add(r.id);
+          this.opts.report?.(`WAKE-THROTTLED ${wakeFired.length} 条规则并窗（目标 ${Math.round(gap / 1000)}s 内已注入——digest 合并，不二次叫醒）`);
+        } else if (!this.opts.wake) {
+          this.opts.report?.(`WAKE-NOLEG ${wakeFired.length} 条 pm/both 规则 fire 但注入腿缺席（回调未装配）——手机腿兜底`);
+        } else {
+          const batch: WakeBatchItem[] = wakeFired.map((r) => ({
+            id: r.id, title: r.title, body: r.body,
+            ...(r.predicate.kind === "board_entry_status" && r.predicate.textIncludes ? { taskRef: r.predicate.textIncludes } : {}),
+            ...(r.createdBy ? { createdBy: r.createdBy } : {}),
+          }));
+          try {
+            this.opts.wake(batch);
+            this.lastWakeInjectAt = now;
+            for (const r of wakeFired) if (r.wake === "pm") wakeDelivered.add(r.id);
+            this.opts.report?.(`WAKE-INJECTED ${batch.length} 条规则聚合注入 Leader（${batch.map((b) => `[${b.id}] ${b.title}`).join("；").slice(0, 200)}）`);
+          } catch (e) {
+            this.opts.report?.(`WAKE-INJECT-FAILED ${batch.length} 条规则注入失败（${e instanceof Error ? e.message : String(e)}）——手机腿回落兜底`);
+          }
+        }
+      }
+      const phoneOutbound = outbound.filter((m) => !(m.wake === "pm" && wakeDelivered.has(m.id)));
       // ---- 外发段：逐条投递并消费投达回执 ----
       const results: Array<{ id: string; outcome: WakeupPushOutcome }> = [];
-      for (const m of outbound) {
+      for (const m of phoneOutbound) {
         let outcome: WakeupPushOutcome;
         try {
           outcome = await this.opts.push(m.title, m.body, m.level);
@@ -300,7 +367,7 @@ export class WakeupService {
         }
         results.push({ id: m.id, outcome });
       }
-      if (results.length > 0 || gaveUpIds.size > 0) {
+      if (results.length > 0 || gaveUpIds.size > 0 || wakeDelivered.size > 0) {
         // reload-merge：以盘上最新表为底合并投达态（P2-1 续防——不复用评估段数组）
         const cur = loadWakeupRules(this.opts.dataDir);
         let ddirty = false;
@@ -310,6 +377,16 @@ export class WakeupService {
           fn(rule);
           ddirty = true;
         };
+        // E1（v8-M1）：注入腿投达/并窗的 pm 规则闭合必达位（会话面投达——不落
+        // deliveryAttempts：那是手机外发尝试的观测位，注入腿无尝试语义）
+        for (const id of wakeDelivered) {
+          apply(id, (rule) => {
+            rule.deliveredAt = now;
+            rule.lastPushError = undefined;
+            delivered++;
+            this.opts.report?.(`WAKE-DELIVERED [${id}] 注入腿投达——必达位闭合（会话面，pm 档规则）`);
+          });
+        }
         for (const { id, outcome } of results) {
           apply(id, (rule) => {
             rule.deliveryAttempts = (rule.deliveryAttempts ?? 0) + 1;
@@ -345,6 +422,60 @@ export class WakeupService {
     }
     return { fired, expired, delivered, gaveUp };
   }
+}
+
+// ---------- v8-M1 E3 期望联动参数推导（纯函数——session-manager dispatchWorker 建卡成功边消费） ----------
+// 设计 §3.1 M3：arm-on-dispatch——谓词 board_entry_status{status:"submitted",
+// textIncludes: task_ref}（零谓词扩展，M2 换 entry_id 精确键）；expiresInMs=预计
+// 工期×K（K=3 对齐 patrol-escalate 时敏余量口径）；triggerAfterMs=最小工期（防
+// 「创建即满足」自反——DEV-43 字段语义）。status 取 "submitted"＝交付边（claimed→
+// submitted 是「worker 干完了」的板面信号；直接翻 done 的形态由收口边 cancel 闭环
+// ＋expires 兜底覆盖，M2 entry_id 谓词收编）。随手办/无 gid 不进本面（期望账只覆盖
+// leader 派单）。
+export const EXPECT_RULE_CREATED_BY = "v8-expectation";
+
+export function expectationArmParams(
+  taskRef: string,
+  opts: { dispatchId: string; workerSid: string; title?: string; baseMs?: number; minMs?: number },
+  now: number = Date.now(),
+): ArmWakeupInput {
+  const baseMs = opts.baseMs ?? (Number(process.env.CCR_EXPECT_BASE_MS) || 90 * 60_000); // 预计工期：缺省 90min（worker 批常态）
+  const minMs = opts.minMs ?? (Number(process.env.CCR_EXPECT_MIN_MS) || 5 * 60_000); // 最小工期：缺省 5min（防创建即满足）
+  const k = 3; // K=3 口径（设计 §3.1 M3）
+  const t = (opts.title ?? "").slice(0, 40);
+  return {
+    predicate: { kind: "board_entry_status", status: "submitted", textIncludes: taskRef.slice(0, 64) },
+    title: `期望卡 ${taskRef} 回报窗${t ? `（${t}）` : ""}`.slice(0, 120),
+    body: `派单 ${opts.dispatchId.slice(0, 8)} 已派发（worker ${opts.workerSid.slice(0, 8)}）——板卡 submitted 即回报到达；预计工期 ${Math.round(baseMs / 60_000)}min，超窗（×${k}＝${Math.round((baseMs * k) / 60_000)}min）未回报则兜底触达处置`,
+    createdBy: EXPECT_RULE_CREATED_BY,
+    triggerAfterMs: minMs,
+    expiresInMs: baseMs * k,
+    wake: "both", // E1 分级：fire 即唤醒 Leader（W2 边沿）＋expires 兜底走手机（M4 口径）
+  };
+}
+
+// ---------- v8-M1 S1 收敛判据（纯函数——feedPM 非 actionable 分支消费） ----------
+// 设计 §2.2 三判据全满足 → S1（打盹：零回合驻留，relay 不注入；唤醒边沿＝W1/W2/W4）：
+//   ① 候选清空：evaluateLeaderActionableWork 四值 reason 非 actionable；
+//   ② 期望覆盖完备：名下在途 gid 派单每笔都有 armed 期望规则（wakeup 禁用＝覆盖
+//      不可证 → 不进 S1，值守回到收敛前语义——回滚位）；
+//   ③ 无 pending_user_confirms：等用户拍板＝真挂起，走通知面升级不空转。
+export interface S1Coverage {
+  /** wakeup 服务缺席（CCR_WAKEUP=0）时 false——覆盖不可证，S1 不进 */
+  complete: boolean;
+  total: number;
+  uncovered: string[];
+}
+
+export function evaluateS1Convergence(
+  reason: string,
+  pendingUserConfirms: number,
+  coverage: S1Coverage,
+): { s1: boolean; why: string } {
+  if (reason === "actionable") return { s1: false, why: "candidates_nonempty" };
+  if (pendingUserConfirms > 0) return { s1: false, why: "pending_user_confirms" };
+  if (!coverage.complete) return { s1: false, why: `expectation_gap:${coverage.uncovered.length}/${coverage.total}` };
+  return { s1: true, why: `covered:${coverage.total}` };
 }
 
 /** 规则的外发内容（fire=规则原文；expire=⏰ 兜底包装——重发拍复用同款文案，
