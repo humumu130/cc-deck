@@ -158,7 +158,7 @@ try {
   appendFileSync(join(EVID, "result.log"), `E2E_ABORT: ${e instanceof Error ? e.message : String(e)}\n`);
   exitCode = 2;
 } finally {
-  rmSync(dataDir, { recursive: true, force: true });
+  try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* 尽力 */ } // [随审P2-1] 裸 rmSync try 包裹
   for (const d of phaseDirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } }
 }
 process.exit(exitCode);

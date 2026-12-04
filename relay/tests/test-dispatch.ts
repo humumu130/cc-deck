@@ -1221,7 +1221,9 @@ async function main() {
     console.log(`\n${fail === 0 ? "PASS" : "FAIL"}: ${pass} passed, ${fail} failed`);
     return fail === 0 ? 0 : 1;
   } finally {
-    process.env.CCR_ORG_DIR = prevOrg;
+    // [exit-finally-hygiene·随审P2-2] 守卫还原：prevOrg=undefined 时裸赋值会把字符串 "undefined"
+    // 写进 env，穿进 orgDir() truthy 直通 → relay/undefined/dispatch-queue.json 落盘（审查实证）
+    if (prevOrg === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrg;
     if (prevTitleGen) process.env.CCR_NO_TITLE_GEN = prevTitleGen; else delete process.env.CCR_NO_TITLE_GEN;
     if (prevCwdEnv) process.env.CCR_CWD = prevCwdEnv; else delete process.env.CCR_CWD;
     // 审查修正：env 开关恢复统一进 finally——D14 中途断言失败时不再泄漏
@@ -1231,10 +1233,8 @@ async function main() {
     }
     if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT;
     else process.env.CCR_WT_ROOT = prevWtRoot;
-    rmSync(ORG, { recursive: true, force: true });
-    rmSync(DATA, { recursive: true, force: true });
-    rmSync(WT_ROOT, { recursive: true, force: true });
-    for (const d of lateDirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } }
+    // [exit-finally-hygiene·随审P2-1] 裸 rmSync 修后每跑必经——统一入循环 try 包裹（单项抛错不中断后续清场）
+    for (const d of [ORG, DATA, WT_ROOT, ...lateDirs]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } }
   }
 }
 

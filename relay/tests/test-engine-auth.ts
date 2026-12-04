@@ -274,7 +274,6 @@ try {
   exitCode = fail > 0 ? 1 : 0;
 } finally {
   restoreEnv();
-  rmSync(BIN, { recursive: true, force: true });
-  rmSync(HOME, { recursive: true, force: true });
+  for (const d of [BIN, HOME]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } } // [随审P2-1] 裸 rmSync 统一 try 包裹
 }
 process.exit(exitCode);

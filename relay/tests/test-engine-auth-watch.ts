@@ -252,6 +252,6 @@ try {
   delete process.env.CCR_ORG_DIR;
   delete process.env.CCR_TASKS_DIR;
   delete process.env.CCR_NO_TITLE_GEN;
-  rmSync(T, { recursive: true, force: true });
+  try { rmSync(T, { recursive: true, force: true }); } catch { /* 尽力 */ } // [随审P2-1] 裸 rmSync try 包裹
 }
 process.exit(exitCode);

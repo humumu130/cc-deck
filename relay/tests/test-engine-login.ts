@@ -270,6 +270,6 @@ try {
   delete process.env.CCR_LOGIN_TIMESCALE;
   delete process.env.CCR_LOGIN_FLOW_TIMEOUT_MS;
   delete process.env.CODEX_HOME;
-  rmSync(T, { recursive: true, force: true });
+  try { rmSync(T, { recursive: true, force: true }); } catch { /* 尽力 */ } // [随审P2-1] 裸 rmSync try 包裹
 }
 process.exit(exitCode);

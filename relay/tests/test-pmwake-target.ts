@@ -314,6 +314,6 @@ try {
     if (d) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
   }
   for (const d of fixtureDirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
-  rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-cmdentry-pin：钉扎根清场（P2-1 同款对称）
+  try { rmSync(WT_ROOT, { recursive: true, force: true }); } catch { /* 尽力 */ } // wtpin-cmdentry-pin 钉扎根清场（P2-1 同款对称）；[随审P2-1] try 包裹防抛错吞 exitCode
 }
 process.exit(exitCode);
