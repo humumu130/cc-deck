@@ -520,20 +520,54 @@
                   const armed = rules.filter((r) => r && r.state === "armed");
                   const fired = rules.filter((r) => r && r.state === "fired");
                   const expired = rules.filter((r) => r && r.state === "expired");
-                  // ---- 对账：本组在途单（claimed/submitted——干活中/待审查）× armed board 谓词 ----
+                  // ---- 对账：本组在途单（claimed/submitted——干活中/待审查）× 期望覆盖 ----
+                  // 返修一轮（rev-a P1-1/rev-c P2-1/rev-a P2-1 三修）：
+                  // ① 覆盖集＝armed∪**近窗** fired/expired（7d）——E3 派单 arm 的规则是
+                  //    board_entry_status{status:"submitted"}：卡翻 submitted 当拍规则即 fire
+                  //    离场，而 submitted 卡（完工待收割）仍在在途集——armed-only 口径把这一
+                  //    **常态**窗口系统性假橙标（「完工待收割」等的是收割动作不是期望）。
+                  //    fire＝守望完成（事实已到）→ 覆盖闭环；cancel 撤销（firedReason
+                  //    undefined）不算；近窗防陈年 fired 洗白新缺角。
+                  // ② children_done{boardId===本组} 组级守望计覆盖（组被守望≠裸奔——
+                  //    rev-c 场景 B 实锤：仅组级守望的组在途卡被假标缺角）。
+                  // ③ 悬挂对照**全组**在途卡集（state.boards 全量）——他组在途罩住的
+                  //    armed 规则不再在本组视图误标悬挂。
                   const board = state.boards.get(project && project.id);
+                  const boardLoaded = !!board;
                   const tasks = Array.isArray(board && board.entries) ? board.entries : [];
                   const inflight = tasks.filter((t) => t && ["claimed", "submitted"].includes(legacyStatuses.get(t.status) || t.status));
-                  const armedBoard = armed.filter((r) => r.predicate && r.predicate.kind === "board_entry_status");
+                  const RECENT_COVER_MS = 7 * 24 * 3600000;
+                  const nowMs = Date.now();
+                  const coverRules = rules.filter((r) => r && r.predicate && r.predicate.kind === "board_entry_status"
+                    && (r.state === "armed"
+                      || ((r.state === "fired" || r.state === "expired") && (r.firedReason === "predicate" || r.firedReason === "expired") && Number(r.firedAt) > nowMs - RECENT_COVER_MS)));
+                  const groupWatches = rules.filter((r) => r && r.state === "armed" && r.predicate && r.predicate.kind === "children_done" && r.predicate.boardId === (project && project.id));
                   const usedRuleIds = new Set();
                   const reconRows = inflight.map((t) => {
-                    const cov = armedBoard.filter((r) => expRuleCovers(r.predicate, t));
+                    const cov = coverRules.filter((r) => expRuleCovers(r.predicate, t));
                     cov.forEach((r) => usedRuleIds.add(r.id));
                     const lane = expLaneName(legacyStatuses.get(t.status) || t.status);
-                    const miss = cov.length === 0;
-                    return '<div class="exp-row exp-recon"><span class="exp-dot ' + (miss ? "miss" : "ok") + '" title="' + (miss ? "缺角：在途单无 armed 期望罩着——派完即睡不成立（I1 覆盖完备）" : "期望在账：relay 守望着这张卡的翻面") + '"></span><span class="exp-main">在途 · ' + escape(String(t.text || t.id).slice(0, 40)) + '</span><span class="exp-lane">' + escape(lane) + '</span><span class="exp-meta' + (miss ? " miss-t" : "") + '">' + (miss ? "无期望罩着" : "期望 ×" + cov.length) + "</span></div>";
+                    const armedN = cov.filter((r) => r.state === "armed").length;
+                    const grpCov = groupWatches.length > 0;
+                    const miss = armedN === 0 && cov.length === 0 && !grpCov;
+                    // 词形/点色三分：armed 罩=守望中（灰点）；仅 fired 罩/组级守望=期望闭环
+                    //（绿点·终态确认色——「已触发·等收割」是常态非行动，不染橙）；miss=橙（唯一行动位）
+                    const meta = armedN ? ("期望 ×" + armedN + (cov.length > armedN ? "（+" + (cov.length - armedN) + " 已触发）" : ""))
+                      : cov.length ? "已触发 · 等收割" : grpCov ? "组级守望" : "无期望罩着";
+                    const tip = miss ? "缺角：在途单无期望罩着（从未 arm/规则被撤）——请核期望账或重派（I1 覆盖完备）"
+                      : armedN ? "期望在账：relay 守望着这张卡的翻面"
+                        : cov.length ? "期望已触发（守望完成）——完工待收割，非缺角" : "组级守望（children_done）罩着全组";
+                    return '<div class="exp-row exp-recon"><span class="exp-dot ' + (miss ? "miss" : armedN ? "ok" : "done") + '" title="' + tip + '"></span><span class="exp-main">在途 · ' + escape(String(t.text || t.id).slice(0, 40)) + '</span><span class="exp-lane">' + escape(lane) + '</span><span class="exp-meta' + (miss ? " miss-t" : "") + '">' + meta + "</span></div>";
                   });
-                  const danglingRows = armedBoard.filter((r) => !usedRuleIds.has(r.id)).map((r) => '<div class="exp-row exp-recon"><span class="exp-dot warn" title="悬挂期望：armed 规则在守望，但当前组在途单里没有它等的那张卡（等翻面/已收口未撤/其他组）"></span><span class="exp-main">' + escape(expPredicateText(r.predicate)) + '</span><span class="exp-lane">悬挂</span><span class="exp-meta">等的东西不在在途单</span></div>');
+                  const danglingRows = coverRules.filter((r) => r.state === "armed" && !usedRuleIds.has(r.id))
+                    .filter((r) => { // 跨组收口（rev-a P2-1）：任何组的在途卡罩住的 armed 规则不标悬挂
+                      for (const b of state.boards.values()) {
+                        if (!Array.isArray(b && b.entries)) continue;
+                        for (const t of b.entries) if (t && ["claimed", "submitted"].includes(legacyStatuses.get(t.status) || t.status) && expRuleCovers(r.predicate, t)) return false;
+                      }
+                      return true;
+                    })
+                    .map((r) => '<div class="exp-row exp-recon"><span class="exp-dot warn" title="悬挂期望：armed 规则在守望，但所有组的在途单里都没有它等的那张卡（等翻面/已收口未撤/卡已删）"></span><span class="exp-main">' + escape(expPredicateText(r.predicate)) + '</span><span class="exp-lane">悬挂</span><span class="exp-meta">等的东西不在任何在途单</span></div>');
                   const armedRows = armed.map((r) => {
                     const wake = r.wake === "pm" ? "叫 PM" : r.wake === "both" ? "PM＋手机" : "推手机";
                     return '<div class="exp-row"><span class="exp-sleep" title="目标在睡（派完即睡）——relay 替它守夜，零回合（v8 §2.1 S1/S2）">☾</span><span class="exp-main">' + escape(expPredicateText(r.predicate)) + '</span><span class="exp-lane">' + escape(wake) + '</span><span class="exp-meta">' + expIn(Number(r.expiresAt) - Date.now()) + " · 查了 " + Number(r.checks || 0) + " 次</span></div>";
@@ -544,7 +578,7 @@
                   });
                   const missN = reconRows.filter((x) => x.includes('exp-dot miss')).length;
                   return '<section class="exp-sec" data-exp-section>'
-                    + '<div class="exp-head"><span class="exp-title">期望账</span><span class="exp-sub">本机 relay 替谁守夜 · 守望 ' + armed.length + (missN ? ' · <b class="exp-miss-t">缺角 ' + missN + "</b>" : " · 对账零缺角") + '</span><button type="button" class="exp-refresh" data-exp-refresh title="刷新期望账（规则无推送帧，15s 节流轮询）">⟳</button></div>'
+                    + '<div class="exp-head"><span class="exp-title">期望账</span><span class="exp-sub">本机 relay 替谁守夜 · 守望 ' + armed.length + (!boardLoaded ? " · 对账面未载" : missN ? ' · <b class="exp-miss-t">缺角 ' + missN + "</b>" : " · 对账零缺角") + '</span><button type="button" class="exp-refresh" data-exp-refresh title="刷新期望账（规则无推送帧，15s 节流轮询）">⟳</button></div>'
                     + (armedRows.length ? armedRows.join("") : '<p class="exp-empty">' + (inflight.length ? "无守望规则——但上方有在途单（缺角）" : "无在守望的期望") + "</p>")
                     + (reconRows.length || danglingRows.length ? '<div class="exp-subhead">对账（在途单 × 期望）</div>' + reconRows.join("") + danglingRows.join("") : "")
                     + (closedRows.length ? '<div class="exp-subhead">最近等过</div>' + closedRows.join("") : "")
