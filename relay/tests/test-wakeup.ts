@@ -48,9 +48,15 @@ const FACTS: WakeupFacts = {
     { sessionId: "s-worker", status: "WORKING", external: true },
     { sessionId: "s-internal", status: "WORKING", external: false },
   ],
+  // E2（v8-M2）：id 一等字段＋boardGroups 组级事实（facts 面升格）
   boardEntries: [
-    { text: "DEV-43 防线通电", status: "claimed" },
-    { text: "DEV-42 别的单", status: "submitted" },
+    { id: "t-aaa11111", text: "DEV-43 防线通电", status: "claimed" },
+    { id: "t-bbb22222", text: "DEV-42 别的单", status: "submitted" },
+  ],
+  boardGroups: [
+    { id: "pg-full", total: 3, terminal: 3 },
+    { id: "pg-mixed", total: 3, terminal: 1 },
+    { id: "pg-empty", total: 0, terminal: 0 },
   ],
   notificationPending: 7,
 };
@@ -66,7 +72,7 @@ console.log("E 组 评估器（三负向 + 窗 + 一次性）");
 ok(evaluateWakeup(rule(), FACTS, 1_100_000).action === "fire", "E1 事实成立 → fire");
 ok(evaluateWakeup(rule({ predicate: { kind: "session_status", status: "WAITING" } }), FACTS, 1_100_000).action === "wait", "E2 事实不成立 → wait（不触发）");
 ok(evaluateWakeup(rule({ expiresAt: 1_050_000 }), FACTS, 1_100_000).action === "expire", "E3 expires 到期 → expire（兜底优先于事实——硬上限语义）");
-ok(evaluateWakeup(rule({ expiresAt: 1_050_000 }), { sessions: [], boardEntries: [], notificationPending: 0 }, 1_100_000).action === "expire", "E4 expires 到期且事实不成立 → expire（兜底触达位）");
+ok(evaluateWakeup(rule({ expiresAt: 1_050_000 }), { sessions: [], boardEntries: [], boardGroups: [], notificationPending: 0 }, 1_100_000).action === "expire", "E4 expires 到期且事实不成立 → expire（兜底触达位）");
 ok(evaluateWakeup(rule({ triggerAfterMs: 500_000 }), FACTS, 1_100_000).action === "wait", "E5 triggerAfter 窗内事实已成立 → wait（防创建即触发的自反噪声）");
 ok(evaluateWakeup(rule({ triggerAfterMs: 500_000 }), FACTS, 1_600_000).action === "fire", "E6 triggerAfter 窗满后事实成立 → fire");
 ok(evaluateWakeup(rule({ state: "fired" }), FACTS, 1_100_000).action === "noop", "E7 非 armed（已触发）→ noop（一次性）");
@@ -76,6 +82,37 @@ ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submi
 ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submitted", textIncludes: "DEV-99" } }), FACTS, 1_100_000).action === "wait", "E11 板卡谓词：文本不包含 → wait");
 ok(evaluateWakeup(rule({ predicate: { kind: "notification_pending", minCount: 8 } }), FACTS, 1_100_000).action === "wait", "E12 通知积压未越线 → wait");
 ok(evaluateWakeup(rule({ predicate: { kind: "notification_pending", minCount: 7 } }), FACTS, 1_100_000).action === "fire", "E13 通知积压越线（≥） → fire");
+
+console.log("Y 组 E2（v8-M2）谓词族：entry_id 精确键＋children_done＋存量兼容");
+{
+  // ---- entryId 精确键（FACTS: t-aaa11111=claimed「DEV-43 防线通电」/t-bbb22222=submitted「DEV-42 别的单」） ----
+  ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submitted", entryId: "t-bbb22222" } }), FACTS, 1_100_000).action === "fire", "Y1 entryId 精确命中（id 等值＋状态匹配）");
+  ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submitted", entryId: "t-bbb22223" } }), FACTS, 1_100_000).action === "wait", "Y2 entryId 不匹配 → wait（等值不满足，一字符之差不命中）");
+  ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submitted", entryId: "t-bbb2222" } }), FACTS, 1_100_000).action === "wait", "Y2b entryId 前缀≠等值（id 严格等值——弱锚子串语义在 entryId 键上不成立）");
+  ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "claimed", entryId: "t-bbb22222" } }), FACTS, 1_100_000).action === "wait", "Y2c entryId 命中但状态不符 → wait（id 键与状态 AND）");
+  ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submitted", entryId: "t-bbb22222", textIncludes: "DEV-42" } }), FACTS, 1_100_000).action === "fire", "Y3 entryId＋textIncludes 同场 AND 全满足 → fire");
+  ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submitted", entryId: "t-bbb22222", textIncludes: "DEV-99" } }), FACTS, 1_100_000).action === "wait", "Y3b AND 一侧不满足 → wait（id 对但题名不含）");
+  ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submitted", entryId: "t-bbb22222" } }), { sessions: [], boardEntries: [{ text: "DEV-42 别的单", status: "submitted" }], boardGroups: [], notificationPending: 0 }, 1_100_000).action === "wait", "Y4 事实缺 id 字段 → entryId 键不匹配（不猜——缺键=不匹配）");
+  // ---- 存量兼容（验收⑤：拼接退役后 textIncludes 规则评估与 M1 基线逐例一致） ----
+  ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submitted", textIncludes: "DEV-42" } }), { sessions: [], boardEntries: [{ id: "t-bbb22222", text: "DEV-42 别的单", status: "submitted" }], boardGroups: [], notificationPending: 0 }, 1_100_000).action === "fire", "Y5 存量题名子串锚兼容（纯 text 事实面照旧命中——DEV-42 类零变化）");
+  ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submitted", textIncludes: "t-bbb22222" } }), { sessions: [], boardEntries: [{ id: "t-bbb22222", text: "DEV-42 别的单", status: "submitted" }], boardGroups: [], notificationPending: 0 }, 1_100_000).action === "fire", "Y6 存量 id 锚兼容（dev56-smoke 同形态：textIncludes=卡id 在纯 text 事实面经 id 等值兜底照旧命中——评估结果与 M1 基线一致）");
+  ok(evaluateWakeup(rule({ predicate: { kind: "board_entry_status", status: "submitted", textIncludes: "t-bbb22222" } }), { sessions: [], boardEntries: [{ id: "t-ccc33333", text: "DEV-42 别的单", status: "submitted" }], boardGroups: [], notificationPending: 0 }, 1_100_000).action === "wait", "Y6b 存量 id 锚不误伤（id 不同题名相同 → 不命中——等值兜底非子串）");
+  // ---- children_done 三态（FACTS: pg-full=3/3·pg-mixed=3/1·pg-empty=0/0） ----
+  ok(evaluateWakeup(rule({ predicate: { kind: "children_done", boardId: "pg-full" } }), FACTS, 1_100_000).action === "fire", "Y7 children_done 全终态 → fire（组内末卡翻终态当拍）");
+  ok(evaluateWakeup(rule({ predicate: { kind: "children_done", boardId: "pg-mixed" } }), FACTS, 1_100_000).action === "wait", "Y7b children_done 非全终态 → wait");
+  ok(evaluateWakeup(rule({ predicate: { kind: "children_done", boardId: "pg-empty" } }), FACTS, 1_100_000).action === "wait", "Y7c children_done 空组恒 false（防自反噪声——与 triggerAfterMs 语义对齐）");
+  ok(evaluateWakeup(rule({ predicate: { kind: "children_done", boardId: "pg-absent" } }), FACTS, 1_100_000).action === "wait", "Y7d children_done 组缺席 → false（boardId 无对应组）");
+  // ---- wordlist 闸（wakeup-api） ----
+  const w1 = armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "board_entry_status", status: "submitted", entryId: "t-abc12345" } });
+  ok(w1.ok && (w1.rule?.predicate as { entryId?: string }).entryId === "t-abc12345", "Y8a HTTP entryId 合法透传");
+  ok(armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "board_entry_status", status: "submitted", entryId: "  " } }).ok === false, "Y8b entryId 空白串拒（显式给键无值=幽灵规则空等 expires）");
+  const w3 = armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "board_entry_status", status: "submitted", entryId: "x".repeat(100) } });
+  ok(w3.ok && (w3.rule?.predicate as { entryId?: string }).entryId?.length === 64, "Y8c entryId 长度帽 64（异常长载荷截断）");
+  const w4 = armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "children_done", boardId: "pg-1" } });
+  ok(w4.ok && (w4.rule?.predicate as { boardId?: string }).boardId === "pg-1", "Y8d children_done 合法透传");
+  ok(armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "children_done" } }).ok === false, "Y8e children_done 缺 boardId 拒");
+  ok(armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "board_entry_v2", status: "done" } }).ok === false, "Y8f 幽灵 kind 拒（词表闸）");
+}
 
 console.log("S 组 存储");
 {
@@ -405,6 +442,9 @@ console.log("M 组 装配面（DEV-54 解耦锚）");
   ok(/^if \(process\.env\.CCR_WAKEUP !== "0"\) \{$/m.test(idxSrc), "M1 wakeup 装配闸在顶层（已解耦 patrol 闸）");
   // DEV-52：外发腿必须消费投达真值（防退回「外发尽力而为」吞回执——必达位断供）
   ok(/const delivered = r\.results\.some\(\(x\) => x\.delivered\)/.test(idxSrc), "M2 wakeup 外发腿消费投达真值（任一目标 delivered=投达——patrol 必达位同口径）");
+  // E2（v8-M2）验收②实证：事实采集无「｜」拼接（弱锚增强退役）＋id 一等直传＋boardGroups 在装配
+  ok(!idxSrc.includes("｜${String(e.id") && idxSrc.includes("id: String(e.id ?? \"\")"), "M4 E2 事实面：id 直传＋「text｜id」拼接退役（弱锚增强退役实证）");
+  ok(/boardGroups: \(listBoards\(\) \?\? \[\]\)/.test(idxSrc), "M5 E2 事实面：boardGroups 组级事实在装配（children_done 数据源）");
   ok(/permanent: true/.test(idxSrc) && /云桥未配置/.test(idxSrc), "M3 云桥缺席报 permanent（首拍放弃必达转报告行——不无谓重试）");
 }
 
@@ -638,7 +678,7 @@ console.log("N 组 P3-4（r2）env 数值安全解析（负/0/NaN/Infinity 四�
 console.log("K 组 E3 期望联动参数推导（纯函数）");
 {
   const p = expectationArmParams("t-abc12345", { dispatchId: "11111111-2222", workerSid: "33333333-4444", title: "任务题", baseMs: 90 * 60_000, minMs: 5 * 60_000 }, 1_000);
-  ok(p.predicate.kind === "board_entry_status" && p.predicate.status === "submitted" && p.predicate.textIncludes === "t-abc12345", "K1 谓词＝板卡 submitted＋task_ref 弱锚（零谓词扩展）");
+  ok(p.predicate.kind === "board_entry_status" && p.predicate.status === "submitted" && p.predicate.entryId === "t-abc12345" && p.predicate.textIncludes === undefined, "K1 谓词＝板卡 submitted＋entryId 精确键（E2 切锚：textIncludes 从期望规则绝迹）");
   ok(p.createdBy === EXPECT_RULE_CREATED_BY, "K2 createdBy 标记（cancel 匹配锚＋可观测）");
   ok(p.wake === "both", "K3 wake=both（fire 唤醒 Leader＋expires 兜底手机——M4 分级）");
   ok(p.triggerAfterMs === 5 * 60_000, "K4 triggerAfterMs＝最小工期（防创建即满足自反）");
@@ -780,7 +820,7 @@ async function gMain() {
       const svc = new WakeupService({
         dataDir: fx.DATA,
         push: async (title) => { pushes.push(title); return { delivered: true }; },
-        facts: () => ({ sessions: [], boardEntries: loadBoard(fx.gid).entries.map((e) => ({ text: `${String(e.text ?? "")}｜${String(e.id ?? "")}`, status: String(e.status ?? "") })), notificationPending: 0 }),
+        facts: () => { const es = loadBoard(fx.gid).entries ?? []; return { sessions: [], boardEntries: es.map((e) => ({ id: String(e.id ?? ""), text: String(e.text ?? ""), status: String(e.status ?? "") })), boardGroups: [{ id: fx.gid, total: es.length, terminal: es.filter((e) => e.status === "done").length }], notificationPending: 0 }; },
         now: () => clock,
         report: () => {},
         wake: (batch) => { fx.mgr.injectWakeupCard(batch); },
@@ -790,7 +830,7 @@ async function gMain() {
       const d = fx.dispatch("G1 任务", "w-v8g1.md");
       const card = fx.cardOf(d.dispatchId);
       const rule = loadWakeupRules(fx.DATA).find((r) => r.state === "armed");
-      ok(!!card && !!rule && (rule.predicate as { textIncludes?: string }).textIncludes === card.id, "G1-1 建卡成功边 arm：armed 规则锚 task_ref＝卡 id（I1 对账探针）");
+      ok(!!card && !!rule && (rule.predicate as { entryId?: string }).entryId === card.id && (rule.predicate as { textIncludes?: string }).textIncludes === undefined, "G1-1 建卡成功边 arm：armed 规则 entryId 锚＝卡 id（I1 对账探针；E2 精确键，textIncludes 绝迹）");
       ok(rule?.createdBy === EXPECT_RULE_CREATED_BY && rule?.wake === "both", "G1-2 期望规则标记＋分级（v8-expectation/wake=both）");
       ok((rule?.triggerAfterMs ?? 0) > 0 && (rule?.expiresAt ?? 0) > (rule?.createdAt ?? 0), "G1-3 窗参数在（triggerAfter 最小工期＋expires 预计×3）");
       const cov = (fx.mgr as unknown as { expectationCoverage: () => { complete: boolean; total: number } }).expectationCoverage();
@@ -825,7 +865,7 @@ async function gMain() {
       // G4（E1 端到端）：W2 规则 fire → 唤醒卡到达 Leader（via resumeAgent 双路径先例）
       const d4 = fx.dispatch("G4 任务", "w-v8g4.md");
       const c4 = fx.cardOf(d4.dispatchId);
-      ok(!!c4 && loadWakeupRules(fx.DATA).some((r) => r.state === "armed" && (r.predicate as { textIncludes?: string }).textIncludes === c4.id), "G4-1 三次派单 arm（联动回归）");
+      ok(!!c4 && loadWakeupRules(fx.DATA).some((r) => r.state === "armed" && (r.predicate as { entryId?: string }).entryId === c4.id), "G4-1 三次派单 arm（联动回归——entryId 锚）");
       // 板卡翻 submitted（R2 内核：请求 done+review_required → 落 submitted）＋时钟过 triggerAfter 窗
       upsertBoardEntry(fx.gid, { id: c4!.id, text: c4!.text, status: "done", review_required: true });
       const flipped = fx.cardOf(d4.dispatchId);
@@ -836,7 +876,7 @@ async function gMain() {
       ok(wakeCardPrompts.length === 1, `G4-3 W2 fire → 唤醒卡到达 Leader 恰一次（实得 ${wakeCardPrompts.length}）`);
       ok(wakeCardPrompts[0]?.includes(`[task_ref:${c4!.id}]`), "G4-4 唤醒卡带 task_ref（原因行——哪条规则 fire）");
       ok(wakeCardPrompts[0]?.includes("值守候选 digest"), "G4-5 唤醒卡带 dutySnapshot 候选 digest（M4 注入体结构）");
-      const firedRule = loadWakeupRules(fx.DATA).find((r) => (r.predicate as { textIncludes?: string }).textIncludes === c4!.id);
+      const firedRule = loadWakeupRules(fx.DATA).find((r) => (r.predicate as { entryId?: string }).entryId === c4!.id);
       ok(firedRule?.state === "fired" && firedRule?.firedReason === "predicate", "G4-6 期望规则 fire（板卡 submitted 事实成立——弱锚 id 并入命中）");
       // fire 已落盘后收口 → cancel 不撤（幂等——I3）
       fx.artifact("w-v8g4.md");
@@ -863,7 +903,7 @@ async function gMain() {
       const svc = new WakeupService({
         dataDir: fx.DATA,
         push: async () => ({ delivered: true }),
-        facts: () => ({ sessions: [], boardEntries: loadBoard(fx.gid).entries.map((e) => ({ text: `${String(e.text ?? "")}｜${String(e.id ?? "")}`, status: String(e.status ?? "") })), notificationPending: 0 }),
+        facts: () => { const es = loadBoard(fx.gid).entries ?? []; return { sessions: [], boardEntries: es.map((e) => ({ id: String(e.id ?? ""), text: String(e.text ?? ""), status: String(e.status ?? "") })), boardGroups: [{ id: fx.gid, total: es.length, terminal: es.filter((e) => e.status === "done").length }], notificationPending: 0 }; },
         now: () => clock,
         report: () => {},
         wake: () => {},
@@ -882,7 +922,7 @@ async function gMain() {
       const card2 = fx.cardOf(d2.dispatchId);
       ok(!!card1 && card2?.id === card1.id, `G3b 题名接卡：复用陈卡 ${card1?.id}（实得 ${card2?.id}——不另开新卡）`);
       const rule = loadWakeupRules(fx.DATA).find((r) => r.state === "armed");
-      ok((rule?.predicate as { textIncludes?: string })?.textIncludes === card1?.id, `G3c arm 锚=实际落板卡 id（P2-3 修复：原锚 taskRefId 新生成 t-xxxx，facts text｜stale.id 永不 contains——实得 ${(rule?.predicate as { textIncludes?: string })?.textIncludes}）`);
+      ok((rule?.predicate as { entryId?: string })?.entryId === card1?.id, `G3c arm 锚=实际落板卡 id（E2 entryId 等值——P3-b 后 prompt 头 task_ref 同键收敛；实得 ${(rule?.predicate as { entryId?: string })?.entryId}）`);
       // 端到端：板卡翻 submitted（R2 内核：done+review_required → submitted）→ 过窗 fire
       upsertBoardEntry(fx.gid, { id: card1!.id, text: card1!.text, status: "done", review_required: true });
       const flipped = fx.cardOf(d2.dispatchId);
@@ -891,8 +931,21 @@ async function gMain() {
       await svc.tick();
       // 注意：接卡复用卡 id → d1（已收口 cancel=expired）与 d2 两条规则同锚——find 须带
       // state 过滤，否则命中陈规则（expired）误判。
-      const firedRule = loadWakeupRules(fx.DATA).find((r) => (r.predicate as { textIncludes?: string }).textIncludes === card1!.id && r.state === "fired");
-      ok(!!firedRule && firedRule.firedReason === "predicate", "G3e 接卡形态 W2 唤醒边活（textIncludes 命中实建卡 id——原 id 分叉该形态恒死）");
+      const firedRule = loadWakeupRules(fx.DATA).find((r) => (r.predicate as { entryId?: string }).entryId === card1!.id && r.state === "fired");
+      ok(!!firedRule && firedRule.firedReason === "predicate", "G3e 接卡形态 W2 唤醒边活（entryId 等值命中实建卡 id——原 id 分叉该形态恒死）");
+      // G3f（P3-b）：接卡形态 prompt 头 task_ref=实建卡 id（四处同键收敛——原为新生成
+      // t-xxxx 分叉，worker 回执引用的 task_ref 在板上不存在）
+      const d2Prompt = String(fx.prompts()[d2.workerIdx] ?? "");
+      ok(d2Prompt.includes(`[task_ref:${card1?.id}]`), `G3f 接卡形态 prompt 头 task_ref＝实建卡 id（P3-b 收敛；期望 ${`[task_ref:${card1?.id}]`})`);
+      // G8（E2 端到端）：children_done——组内末卡翻 done 当拍 fire（板上此刻仅 card1 一张，
+      // submitted → 翻 done 即全终态）
+      const cdRule = svc.arm({ predicate: { kind: "children_done", boardId: fx.gid }, title: "组全终态守望", body: "b", createdBy: "t", wake: "user" });
+      await svc.tick();
+      ok(loadWakeupRules(fx.DATA).find((r) => r.id === cdRule.id)?.state === "armed", "G8a children_done arm 后非终态不 fire（boardGroups 事实驱动）");
+      upsertBoardEntry(fx.gid, { id: card1!.id, text: card1!.text, status: "done" });
+      await svc.tick();
+      const cd = loadWakeupRules(fx.DATA).find((r) => r.id === cdRule.id);
+      ok(cd?.state === "fired" && cd?.firedReason === "predicate", "G8b children_done 端到端：组内末卡翻 done 当拍 fire");
     } finally { fx.cleanup(); }
   }
   // ---- G6 P1-1（r2 返修·路径二）：suppressAutoResume 命中 → injectWakeupCard 抛错（入账≠投达） ----
@@ -916,7 +969,7 @@ async function gMain() {
     const fx = mkG();
     try {
       let clock = Date.now();
-      const svc = new WakeupService({ dataDir: fx.DATA, push: async () => ({ delivered: true }), facts: () => ({ sessions: [], boardEntries: [], notificationPending: 0 }), now: () => clock, report: () => {}, wake: () => {} });
+      const svc = new WakeupService({ dataDir: fx.DATA, push: async () => ({ delivered: true }), facts: () => ({ sessions: [], boardEntries: [], boardGroups: [], notificationPending: 0 }), now: () => clock, report: () => {}, wake: () => {} });
       setWakeupService(svc);
       fx.ensureLeaderIdx();
       const wt = mkdtempSync(join(tmpdir(), "ccr-w8m1-g7wt-"));
