@@ -118,6 +118,13 @@
    port（8787→production、其他正口→sandbox、`<=0`→unknown），改 0 会把权限审计
    environment 从 sandbox 翻成 unknown（语义变更）；grep 8797 命中＝真绑定
    （test-cloud）＋已标注 mock 面，噪音已自描述。
+5. **裸跑口径一律走 `scripts/cc-bare.sh`（ccrenv-bare-harden，2026-12-04）**：跑验/复现要
+   「干净 env」时 `cd relay && ../scripts/cc-bare.sh npx tsx tests/<suite>.ts`——helper exec 前
+   剥掉继承 env 里**全部** `CCR_*`（worker 会话 env 实测带 10+ 只外层泄漏，`CCR_DATA_DIR`
+   等行为转向键被泄漏值命中即改测试所见行为）；确需外层键的场景用前导赋值显式设回：
+   `../scripts/cc-bare.sh CCR_X=1 npx tsx …`。只用于一次性测试/跑验进程——长驻沙盒服务
+   需自钉隔离键后再起，裸跑起 relay 会落缺省生产口/数据目录。替代旧 `env -u` 手写长串
+   （历史形态 1~5 键不等，口径外键不覆盖，退役）。
 
 ## 当前固定口登记表（绑定者为准，2026-12-01 实勘）
 
