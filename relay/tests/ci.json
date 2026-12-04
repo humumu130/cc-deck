@@ -85,6 +85,7 @@
     "test:data-guard",
     "test:swapguard",
     "test:dev39",
+    "test:v8-m2-s2",
     "test:wakeup",
     "test:268-cloud-watchdog",
     "test:282-targeted-render",
