@@ -573,7 +573,11 @@ export type DispatchTier = "咨询" | "随手办" | "轻立项" | "正经立项"
 // 不含 in_review：审查期不重收口、不阻组内新单。sqlite 投影为冻结四态表
 //（storage/schema.ts dispatch CHECK），in_review 行导入落 loss 不阻断——queued 先例
 // 同款（ndjson 审计面权威）。
-export type DispatchStatus = "dispatched" | "running" | "done" | "failed" | "queued" | "in_review";
+// [v8-M2 E5] +blocked/question：终态出口（等外部/要拍板）——非在途、非失败；收口行
+// 落 outcome 原值（台账可辨不伪装 failed）。与 in_review/queued 落 loss 先例**不同**：
+// 两值是终态，sqlite 档丢行=收敛视图永停在 running（锚锁/重投判据全断），故 importer
+// 词表与 CHECK（迁移 v13 重建）同步扩值，json/sqlite 两档同权。
+export type DispatchStatus = "dispatched" | "running" | "done" | "failed" | "queued" | "in_review" | "blocked" | "question";
 // #G5 失败分类学：分类器在 dispatch-retry.ts（org.ts 无环依赖该模块只做类型+咽喉调用）
 import { classifyDispatchFailure, DISPATCH_FAILURE_REASONS, type DispatchFailureReason } from "./dispatch-retry.js";
 export { DISPATCH_FAILURE_REASONS };

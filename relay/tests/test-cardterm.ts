@@ -174,6 +174,41 @@ async function main() {
       f.cleanup();
     }
 
+    // ===== T5 [v8-M2 E5] 对账器跳过锚：blocked/question 卡停 backlog 不被自动搬 =====
+    // 设计 §4.2 E5「挂 gate/重排」决策面：outcome 出口的卡留 backlog 待 PM 重排/拍板，
+    // reconAutoCloseStaleCards 对 blocked/question 台账行有意跳过（led 只收 done/failed）
+    // ——即使超 1h 缓冲窗也不搬（区别于 failed→backlog 的收敛语义）。
+    console.log("T5 E5 对账器跳过（blocked/question 停 backlog ≥1h 不自动搬）:");
+    {
+      const f = mkEnv();
+      const pc = f.mgr.orgAction("project-create", { name: "ct4 组", anchor: "/tmp/ct4", tier: "轻立项" }) as { ok: boolean; data?: { needsConfirm?: boolean; confirm?: { id: string }; group?: { id: string } } };
+      const gid = pc.data?.group?.id ?? "pg-ct4";
+      if (pc.data?.needsConfirm) f.mgr.orgAction("confirm-decide", { confirm_id: pc.data.confirm?.id ?? "", approve: true, by: "u" });
+      const attach = (textPrefix: string, dispatchId: string) => {
+        const bp = join(f.ORG, "boards", `${gid}.json`);
+        const b = JSON.parse(readFileSync(bp, "utf-8")) as { entries: Array<{ id: string; text: string; dispatch_id?: string }> };
+        const ent = b.entries.find((x) => x.text.startsWith(textPrefix));
+        if (!ent) throw new Error(`attach 卡未找到: ${textPrefix}`);
+        ent.dispatch_id = dispatchId;
+        writeFileSync(bp, JSON.stringify(b), "utf-8");
+      };
+      const mkBacklogCard = (text: string, dispatchId: string, ledStatus: "blocked" | "question" | "failed", ledAgeMs: number) => {
+        f.mgr.orgAction("board", { op: "upsert", gid, text, status: "backlog" });
+        attach(text.slice(0, text.indexOf("：") + 1), dispatchId);
+        appendDispatch({ ts: Date.now() - ledAgeMs, id: dispatchId, tier: "正经立项", target: "manual", status: ledStatus, session_id: "s-oc", title: text.slice(0, text.indexOf("：")) });
+      };
+      mkBacklogCard("W-CT4A：blocked 滞卡", "d-t5a", "blocked", 2 * 3_600_000);      // blocked 2h 前 → 不搬
+      mkBacklogCard("W-CT4B：question 滞卡", "d-t5b", "question", 3 * 3_600_000);   // question 3h 前 → 不搬
+      mkBacklogCard("W-CT4C：failed 对照卡", "d-t5c", "failed", 2 * 3_600_000);     // failed 2h 前 → 已 backlog=幂等不重搬（对照：对账器活着）
+      f.mgr.runLedgerRecon("cardterm-e5-test");
+      await sleep(100);
+      const b5 = loadBoard(gid);
+      ok(b5.entries.find((x) => x.dispatch_id === "d-t5a")?.status === "backlog", "T5a blocked 卡停 backlog ≥1h 不被自动搬（设计意图：重排决策面留给 PM）");
+      ok(b5.entries.find((x) => x.dispatch_id === "d-t5b")?.status === "backlog", "T5b question 卡停 backlog ≥1h 不被自动搬（拍板决策面留给 PM）");
+      ok(b5.entries.find((x) => x.dispatch_id === "d-t5c")?.status === "backlog", "T5c failed 对照：backlog 幂等保持（对账器活性不受本批影响）");
+      f.cleanup();
+    }
+
     console.log(`\n========== cardterm 套件：${pass} 通过 / ${fail} 失败 ==========`);
     return fail > 0 ? 1 : 0;
   } finally {
