@@ -80,6 +80,7 @@ const bus = new EventBus();
 const frames: Envelope[] = [];
 bus.subscribe((env) => { if (env.type === "AUTH_REQUIRED") frames.push(env); });
 
+let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、finally 清场后单点退出（修前 exit 在 try 内，finally 永不执行）
 try {
   // ⚠ 动态 import：engine-login 的 POLL/TIMEOUT/TIMESCALE 常量在模块体求值时读 env
   // ——静态 import 会被提升到 env 设置之前（本件首版实测 11 断言全挂的根因）
@@ -255,11 +256,11 @@ try {
   resetEngineLoginFlows();
 
   console.log(`\n${pass} passed, ${fail} failed`);
-  process.exit(fail > 0 ? 1 : 0);
+  exitCode = fail > 0 ? 1 : 0;
 } catch (e) {
   fail++;
   console.error(`  ✗ 测试件异常终止: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
-  process.exit(1);
+  exitCode = 1;
 } finally {
   if (savedCb === undefined) delete process.env.CCR_CODEBUDDY_PATH;
   else process.env.CCR_CODEBUDDY_PATH = savedCb;
@@ -271,3 +272,4 @@ try {
   delete process.env.CODEX_HOME;
   rmSync(T, { recursive: true, force: true });
 }
+process.exit(exitCode);

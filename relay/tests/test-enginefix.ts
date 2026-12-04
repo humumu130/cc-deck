@@ -65,6 +65,7 @@ const quietCb: AgentCallbacks = {
   onTurnEnd: () => {}, onTodos: () => {}, onArtifacts: () => {},
 } as unknown as AgentCallbacks;
 
+let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、finally 清场后单点退出（修前 exit 在 try 内，finally 永不执行）
 try {
   // ================= A 组：刀A 模型分档 =================
   section("A 组 codebuddy 模型回落/白名单（resolveForeignEngineModel 分档单一事实源）");
@@ -136,9 +137,10 @@ try {
   assert(sc.includes("probeEngineAuth(engineResolved)") && sc.includes("needs_auth: true"), "B8 COMMAND_CREATE 闸接线锚（engineResolved 非 claude 先探登录态，needs_auth 拒创建返结构化错误+auth_hint）");
 
   console.log(`\n${pass} passed, ${fail} failed`);
-  process.exit(fail > 0 ? 1 : 0);
+  exitCode = fail > 0 ? 1 : 0;
 } finally {
   restoreEnv();
   rmSync(BIN, { recursive: true, force: true });
   rmSync(HOME, { recursive: true, force: true });
 }
+process.exit(exitCode);

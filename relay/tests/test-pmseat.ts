@@ -79,7 +79,8 @@ function mkCfg(port: number, dataDir: string): RelayConfig {
 
 // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）——
 // 模块顶一次钉满全程：mkFixture 的 partial prev 快照不含此键，场景 cleanup 不会还原走
-process.env.CCR_WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-pmseat-"));
+const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-pmseat-"));
+process.env.CCR_WT_ROOT = WT_ROOT; // [exit-finally-hygiene] 具名捕获——finally 统一清（修前匿名建档漏清）
 let seq = 0;
 function mkFixture(dirs: string[]): {
   mgr: SessionManager; extInputs: { sid: string; text: string }[];
@@ -148,6 +149,7 @@ function mkOrgFixture(dirs: string[]): { mgr: SessionManager; gid: string; ancho
   const r = mgr.ensureLeader();
   if (!r.ok) throw new Error("ensureLeader 失败");
   const anchor = mkdtempSync(join(tmpdir(), `ccr-pmseatc-anchor-${seq}-`));
+  dirs.push(anchor); // [exit-finally-hygiene] 补登记——修前 anchor 档不在 dirs 清单（exit 跳 finally 掩盖）
   const cg = mgr.orgAction("project-create", { name: `pmseat 组${seq}`, anchor, tier: "轻立项" }) as { ok: boolean; data?: { group?: { id: string }; confirm?: { id: string }; needsConfirm?: boolean } };
   const gid = cg.data?.group?.id ?? "";
   if (cg.data?.needsConfirm) mgr.orgAction("confirm-decide", { confirm_id: cg.data?.confirm?.id ?? "", approve: true, by: "u" });
@@ -431,14 +433,15 @@ async function main() {
     }
 
     console.log(`\npmseat: ${pass}/${pass + fail} passed`);
-    if (fail > 0) process.exit(1);
-    process.exit(0);
+    return fail > 0 ? 1 : 0;
   } finally {
     for (const k of savedEnv) {
       if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
     }
     for (const d of dirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力清理 */ } }
+    try { rmSync(WT_ROOT, { recursive: true, force: true }); } catch { /* 尽力清理 */ }
   }
 }
 
-void main();
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（dirs）必经
+main().then((c) => process.exit(c));

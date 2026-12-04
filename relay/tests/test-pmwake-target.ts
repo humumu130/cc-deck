@@ -143,6 +143,8 @@ const prevEnv = ["CCR_PM_DUTY", "CCR_PM_DUTY_STALE_MS", "CCR_PM_DUTY_CONTINUATIO
 const saved: Record<string, string | undefined> = {};
 for (const k of prevEnv) saved[k] = process.env[k];
 
+let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、finally 清场后单点退出（修前 exit 在 try 内，finally 永不执行）
+const fixtureDirs: string[] = []; // [exit-finally-hygiene] mkFixture/场景建档登记——finally 统一清（原 try 内局部数组 finally 不可见＝死清单）
 try {
   process.env.CCR_PM_DUTY = "1";
   process.env.CCR_PM_DUTY_STALE_MS = "0";
@@ -151,7 +153,8 @@ try {
   process.env.CCR_ACCEPTANCE_DIR = mkdtempSync(join(tmpdir(), "ccr-p105-acc-"));
   const CFG = mkdtempSync(join(tmpdir(), "ccr-p105-cfg-"));
   process.env.CCR_CONFIG_FILE = join(CFG, "config.json");
-  const dirs: string[] = [CFG, process.env.CCR_ACCEPTANCE_DIR];
+  const dirs = fixtureDirs;
+  fixtureDirs.push(CFG, process.env.CCR_ACCEPTANCE_DIR);
 
   // ---------- L1 leader 模式回归：注入仍走 resumeAgent 落锚卡 ----------
   console.log("L1 leader 模式回归");
@@ -298,16 +301,19 @@ try {
   }
 
   console.log(`\nP105 pmwake target: ${pass} pass / ${fail} fail`);
-  process.exit(fail > 0 ? 1 : 0);
+  exitCode = fail > 0 ? 1 : 0;
 } finally {
+  // [exit-finally-hygiene] 目录捕获先于 env 恢复——修前恢复后再读 env 恒 undefined＝死清理，
+  // ccr-p105-acc-* 等每跑泄留（原 const dirs 残桩同步清置）
+  const cleanDirs = [process.env.CCR_ACCEPTANCE_DIR, process.env.CCR_CONFIG_FILE ? join(process.env.CCR_CONFIG_FILE, "..") : undefined];
   for (const k of prevEnv) {
     if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
   }
-  const dirs: string[] = [];
-  void dirs;
   // mkFixture 内登记的目录清理（简单扫 tmp 前缀，7 天清扫兜底，这里主动清）
-  for (const d of [process.env.CCR_ACCEPTANCE_DIR, process.env.CCR_CONFIG_FILE ? join(process.env.CCR_CONFIG_FILE, "..") : undefined]) {
+  for (const d of cleanDirs) {
     if (d) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
   }
+  for (const d of fixtureDirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
   rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-cmdentry-pin：钉扎根清场（P2-1 同款对称）
 }
+process.exit(exitCode);

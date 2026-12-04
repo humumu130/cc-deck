@@ -98,6 +98,7 @@ function applyBoardFrame(prev: ProjectBoard | undefined, gid: string, p: BoardUp
   return { ...base, entries: [...entries.values()], lessons: [...lessons.values()], frozen: p.delta.meta.frozen, updated_at: p.delta.meta.updated_at };
 }
 
+let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、finally 清场后单点退出（修前 exit 在 try 内，finally 永不执行）
 try {
   // ---------- 段 1：mgr 级 PROJECTS_UPDATED 形状 + 差分正确性 ----------
   console.log("S1 PROJECTS_UPDATED delta 形状");
@@ -427,12 +428,13 @@ try {
   await bridge.close();
 
   console.log(`M13-2 delta projection: ${pass}/${pass + fail} passed`);
-  process.exit(fail > 0 ? 1 : 0);
+  exitCode = fail > 0 ? 1 : 0;
 } catch (err) {
   console.error("FATAL", err);
-  process.exit(1);
+  exitCode = 1;
 } finally {
   try {
     rmSync(root, { recursive: true, force: true });
   } catch {}
 }
+process.exit(exitCode);

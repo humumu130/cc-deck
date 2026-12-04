@@ -45,6 +45,7 @@ function assert(cond: boolean, msg: string): void {
 const ENGINES = ["claude", "codex", "trae", "qwen-code", "codebuddy", "zcode"] as const;
 const CONSERV: Record<string, number> = { ask: 0, plan: 1, "edit-auto": 2, "full-auto": 3, forbidden: -1 };
 
+let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、finally 清场后单点退出（修前 exit 在 try 内，finally 永不执行）
 try {
   process.env.CCR_DATA_DIR = join(root, "data");
   process.env.CCR_ORG_DIR = join(root, "org");
@@ -343,12 +344,13 @@ try {
   }
 
   console.log(`P81-7 permission compat matrix: ${pass}/${pass + fail} passed`);
-  process.exit(fail > 0 ? 1 : 0);
+  exitCode = fail > 0 ? 1 : 0;
 } catch (err) {
   console.error("FATAL", err);
-  process.exit(1);
+  exitCode = 1;
 } finally {
   try {
     rmSync(root, { recursive: true, force: true });
   } catch {}
 }
+process.exit(exitCode);

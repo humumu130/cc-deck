@@ -233,7 +233,7 @@ async function main() {
     const b = loadBoard(gid);
     assert(existsSync(join(ORG, "dispatch-log.ndjson")) && b.entries.length >= 0, "组面/台账面无异常（收尾巡检）");
     console.log(`\nPASS: ${pass} passed, ${fail} failed`);
-    process.exit(fail > 0 ? 1 : 0);
+    return fail > 0 ? 1 : 0;
   } finally {
     process.env.CCR_ORG_DIR = prevOrg;
     if (prevTitleGen === undefined) delete process.env.CCR_NO_TITLE_GEN; else process.env.CCR_NO_TITLE_GEN = prevTitleGen;
@@ -246,4 +246,5 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error("套件炸了:", e); process.exit(1); });
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（ORG/DATA/WT_ROOT）必经
+main().then((c) => process.exit(c)).catch((e) => { console.error("套件炸了:", e); process.exit(1); });

@@ -38,6 +38,7 @@ function assert(cond: boolean, msg: string): void {
   }
 }
 
+let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、finally 清场后单点退出（修前 exit 在 try 内，finally 永不执行）
 try {
   process.env.CCR_STORAGE_READ_MODE = "json"; // 显式钉档（SQLITE-FLIP 后缺省=sqlite，fixture 是 json 形态——缺省读空库 dispatchWorker 域九红；75-R 回归发现的漏网连带面）
   process.env.CCR_DATA_DIR = join(root, "data");
@@ -450,12 +451,13 @@ try {
   }
 
   console.log(`P81-2/P81-5 permission wiring: ${pass}/${pass + fail} passed`);
-  process.exit(fail > 0 ? 1 : 0);
+  exitCode = fail > 0 ? 1 : 0;
 } catch (err) {
   console.error("FATAL", err);
-  process.exit(1);
+  exitCode = 1;
 } finally {
   try {
     rmSync(root, { recursive: true, force: true });
   } catch {}
 }
+process.exit(exitCode);

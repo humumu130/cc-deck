@@ -248,7 +248,7 @@ async function main() {
     }
 
     console.log(`\nPASS: ${pass} passed, ${fail} failed`);
-    process.exit(fail > 0 ? 1 : 0);
+    return fail > 0 ? 1 : 0;
   } finally {
     process.env.CCR_ORG_DIR = prevOrg;
     if (prevTitleGen === undefined) delete process.env.CCR_NO_TITLE_GEN; else process.env.CCR_NO_TITLE_GEN = prevTitleGen;
@@ -258,7 +258,9 @@ async function main() {
     if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT; else process.env.CCR_WT_ROOT = prevWtRoot;
     rmSync(ORG, { recursive: true, force: true });
     rmSync(DATA, { recursive: true, force: true });
+    rmSync(WT_ROOT, { recursive: true, force: true }); // [exit-finally-hygiene] 补清（prreview 同款对称，修前漏）
   }
 }
 
-main().catch((e) => { console.error("套件炸了:", e); process.exit(1); });
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（ORG/DATA）必经
+main().then((c) => process.exit(c)).catch((e) => { console.error("套件炸了:", e); process.exit(1); });

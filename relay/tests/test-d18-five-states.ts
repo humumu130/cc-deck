@@ -45,6 +45,7 @@ const legacy = {
 };
 writeFileSync(boardPath, JSON.stringify(legacy, null, 2) + "\n");
 
+let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、finally 清场后单点退出（修前 exit 在 try 内，finally 永不执行）
 try {
   process.env.CCR_ORG_DIR = orgDir;
   // W-BOARD-FATE-A 读切库：S1/S2 锁的是 json 读路径的惰性迁移**文件副作用**（冷备份+盘上
@@ -150,10 +151,11 @@ try {
   assert(webSrc.includes('e.status || "backlog"'), "web-console 无 status 兜底归 backlog（M13-3 按值分组兜底位升级）");
 
   console.log(`\nD18 five states: ${pass}/${pass + fail} passed`);
-  process.exit(fail > 0 ? 1 : 0);
+  exitCode = fail > 0 ? 1 : 0;
 } catch (err) {
   console.error("FATAL", err);
-  process.exit(1);
+  exitCode = 1;
 } finally {
   try { rmSync(root, { recursive: true, force: true }); } catch {}
 }
+process.exit(exitCode);

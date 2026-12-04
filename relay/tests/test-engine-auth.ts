@@ -70,6 +70,7 @@ const SAVED: Record<string, string | undefined> = {};
 for (const k of ENV_KEYS) { SAVED[k] = process.env[k]; delete process.env[k]; }
 const restoreEnv = () => { for (const k of ENV_KEYS) { if (SAVED[k] === undefined) delete process.env[k]; else process.env[k] = SAVED[k]; } };
 
+let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、finally 清场后单点退出（修前 exit 在 try 内，finally 永不执行）
 try {
   // ---------- P1 codex：认配置优先（中转 token 不误报）+ 登录探测 + fail-open ----------
   section("P1 codex 认配置优先与登录探测");
@@ -270,9 +271,10 @@ try {
     "P4j relay 半清位锚：回合成功清 needs_auth 标记（onTurnEnd ok 分支）");
 
   console.log(`\n${pass} passed, ${fail} failed`);
-  process.exit(fail > 0 ? 1 : 0);
+  exitCode = fail > 0 ? 1 : 0;
 } finally {
   restoreEnv();
   rmSync(BIN, { recursive: true, force: true });
   rmSync(HOME, { recursive: true, force: true });
 }
+process.exit(exitCode);

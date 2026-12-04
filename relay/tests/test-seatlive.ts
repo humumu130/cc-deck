@@ -231,10 +231,11 @@ async function main() {
     }
 
     console.log(`\nseatlive: ${pass}/${pass + fail}${fail ? "（有红）" : ""}`);
-    process.exit(fail ? 1 : 0);
+    return fail ? 1 : 0;
   } finally {
     delete process.env.CCR_SEAT_TURN_GAP_MIN;
     for (const d of dirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力 */ } }
   }
 }
-void main();
+// [exit-finally-hygiene] exit 上提：main() 返回退出码、模块底单点退出——finally 清场（dirs）必经
+main().then((c) => process.exit(c));
