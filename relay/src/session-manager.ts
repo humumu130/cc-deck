@@ -6546,8 +6546,13 @@ ${lines.join("\n")}
         if (!r.ok) throw new Error(r.error ?? "外部会话注入失败");
       } else if (t) {
         if (this.suppressAutoResume(t, "唤醒卡", prompt)) {
-          this.emitChainAudit("wake-card", `唤醒卡 ${batch.length} 条 → ${targetId.slice(0, 8)}（熔断/停放：入 unacked 补投账——手动恢复即达）`);
-          return;
+          // P1-1（r2 审查返修）：入账≠投达。unacked 补投账照入（suppressAutoResume 已
+          // 落账——resume 成功即 flush 补投），但补投触发边=下一次 resume 成功，无定时器
+          // 自发重试——parked-pinned 且再无后续唤醒边时无限期不达；原实现静默 return 被
+          // service 视为注入成功（闭合 deliveredAt＋摘手机腿）→ 事实静默丢失。改抛错走
+          // 注入失败路径：手机腿本拍回落兜底（必达），unacked 账保留（resume 后补投——
+          // 先到先投，双达可接受、丢失不可接受）。
+          throw new Error("唤醒目标熔断/停放（卡已入 unacked 补投账随恢复补投，本拍未注入——手机腿兜底）");
         }
         this.resumeAgent(this.require(targetId), prompt);
       } else {
@@ -7449,7 +7454,7 @@ ${lines.join("\n")}
       this.appendDutyRound({
         feed_id: feedId, feed_generation: generation, trigger: [trigger],
         result: "sleep", reason: s1.s1 ? "s1_covered" : verdict.reason, blocked: verdict.blocked, observed, from,
-        ...(s1.s1 ? { detail: `S1 打盹（v8-M1）：三判据满足（${s1.why}）——期望账守夜，零注入零回合；唤醒边沿=W1 回报/W2 规则 fire/W4 手动` } : {}),
+        ...(s1.s1 ? { detail: `S1 打盹（v8-M1）：三判据满足（${s1.why}；基础睡因 ${verdict.reason}）——期望账守夜，零注入零回合；唤醒边沿=W1 回报/W2 规则 fire/W4 手动` } : {}), /* P3-5（r2）：detail 带原 reason（all_running/blocked/empty 被 s1_covered 覆写后，DL-P0-3 分档账单仍可辨基础睡因） */
       });
       // duty R2 P2-B（1102 双审 B）：挂起期感知面——user_confirm 在场且最老卡龄达阈值
       // →通知面升级提醒（此前挂起态零通知：dismiss/漏看后静默永续；pm_parked/resume_breaker
@@ -10967,6 +10972,11 @@ ${lines.join("\n")}
       } catch { contCardId = null; /* 复用查找尽力而为：失败回落新卡路径 */ }
     }
     const taskRefId = input.gid ? (input.entry_id ?? contCardId ?? `t-${randomUUID().slice(0, 8)}`) : "";
+    // P2-3（r2 审查返修）：claimEntryId 声明提升到函数级——题名接卡（boardfix 刀1）在
+    // 建卡段赋值 stale.id，实建卡 id 与 taskRefId 分叉（无 entry_id＋题名命中时
+    // taskRefId=新生成 t-xxxx 而落板卡 id=stale.id）；arm 锚移至 throw 面后（P2-2）
+    // 需在此域可见，锚定收敛 contCardId ?? claimEntryId ?? taskRefId 消费。
+    let claimEntryId = input.entry_id;
     const taskRefHead = taskRefId
       ? `[task_ref:${taskRefId}] [gid:${input.gid}] ${truncate(input.title?.trim() || input.prompt.split("\n")[0] || "", 60)}\n`
       : "";
@@ -11225,7 +11235,7 @@ ${lines.join("\n")}
       // 归一题名匹配同组 backlog 陈卡（R2/R3 续单经 leader-dispatch 不带 entry_id，
       // 旧路径必开新卡=同题双卡+旧卡 dispatch_id 悬空停积）。命中旧卡走认领分支接回
       // （新 dispatch_id 写入+note 留痕续单），题名不匹配才开新卡。
-      let claimEntryId = input.entry_id;
+      // （claimEntryId 声明已提升至 taskRefId 旁——P2-3 arm 锚收敛消费）
       if (!claimEntryId) {
         try {
           // boardfix R3（A 审 1.1/B 审 P3-1）：题名键与建卡文本同口径截 60——无题名派单
@@ -11297,12 +11307,8 @@ ${lines.join("\n")}
         : // W-TASKFLOW task_ref：新卡带预生成 id（与 prompt 头注入的 [task_ref:...] 同键）
           { id: taskRefId, text: input.title?.trim() || input.prompt.split("\n")[0].slice(0, 60), status: "claimed", owner_session: sessionId, dispatch_id: dispatchId, ...(input.priority ? { priority: input.priority } : {}), ...(input.parent_id ? { parent_id: input.parent_id } : {}) }); /* #G3：priority/parent_id 透传建卡（认领模式既有卡不动富字段——只新卡带；改卡走显式 upsert）；W-ORPHANCARD 刀一：contCardId 路径上方已 upsert 复用——此处跳过防双写 */
       this.emitBoard(input.gid);
-      // v8-M1 E3 arm-on-dispatch（建卡成功边——任务书指定挂点，与 approval-pm-replant/
-      // relfix-gateorder 两在途单的区域分离）：建卡/接卡落定后 arm 期望规则（板卡
-      // submitted 即回报、超窗兜底触达、wake=both 唤醒 Leader）。随手办/无 gid 天然
-      // 不进（外层 if (input.gid)）；arm 失败不阻断派单（S1 因覆盖缺口不进=多醒方向）。
-      const expectRuleId = this.armExpectationRule({ gid: input.gid, taskRef: taskRefId, dispatchId, workerSid: sessionId, title: input.title });
-      if (expectRuleId) this.attachExpectationRule(sessionId, dispatchId, expectRuleId);
+      // v8-M1 E3 arm-on-dispatch 已移位至 worktree 锁 throw 面之后（P2-2，r2 审查返修）——
+      // 见 return 前注释。
     }
     if (input.title?.trim()) this.setTitleOverride(sessionId, input.title.trim().slice(0, 40)); // 1013 用户令：会话名不带 [立项档] 前缀（档位在项目数据里，名字保持干净）
     // 徽标帧：create 的 SESSION_CREATED 早于归属字段写入（同 tick 内），补一帧部分
@@ -11342,6 +11348,24 @@ ${lines.join("\n")}
         } catch { /* 尽力而为 */ }
         throw new Error(`worktree 被他单活锁占用（原子认领判负）: ${input.worktree}`);
       }
+    }
+    // v8-M1 E3 arm-on-dispatch（建卡成功边——任务书指定挂点，与 approval-pm-replant/
+    // relfix-gateorder 两在途单的区域分离）：板卡 submitted 即回报、超窗兜底触达、
+    // wake=both 唤醒 Leader。随手办/无 gid 天然不进（外层 if (input.gid)）；arm 失败
+    // 不阻断派单（S1 因覆盖缺口不进=多醒方向）。
+    // P2-2（r2 审查返修）：arm/attach 置于全部 throw 面之后——原位（建卡直后）先于
+    // worktree 锁判负 throw：卡已 claimed、规则已 armed、在途记录已登记，throw 后无
+    // cancel/退卡收口 → ①幽灵规则空等 expires 一声⏰噪声；②expectationCoverage 记
+    // covered → S1 可在幻影单上 s1_covered 入睡；③retry 单变体（台账已有终态行、
+    // running 行未及写）后续收口被 S3-CAS continue 跳过 → cancelExpectationRule 永不
+    // 执行。移位后锁判负=未 arm（覆盖不闭合，S1 不进——fail-safe 恒多醒方向）。
+    // P2-3（r2 审查返修）：arm 锚=实际落板卡 id 收敛（contCardId ?? claimEntryId ??
+    // taskRefId）——题名接卡形态实建卡 id=stale.id 而 taskRefId=全新 t-xxxx，锚新 id
+    // → facts `text｜stale.id` 永不 contains → 该形态 W2 唤醒边恒死（弱锚修复只修了
+    // facts 拼接侧，没修 arm 侧 id 分叉）。
+    if (input.gid) {
+      const expectRuleId = this.armExpectationRule({ gid: input.gid, taskRef: contCardId ?? claimEntryId ?? taskRefId, dispatchId, workerSid: sessionId, title: input.title });
+      if (expectRuleId) this.attachExpectationRule(sessionId, dispatchId, expectRuleId);
     }
     // P81-9 off：permission 回显键停发——旧 relay ACK 无此键（三态矩阵「新客户端×旧
     // relay」wire 基准），conditional spread 与 SNAPSHOT 摘要出口同口径

@@ -151,13 +151,18 @@ export interface ArmWakeupInput {
 }
 
 export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): WakeupRule {
+  // P3-4（r2）：expiresInMs 非有限值（Infinity/NaN）防御——now+Infinity 落盘时
+  // JSON.stringify→null（重载后永不过期）；负数同滤（倒挂窗=arm 即过期一声⏰噪声）。
+  // 零窗（0）按意图直通：expiresAt=now=创建即满窗（下一拍 expire 兜底——显式零窗
+  // 语义）。绝对值 expiresAt 显式给出时不在此面。
+  const eim = input.expiresInMs !== undefined && Number.isFinite(input.expiresInMs) && input.expiresInMs >= 0 ? input.expiresInMs : undefined;
   return {
     id: "wk-" + now.toString(36) + "-" + randomUUID().slice(0, 8),
     createdAt: now,
     createdBy: input.createdBy,
     predicate: input.predicate,
     triggerAfterMs: input.triggerAfterMs,
-    expiresAt: input.expiresAt ?? (input.expiresInMs !== undefined ? now + input.expiresInMs : undefined),
+    expiresAt: input.expiresAt ?? (eim !== undefined ? now + eim : undefined),
     title: input.title.slice(0, 120),
     body: input.body.slice(0, 500),
     level: input.level,
@@ -165,6 +170,22 @@ export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): 
     state: "armed",
     checks: 0,
   };
+}
+
+// ---------- env 数值安全解析（P3-4，r2 审查返修） ----------
+/** 旧 `Number(env) || def` 三洞：①负数 truthy 直通（WAKE_GAP 负=频控恒假全关；
+ * EXPECT_BASE/MIN 负=triggerAfter/expires 倒挂，arm 即过期一声⏰噪声）；②显式 "0"
+ * 的关频控/关窗意图被 falsy 静默回缺省；③"Infinity" 直通 → expiresAt=Infinity，
+ * JSON.stringify(Infinity)=null 落盘 → 重载后永不过期＋注入体文案「预计工期
+ * Infinitymin」。统一口径：undefined/空/非数字/负数/非有限（NaN/Infinity）→ 回落
+ * 缺省；显式 "0" 按意图返回（0 语义各消费位自定义：GAP=关频控、CHECK=关服务、
+ * RETRY=不重试窗、EXPECT=零窗立即兜底）。 */
+export function envMs(name: string, def: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return def;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return def;
+  return n;
 }
 
 // ---------- 服务（周期评估 + 外发） ----------
@@ -224,8 +245,8 @@ export class WakeupService {
 
   start(): void {
     if (this.timer) return;
-    const ms = this.opts.checkMs ?? (Number(process.env.CCR_WAKEUP_CHECK_MS) || 30_000);
-    if (ms <= 0) return; // 0=显式关
+    const ms = this.opts.checkMs ?? envMs("CCR_WAKEUP_CHECK_MS", 30_000);
+    if (ms <= 0) return; // 0=显式关（P3-4：负数已回落缺省，不再误当「关」处理）
     this.timer = setInterval(() => void this.tick(), ms);
     this.timer.unref?.();
   }
@@ -280,7 +301,7 @@ export class WakeupService {
     let gaveUp = 0;
     try {
       const now = (this.opts.now ?? Date.now)();
-      const retryMs = this.opts.retryMs ?? (Number(process.env.CCR_WAKEUP_RETRY_MS) || 86_400_000);
+      const retryMs = this.opts.retryMs ?? envMs("CCR_WAKEUP_RETRY_MS", 86_400_000);
       const rules = loadWakeupRules(this.opts.dataDir);
       let dirty = false;
       let facts: WakeupFacts | null = null;
@@ -327,16 +348,20 @@ export class WakeupService {
       if (dirty) saveWakeupRules(this.opts.dataDir, rules);
       // ---- E1 wake-session 注入腿（v8-M1）：本拍 fire 的 wake=pm/both 规则聚合一次注入
       // Leader（同窗多事实 digest 合并）；频控=同目标 ≥wakeGapMs（默认 60s——通知面频控
-      // 扩到注入面）。注入成功（或频控并窗）的 pm 规则从手机 outbound 摘除（注入腿替代
-      // 手机腿）；注入失败/回调缺席保留手机外发（触达降级不静默，双投先到先投）。
-      // 「频控并窗」计投达：目标 60s 内刚被注入过，候选 digest 会在下一次唤醒重推导——
-      // 事实未丢，只是并进上一窗（§3.1 M4 频控口径）。 ----
+      // 扩到注入面）。注入成功的 pm 规则从手机 outbound 摘除（注入腿替代手机腿）；
+      // 注入失败/回调缺席/频控并窗保留手机外发（触达降级不静默，双投先到先投）。
+      // P1-1（r2 审查返修）：并窗≠投达。原实现把并窗 pm 规则记投达（摘手机腿＋闭合
+      // deliveredAt）→ 事实既没进 Leader 会话也没进手机——静默丢失且账面记已投达；
+      // 「digest 下次唤醒重推导」辩护不成立（leader-duty 候选仅 receipt/dispatch/todo/
+      // stale_doing/worker_done 五类，board submitted 等事实不在重推导面）。修法=并窗
+      // 视为本拍注入未发生，pm 规则回落手机腿必达兜底（同注入失败路径——「失败回落
+      // 手机兜底」既有语义；桥侧限流天然节流，必达重试保证终达，窗尽转 PUSH-GAVEUP
+      // 报告行——降级不静默）。 ----
       const wakeDelivered = new Set<string>();
       if (wakeFired.length > 0) {
-        const gap = this.opts.wakeGapMs ?? (Number(process.env.CCR_WAKEUP_WAKE_GAP_MS) || 60_000);
+        const gap = this.opts.wakeGapMs ?? envMs("CCR_WAKEUP_WAKE_GAP_MS", 60_000);
         if (now - this.lastWakeInjectAt < gap) {
-          for (const r of wakeFired) if (r.wake === "pm") wakeDelivered.add(r.id);
-          this.opts.report?.(`WAKE-THROTTLED ${wakeFired.length} 条规则并窗（目标 ${Math.round(gap / 1000)}s 内已注入——digest 合并，不二次叫醒）`);
+          this.opts.report?.(`WAKE-THROTTLED ${wakeFired.length} 条规则并窗（目标 ${Math.round(gap / 1000)}s 内已注入，不二次叫醒）——pm 档回落手机腿必达兜底（并窗≠投达）`);
         } else if (!this.opts.wake) {
           this.opts.report?.(`WAKE-NOLEG ${wakeFired.length} 条 pm/both 规则 fire 但注入腿缺席（回调未装配）——手机腿兜底`);
         } else {
@@ -377,8 +402,9 @@ export class WakeupService {
           fn(rule);
           ddirty = true;
         };
-        // E1（v8-M1）：注入腿投达/并窗的 pm 规则闭合必达位（会话面投达——不落
-        // deliveryAttempts：那是手机外发尝试的观测位，注入腿无尝试语义）
+        // E1（v8-M1）：注入腿真注入成功的 pm 规则闭合必达位（会话面投达——不落
+        // deliveryAttempts：那是手机外发尝试的观测位，注入腿无尝试语义。P1-1 后
+        // 并窗路径不再进本集：并窗≠投达，手机腿必达兜底）
         for (const id of wakeDelivered) {
           apply(id, (rule) => {
             rule.deliveredAt = now;
@@ -439,8 +465,8 @@ export function expectationArmParams(
   opts: { dispatchId: string; workerSid: string; title?: string; baseMs?: number; minMs?: number },
   now: number = Date.now(),
 ): ArmWakeupInput {
-  const baseMs = opts.baseMs ?? (Number(process.env.CCR_EXPECT_BASE_MS) || 90 * 60_000); // 预计工期：缺省 90min（worker 批常态）
-  const minMs = opts.minMs ?? (Number(process.env.CCR_EXPECT_MIN_MS) || 5 * 60_000); // 最小工期：缺省 5min（防创建即满足）
+  const baseMs = opts.baseMs ?? envMs("CCR_EXPECT_BASE_MS", 90 * 60_000); // 预计工期：缺省 90min（worker 批常态）。P3-4：显式 0 按意图=零预计窗（立即兜底）
+  const minMs = opts.minMs ?? envMs("CCR_EXPECT_MIN_MS", 5 * 60_000); // 最小工期：缺省 5min（防创建即满足）。P3-4：显式 0 按意图=无自反防护窗
   const k = 3; // K=3 口径（设计 §3.1 M3）
   const t = (opts.title ?? "").slice(0, 40);
   return {
