@@ -19,7 +19,7 @@ import { EventBus } from "./event-bus.js";
 import { SessionManager } from "./session-manager.js";
 import { startServer, startAcceptanceCloudPoll } from "./ws-server.js";
 import { PatrolModule } from "./patrol.js";
-import { WakeupService } from "./wakeup.js"; // T1 条件唤醒基建（DEV-43）
+import { WakeupService, envMs } from "./wakeup.js"; // T1 条件唤醒基建（DEV-43）；envMs=P2-2 装配日志真值收口（与 wakeup.ts 服务腿同源，防 Number()|| 口径分叉）
 import { setWakeupService } from "./wakeup-api.js"; // T1：/api/wakeup 消费登记
 import { pushCloudAlertAll } from "./cloud-push.js"; // P0-3/DL-P1-5：云桥直推外发单口
 import { listBoards } from "./projects.js"; // T1 facts：板卡状态谓词数据源
@@ -879,7 +879,11 @@ if (process.env.CCR_WAKEUP !== "0") {
   });
   wakeupSvc.start();
   setWakeupService(wakeupSvc); // ws-server /api/wakeup 消费（HTTP 创建/列表/取消）＋v8-M1 E3/S1 期望账（session-manager 经 getWakeupService 取用）
-  console.log(`[wakeup] 条件唤醒已装配（周期 ${Number(process.env.CCR_WAKEUP_CHECK_MS) || 30_000}ms，必达窗 ${Math.round((Number(process.env.CCR_WAKEUP_RETRY_MS) || 86_400_000) / 3_600_000)}h，wake 腿=on（v8-M1），/api/wakeup 可用）`);
+  // P2-2 日志真值收口：两键改经 envMs 单源解析（与 wakeup.ts:252/:308 服务腿同式同缺省）——
+  // 旧 Number(env)||def 与服务腿分叉：显式 "0"（envMs 按意图返 0=关服务）被 || 回缺省报
+  // 30000ms；负数（envMs 落缺省）被 Number 直通报 -5000ms。构造位不传 opts.checkMs/
+  // retryMs，服务腿自读 envMs——此处直读同键同缺省即严格同值。
+  console.log(`[wakeup] 条件唤醒已装配（周期 ${envMs("CCR_WAKEUP_CHECK_MS", 30_000)}ms，必达窗 ${Math.round(envMs("CCR_WAKEUP_RETRY_MS", 86_400_000) / 3_600_000)}h，wake 腿=on（v8-M1），/api/wakeup 可用）`);
 } else {
   console.log("[wakeup] CCR_WAKEUP=0——条件唤醒禁用（/api/wakeup 回 503）");
 }

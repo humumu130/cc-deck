@@ -57,8 +57,8 @@ function takeOverStale(worktree: string, full: WorktreeLock): LockAcquireResult 
   const body = JSON.stringify(full, null, 2) + "\n";
   let tmpDir = "";
   try {
-    // mkdtemp 目录句柄必须保留到 finally 整目录删（对齐下方 acquireWorktreeLock :83/:98
-    // 正确写法）——旧写法只 rmSync 内层文件，rename 后文件已移走、目录成空壳留存：
+    // mkdtemp 目录句柄必须保留到 finally 整目录删（对齐下方 acquireWorktreeLock :88/:103
+    // 正确写法——#254 合入后行号勘误，提交时以实树复核）——旧写法只 rmSync 内层文件，rename 后文件已移走、目录成空壳留存：
     // 每次陈锁接管泄一只空 wtlock-* 目录（w-exit-finally-hygiene 遗留#1，TMPDIR 实测
     // 曾积 166 只）。rmSync force 幂等，对空壳/半写态均无害。
     tmpDir = mkdtempSync(join(tmpdir(), "wtlock-"));
