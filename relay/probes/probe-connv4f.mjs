@@ -26,14 +26,14 @@ for (let i = 0; i < 40 && !(await ev(`typeof window.__ccDeck005ConnPool === "fun
 if (!(await ev(`typeof window.__ccDeck005ConnPool === "function"`))) { console.log("FATAL: hook 未挂（IIFE 未完成）"); process.exit(1); }
 const base = { relay_name:"本机 relay", token_valid:true, homedir:"/Users/u", sessions:[], logs:{}, notifications:[], pending_user_actions:[], org_confirms:[], acceptances:[], projects:[], receipts:[] };
 const snap = (relays) => ev(`window.__ccDeck005Frames.emit({kind:"frame",source:"lan",frame:${JSON.stringify({type:"SNAPSHOT",payload:{...base,acct_relays:relays}})}})`);
-const srcRows = () => ev(`JSON.stringify([...document.querySelectorAll(".queue-source [data-source-menu] .source-option[data-src-key]")].map(el=>({key:el.dataset.srcKey,choice:el.dataset.sourceChoice,name:el.querySelector("strong")?.textContent,sub:el.querySelector("small")?.textContent,off:el.classList.contains("src-off"),active:el.classList.contains("active"),tag:[...el.querySelectorAll(".tag")].map(t=>t.textContent)})))`);
+const srcRows = () => ev(`JSON.stringify([...document.querySelectorAll(".windowbar-source [data-source-menu] .source-option[data-src-key]")].map(el=>({key:el.dataset.srcKey,choice:el.dataset.sourceChoice,name:el.querySelector("strong")?.textContent,sub:el.querySelector("small")?.textContent,off:el.classList.contains("src-off"),active:el.classList.contains("active"),tag:[...el.querySelectorAll(".tag")].map(t=>t.textContent)})))`);
 const pool = () => ev(`JSON.stringify(window.__ccDeck005ConnPool())`);
 const clickRow = (key) => ev(`(() => { const el = document.querySelector('.source-option[data-src-key="${key}"]'); if (el) el.click(); return String(!!el); })()`);
 
 // ④ 单源简洁态（fresh 页：无登录/无云链/无配对——下拉=本机+添加，无聚合行无箭头无多源行）
 {
   const rows = await srcRows();
-  const simple = await ev(`JSON.stringify({ src: document.querySelectorAll(".source-option[data-src-key]").length, agg: !!document.querySelector('.source-option[data-source-choice="aggregate"]'), cloudRow: !!document.querySelector('.source-option[data-source-choice="cloud"]'), chev: !!document.querySelector(".queue-source .src-chev"), local: !!document.querySelector('.queue-source .source-option[data-source-choice="local"]'), add: !!document.querySelector(".queue-source [data-source-add]") })`);
+  const simple = await ev(`JSON.stringify({ src: document.querySelectorAll(".source-option[data-src-key]").length, agg: !!document.querySelector('.source-option[data-source-choice="aggregate"]'), cloudRow: !!document.querySelector('.source-option[data-source-choice="cloud"]'), chev: !!document.querySelector(".windowbar-source .src-chev"), local: !!document.querySelector('.windowbar-source .source-option[data-source-choice="local"]'), add: !!document.querySelector(".windowbar-source [data-source-add]") })`);
   const s = JSON.parse(simple);
   ok(s.src === 0 && rows === "[]" && !s.agg && !s.chev && s.local && s.add, `④单源简洁态：零多源行+无聚合行+无箭头+本机行/添加钮在（${simple}）`);
   ok(!s.cloudRow, "④退役锚：data-source-choice=\"cloud\" 单行形态全 DOM 无残留");
@@ -47,10 +47,10 @@ await wait(1000);
   ok(rows.length === 3 && rows.map(r=>r.key).join(",") === "acct:rl-a,acct:rl-b,acct:rl-c" && rows.map(r=>r.name).join(",") === "A机,B机,C机", `①行数=源数+在线名字序（${rows.map(r=>r.name).join(",")}——乱序注入自排）`);
   ok(rows.every(r=>r.choice==="acct" && r.tag.includes("账号") && !r.off), "①行 anatomy：choice=acct+账号小标+在线态（无灰显）");
   const hosts = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll(".source-switcher [data-source-menu]")].map(m=>m.querySelectorAll(".source-option[data-src-key]").length))`));
-  ok(hosts.length >= 5 && hosts.every(n=>n===3), `①五宿主同构（${hosts.length} 个 switcher 各 ${hosts.join("/")} 行——桌面 queue-source+mobile B7 全覆盖）`);
-  const order = JSON.parse(await ev(`JSON.stringify([...document.querySelector(".queue-source [data-source-menu]").querySelectorAll(".source-option")].map(el=>el.dataset.srcKey||el.dataset.sourceChoice))`));
+  ok(hosts.length >= 5 && hosts.every(n=>n===3), `①五宿主同构（${hosts.length} 个 switcher 各 ${hosts.join("/")} 行——桌面 windowbar-source+mobile B7 全覆盖）`);
+  const order = JSON.parse(await ev(`JSON.stringify([...document.querySelector(".windowbar-source [data-source-menu]").querySelectorAll(".source-option")].map(el=>el.dataset.srcKey||el.dataset.sourceChoice))`));
   ok(order[0]==="local" && order[order.length-1]==="aggregate" && order.filter(x=>x.startsWith("acct:")).length===3, `①落位：本机→三源行→聚合殿后（${order.join(" | ")}）`);
-  ok(await ev(`!!document.querySelector(".queue-source .src-chev")`), "①纯 acct 场景箭头在场（批F 判据扩容——同账号在线源也是第二源）");
+  ok(await ev(`!!document.querySelector(".windowbar-source .src-chev")`), "①纯 acct 场景箭头在场（批F 判据扩容——同账号在线源也是第二源）");
 }
 // ② 点击切换：fg 切池建+active 随视角+再切旧源留池（预热=不断后台）
 {
@@ -65,7 +65,7 @@ await wait(1000);
   const rows2 = JSON.parse(await srcRows());
   ok(s2.fg === "acct:rl-a" && s2.pool.includes("acct:rl-b") && s2.warm === "acct:rl-b", `②切 A：B 留池成预热位（${JSON.stringify(s2)}——池化切换不断后台）`);
   ok(rows2.find(r=>r.key==="acct:rl-a")?.active === true, "②active 跟手：A 行亮");
-  const trig = await ev(`document.querySelector(".queue-source [data-current-source]")?.textContent || ""`);
+  const trig = await ev(`document.querySelector(".windowbar-source [data-current-source]")?.textContent || ""`);
   ok(!!trig && trig !== "本机" && trig !== "当前源", `⑤trigger 回归：视角源文本=「${trig}」（现逻辑——mock 无快照回落桥地址形态，非恒显本机）`);
 }
 // ③ 离线灰显：第二帧丢弃 rl-c → union 落 offline（灰显+上次在线副行+排序殿后）仍可点（冷连）

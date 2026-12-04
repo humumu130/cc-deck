@@ -79,7 +79,7 @@ ok(s1b.hasStandby && s1b.afName === "st-standby-breathe" && s1b.afDur === "3.6s"
 // ---------- ④ 注入态频率锚（conn-wait/ndot/wait-dot） ----------
 console.log("④ 注入态频率锚：");
 await ev(`(() => {
-  const host = document.querySelector(".queue-source") || document.body;
+  const host = document.querySelector(".windowbar-source") || document.body;
   const cw = document.createElement("span"); cw.className = "source-conn conn-wait"; cw.textContent = "◈"; host.appendChild(cw);
   const grp = document.createElement("div"); grp.className = "ngrp"; const nd = document.createElement("span"); nd.className = "ndot r np-pulse"; grp.appendChild(nd); document.body.appendChild(grp);
   const wc = document.createElement("div"); wc.className = "wait-card"; const wd = document.createElement("span"); wd.className = "wait-dot"; wc.appendChild(wd); document.body.appendChild(wc);

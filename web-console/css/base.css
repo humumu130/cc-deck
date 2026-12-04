@@ -33,7 +33,7 @@
     /* W-WBARSLIM（1109 三路裁决案② D10 下沉）三退役：
        ①hint 域提示位退役（session 已走第三列 head-sub，team/project 内容本就在场=死位实证）；
        ②顶栏常驻刷新钮退役（迁源菜单「重新连接」项+断连态连接点按重连——就近 affordance）；
-       ③源胶囊 windowbar 专设规则退役（W-SRCPILL 1109 晚用户实锤：宿主回 windowbar 全局位——源=全局概念跨页常驻，.queue-source 类名随宿主走、规则见下段；
+       ③源胶囊 windowbar 专设规则退役（W-SRCPILL 1109 晚用户实锤：宿主回 windowbar 全局位——源=全局概念跨页常驻，容器正名 .windowbar-source（datasrc-strata，会话侧栏时代旧类名随之退役）、规则见下段；
          连接态色随迁接全局轴 --done/--working/--error，浅色双主题在位=B 路 P0×2 根治）。
        spin 两 keyframes 保留——新宿主菜单重连项复用。 */
     @keyframes wrefSpinKf { to { transform: rotate(360deg); } }
@@ -42,9 +42,9 @@
        W-WBARSLIM：B 路 P1-3——下行 :79 同选择器后置覆盖本 hover，此处删旧行；ink 键沿用 */
     .windowbar-winbtns button { color: var(--windowbar-ink); }
     /* D11 就地 reduce 降级（自闭合块，勿入尾段——3207 未闭合地雷）：旋转/呼吸动画全停
-       W-WBARSLIM：消费者随宿主迁——重连项 spin（.source-reconnect）+侧栏头 conn-wait 呼吸 */
+       W-WBARSLIM：消费者随宿主——重连项 spin（.source-reconnect）+源胶囊 conn-wait 呼吸 */
     @media (prefers-reduced-motion: reduce) {
-      .source-reconnect.busy .icon-inline, .source-reconnect .icon-inline.spin-once, .queue-source .source-conn.conn-wait { animation: none !important; }
+      .source-reconnect.busy .icon-inline, .source-reconnect .icon-inline.spin-once, .windowbar-source .source-conn.conn-wait { animation: none !important; }
     }
     /* #158-②③ windowbar 桌面化：Tauri 壳内真拖拽区+Windows 三钮（浏览器保持原型装饰零变化） */
     .windowbar { user-select: none; -webkit-user-select: none; }
@@ -109,24 +109,25 @@
     .icon-inline { display: inline-block; width: 16px; height: 16px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .icon-inline use[href="#icon-users"], .icon-status use[href="#icon-users"] { fill: currentColor; stroke: none; }
     .source-switcher { position: relative; z-index: 5; border-radius: 8px; background: var(--source-switcher-bg); }
-    /* ===== W-WBARSLIM（1109 三路裁决案② D10 下沉）：源胶囊宿主=会话侧栏头 =====
-       Slack workspace 同构：源=会话列表的限定词，贴列表顶（queue-head 之上独立行——235px
-       侧栏内源名+连接点+未连接后缀有完整呼吸，不挤标题行）。裸形态沿 1102 用户拍板（无框
+    /* ===== 源胶囊宿主=windowbar（W-SRCPILL 1109 晚用户实锤回迁：源=全局概念须跨页常驻） =====
+       沿革：W-WBARSLIM 曾迁会话侧栏头（Slack workspace 同构——源=会话列表限定词，235px 侧栏
+       内呼吸），1109 当晚回迁后侧栏语境退役（margin-bottom 让位；.queue overflow 防裁不再触发
+       ——JS placeSourceMenu 守卫留存兜底），形态规则随宿主沿用：裸形态沿 1102 用户拍板（无框
        无底色，hover 软底）；连接态色接全局轴（--done/--working/--error/--faint，tokens.css
        双主题在位——B 路 P0-1 浅色三态点全数 <3:1 的覆写缺口与 P0-2 两套黄漂移由此根治：
        不再有 windowbar 专设 dot token）；conn-fail=--error 红（B 路 P2-3：与移动 sourcebar
        五壳同色系，双壳不同步随迁归一，且 fail 与 wait 呼吸态拉开）；断连态点连接图标=重连
-       affordance（settings-domain click 分支）。菜单 276px 会被 .queue overflow:hidden 横裁
-       ——JS placeSourceMenu 对 .queue 内宿主开菜单改 fixed 定位。 */
-    .queue-source { display: flex; align-items: center; min-width: 0; } /* W-SRCPILL：宿主回 windowbar（用户实锤全局位）——margin-bottom 侧栏头语境退役，横向间距由 .windowbar gap 承担；首内容距交通灯 ≥28px 让位律天然合规 */
-    .queue-source .source-switcher { margin-right: 0; background: transparent; } /* 顶栏语境 ghost 延续（1102 裸形态语义） */
-    .queue-source .source-trigger { min-height: 28px; gap: 8px; padding: 0 6px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: var(--fs-E); font-weight: 500; max-width: 100%; } /* 1102 裸形态语义在新宿主延续 */
-    .queue-source .source-trigger:hover { background: var(--hover); }
-    .queue-source .source-trigger strong { word-spacing: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* D8 同律：中英混排呼吸+窄侧栏截断 */
-    .queue-source .source-trigger .src-conn-note { color: var(--dim); font-weight: 500; } /* halfconn「· 重连中/未连接」后缀 */
-    .queue-source .source-trigger .src-chev { width: 12px; height: 12px; color: var(--dim); flex: none; }
-    .queue-source .source-conn { margin-left: 1px; }
-    .queue-source .source-conn.conn-fail { cursor: pointer; } /* 断连态点按=重连 affordance（JS 分支） */
+       affordance（settings-domain click 分支）。容器旧类名为侧栏时代遗产，已随宿主正名
+       .windowbar-source（datasrc-strata）。 */
+    .windowbar-source { display: flex; align-items: center; min-width: 0; } /* W-SRCPILL：宿主回 windowbar（用户实锤全局位）——margin-bottom 侧栏头语境退役，横向间距由 .windowbar gap 承担；首内容距交通灯 ≥28px 让位律天然合规 */
+    .windowbar-source .source-switcher { margin-right: 0; background: transparent; } /* 顶栏语境 ghost 延续（1102 裸形态语义） */
+    .windowbar-source .source-trigger { min-height: 28px; gap: 8px; padding: 0 6px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: var(--fs-E); font-weight: 500; max-width: 100%; } /* 1102 裸形态语义在新宿主延续 */
+    .windowbar-source .source-trigger:hover { background: var(--hover); }
+    .windowbar-source .source-trigger strong { word-spacing: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* D8 同律：中英混排呼吸+窄宿主截断 */
+    .windowbar-source .source-trigger .src-conn-note { color: var(--dim); font-weight: 500; } /* halfconn「· 重连中/未连接」后缀 */
+    .windowbar-source .source-trigger .src-chev { width: 12px; height: 12px; color: var(--dim); flex: none; }
+    .windowbar-source .source-conn { margin-left: 1px; }
+    .windowbar-source .source-conn.conn-fail { cursor: pointer; } /* 断连态点按=重连 affordance（JS 分支） */
     /* 源菜单「重新连接」项（顶栏常驻刷新钮退役后的新宿主——低频兜底不值常驻位，断连场景
        就近；source-add 同族排版，brand 色让位中性 text：它不是「添加」类正向动作） */
     .source-reconnect { display: flex; align-items: center; gap: 8px; width: 100%; margin: 2px 0 0; padding: 7px 6px 5px; border: 0; background: transparent; color: var(--text); font-size: var(--fs-E); text-align: left; cursor: pointer; }

@@ -644,8 +644,9 @@ function connectLan(ctx) {
           || document.querySelector(".desktop-frame .source-switcher [data-source-menu]")?.closest(".source-switcher")
           || null;
       }
-      // W-WBARSLIM：侧栏头宿主的菜单防裁——.queue 容器 overflow:hidden 会横向裁掉 276px 下拉，
-      // 该宿主开菜单时改 fixed 定位（trigger rect 实算坐标）；windowbar/mobile 宿主维持原 absolute。
+      // W-WBARSLIM 遗产（菜单防裁）：.queue 容器 overflow:hidden 会横向裁掉 276px 下拉，
+      // 该宿主开菜单时改 fixed 定位（trigger rect 实算坐标）；W-SRCPILL 回迁后宿主=windowbar，
+      // 此分支现况恒早退（守卫留兜底不删）；windowbar/mobile 宿主维持原 absolute。
       function placeSourceMenu(menu) {
         if (!menu.closest(".queue")) return;
         const trigger = menu.closest(".source-switcher")?.querySelector("[data-source-trigger]");
@@ -662,7 +663,7 @@ function connectLan(ctx) {
         if (!switcher) return;
         const menu = switcher.querySelector("[data-source-menu]");
         menu?.classList.add("open");
-        if (menu) placeSourceMenu(menu); // W-WBARSLIM：侧栏头宿主 fixed 防裁
+        if (menu) placeSourceMenu(menu); // W-WBARSLIM 遗产：.queue 内宿主 fixed 防裁（现宿主=windowbar，恒早退兜底）
         switcher.querySelector("[data-source-trigger]")?.setAttribute("aria-expanded", "true");
       }
       function closeSourceMenu(switcher) {
@@ -701,11 +702,12 @@ function connectLan(ctx) {
         return (Object.prototype.hasOwnProperty.call(overrides, n) && overrides[n]) || n;
       }
       // W-UIFB ①：连接图标（旧版 connChip 线条电脑图标同形移植）注入 trigger 壳。
-      // W-STATUSBAR-OVERHAUL：桌面 windowbar 壳改纯状态点（CSS 渲染 7px 圆点，绿/琥珀/灰），
-      // 电脑形 SVG 只注入移动 sourcebar 壳（移动端形态本批不动）
+      // W-STATUSBAR-OVERHAUL 曾改桌面 windowbar 壳纯状态点（CSS 渲染 7px 圆点，绿/琥珀/灰）、
+      // SVG 只注入移动 sourcebar 壳——用户 1102 实锤推翻：桌面壳也用电脑图标，此后全壳统一
+      // 注入本 SVG（状态色随 sourceDotClass/sourceConnClass）。
       const SOURCE_CONN_SVG = '<svg viewBox="0 0 16 13" width="13" height="11" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.2" y="1.5" width="13.6" height="9" rx="1.6"/><path d="M5.5 12.5h5" stroke-linecap="round"/></svg>';
       document.querySelectorAll("[data-source-conn]").forEach((el) => {
-        el.innerHTML = SOURCE_CONN_SVG; /* 用户 1102：桌面壳也用电脑图标（状态色随 sourceDotClass） */
+        el.innerHTML = SOURCE_CONN_SVG;
       });
       // halfconn 徽标诚实（1104 用户实锤「显示未连接但消息还在到」）：视角源下行近期
       // （45s，盖 relay 20s 心跳两拍）仍有帧 = 链路半通（重连窗/HTTP 轮询降级/桥中转抖动），
@@ -792,8 +794,10 @@ function connectLan(ctx) {
         const summary = !bridge || state === "unconfigured" ? "点开菜单添加源" : online ? String(count) + " 会话" : state === "connecting" ? "连接中…" : "已断开 · 自动重连中"; /* W-PILL4 ③：去「· 在线」状态词 */
         document.querySelectorAll(".source-switcher").forEach((switcher) => {
           // W-STATUSBAR-OVERHAUL：桌面 windowbar 壳=状态胶囊（未连接后缀「· 未连接」+
-          // 多源下拉箭头）；移动 sourcebar 壳保持旧形态（纯源名）
-          const isBar = !!switcher.closest(".windowbar, .queue-source"); /* W-WBARSLIM：胶囊宿主自 windowbar 迁会话侧栏头 .queue-source——未连接后缀/多源箭头逻辑随宿主走 */
+          // 多源下拉箭头）；移动 sourcebar 壳保持旧形态（纯源名）。
+          // 宿主沿革（datasrc-strata 收口）：W-WBARSLIM 曾迁会话侧栏头（选择器双写兜底即该代
+          // 地层疤）→W-SRCPILL 1109 晚用户实锤回迁 windowbar；现宿主恒在 windowbar 内，单写即足。
+          const isBar = !!switcher.closest(".windowbar");
           const multiSource = !!(cloudLinked || pairedCloud.length || acctOnlineCount); /* CONNV4 批F：同账号在线源也是第二源（纯 acct 场景箭头不再缺失） */
           switcher.querySelectorAll("[data-source-dot]").forEach((el) => { el.className = "source-dot " + sourceDotClass(state); });
           switcher.querySelectorAll("[data-source-conn]").forEach((el) => { el.className = "source-conn " + sourceConnClass(state); });
@@ -5509,7 +5513,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
             const menu = switcher.querySelector("[data-source-menu]");
             if (menu) {
               const open = menu.classList.toggle("open");
-              if (open) placeSourceMenu(menu); // W-WBARSLIM：侧栏头宿主 fixed 防裁
+              if (open) placeSourceMenu(menu); // W-WBARSLIM 遗产：.queue 内宿主 fixed 防裁（现宿主=windowbar，恒早退兜底）
               trigger.setAttribute("aria-expanded", String(open));
             }
             return;
