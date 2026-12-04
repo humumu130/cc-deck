@@ -55,9 +55,14 @@ function buildLockBody(lock: Omit<WorktreeLock, "created_at" | "expires_at"> & {
 function takeOverStale(worktree: string, full: WorktreeLock): LockAcquireResult {
   const p = lockPath(worktree);
   const body = JSON.stringify(full, null, 2) + "\n";
-  let tmp = "";
+  let tmpDir = "";
   try {
-    tmp = join(mkdtempSync(join(tmpdir(), "wtlock-")), WORKTREE_LOCK_FILE);
+    // mkdtemp 目录句柄必须保留到 finally 整目录删（对齐下方 acquireWorktreeLock :83/:98
+    // 正确写法）——旧写法只 rmSync 内层文件，rename 后文件已移走、目录成空壳留存：
+    // 每次陈锁接管泄一只空 wtlock-* 目录（w-exit-finally-hygiene 遗留#1，TMPDIR 实测
+    // 曾积 166 只）。rmSync force 幂等，对空壳/半写态均无害。
+    tmpDir = mkdtempSync(join(tmpdir(), "wtlock-"));
+    const tmp = join(tmpDir, WORKTREE_LOCK_FILE);
     writeFileSync(tmp, body, "utf-8");
     renameSync(tmp, p); // 原子替换（盘上只剩最后 rename 者）
     const back = readWorktreeLock(worktree);
@@ -68,7 +73,7 @@ function takeOverStale(worktree: string, full: WorktreeLock): LockAcquireResult 
   } catch {
     return { ok: false, held: readWorktreeLock(worktree) }; // fs 异常一律 fail-closed（B 档坏锁 fail-open 教训）
   } finally {
-    if (tmp) { try { rmSync(tmp, { force: true, recursive: true }); } catch { /* 尽力而为 */ } }
+    if (tmpDir) { try { rmSync(tmpDir, { force: true, recursive: true }); } catch { /* 尽力而为 */ } }
   }
 }
 

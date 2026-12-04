@@ -7,7 +7,7 @@
 // 纯函数+临时 argv/豁免变量构造四条件，不真写生产）。
 import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { looksLikeTestRunner, productionHome, productionDataPresent, assertTestNotTouchingProd } from "../src/test-data-guard.js";
 import { pinSandbox } from "./test-lib.js";
@@ -93,6 +93,13 @@ const ROOT = pinSandbox("data-guard");
 {
   assert(existsSync(join(ROOT, "data")) && existsSync(join(ROOT, "org")) && existsSync(join(ROOT, "tasks")), "⑥ pinSandbox 建 data/org/tasks 三沙盒目录");
   assert(process.env.CCR_DATA_DIR === join(ROOT, "data") && process.env.CCR_ORG_DIR === join(ROOT, "org") && process.env.CCR_TASKS_DIR === join(ROOT, "tasks"), "⑥ 三变量钉档到位（tasks 钉＝DEV-130 P2-3）");
+  // 绝对路径形态硬闸（mech-wtlock-envms-guard 件3，w-exit-finally-hygiene 遗留#6 延伸）：
+  // 钉档值必须绝对路径——字符串 "undefined"（P2-2 活证据：prevOrg=undefined 裸赋值穿
+  // orgDir() 落 relay/undefined/dispatch-queue.json）与相对路径均非绝对，任一穿透在闸面
+  // 即红，不等运行期错落数据才发现。
+  assert(isAbsolute(process.env.CCR_DATA_DIR ?? ""), '⑥ CCR_DATA_DIR 钉档必须绝对路径（防 "undefined"/相对路径穿透——P2-2）');
+  assert(isAbsolute(process.env.CCR_ORG_DIR ?? ""), '⑥ CCR_ORG_DIR 钉档必须绝对路径（P2-2：prevOrg=undefined 裸赋值曾穿 orgDir() 落 relay/undefined/）');
+  assert(isAbsolute(process.env.CCR_TASKS_DIR ?? ""), '⑥ CCR_TASKS_DIR 钉档必须绝对路径（防 "undefined"/相对路径穿透——P2-2）');
   // 无条件覆盖（DEV-130 P2-3）：外层残留的生产指向值必须被沙盒重钉，而非「显式优先」放行
   const savedData = process.env.CCR_DATA_DIR, savedOrg = process.env.CCR_ORG_DIR, savedTasks = process.env.CCR_TASKS_DIR;
   process.env.CCR_DATA_DIR = "/nonexistent/prod-data";
