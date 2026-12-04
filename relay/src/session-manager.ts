@@ -10413,6 +10413,19 @@ ${lines.join("\n")}
     });
   }
 
+  /** relfix-gateorder：S2 目录锁查询单点（帽满入队分支与主流程锁共用——同活单集/
+   * 归一化/段链排除口径，防两处漂移）。selfId=重放/重入单的自身段链 id：排除自己
+   *（同单段链不是第二张单——T3 语义由「排除」而非「豁免」保住）。活单集=台账收敛
+   * 视图 dispatched/running/queued 三态，零常驻状态。 */
+  private anchorLockClash(anchor: string, selfId?: string) {
+    const normAnchor = (p: string) => p.replace(/\/+$/, "").toLowerCase();
+    const mine = normAnchor(anchor);
+    return readDispatchLog().find((e) =>
+      (e.status === "dispatched" || e.status === "running" || e.status === "queued")
+      && typeof e.project_anchor === "string" && normAnchor(e.project_anchor) === mine
+      && e.id !== selfId);
+  }
+
   /** W-DISPATCHFIX 验收④：同 slug 去重闸（dispatchWorker 两调用点共用——全局帽
    * 排队分支[入队前]与主流程[trigger_key 闸后]）。查重域=台账收敛视图（queued 行也
    * 带 slug——入队即锚）∪ 内存队列项兜底。命中→响亮拒收（failed 行记因+
@@ -10461,7 +10474,9 @@ ${lines.join("\n")}
     // （5e4f4963×69 次等）——闸从源头压并发。幂等面在闸后：重复 Trigger 派单查到
     // queued 在途行（trigger_key 同款）照样拒重，语义不变。
     // R1（B1-a）：queue_replay 豁免删除——重放/重试也过全局帽（帽满重入队等下轮，
-    // drain 循环 break 保护在——重启风暴不再放大；豁免只留目录锁/幂等面[本就在别处]）。
+    // drain 循环 break 保护在——重启风暴不再放大）。注：原句「豁免只留目录锁/幂等面
+    // [本就在别处]」系次序架空下的错误心智模型（帽满单本就不达锁——relfix-gateorder
+    // 修订：豁免面现只剩幂等去重，锁两路都查，见帽分支与 S2 锁处注释）。
     // R1（B4）：200 满仓护栏（对齐 enqueueCapDispatch 口径——无界队列=台账/内存双膨胀）。
     if (this.dispatchQueueItems.length >= 200) {
       return { ok: false, error: `全局排队满仓（200）——请稍后再派（当前队列 ${this.dispatchQueueItems.length}）` };
@@ -10472,6 +10487,18 @@ ${lines.join("\n")}
       // 重复入队」窗：首个重复单会在帽分支入队后才会被主闸拦到，此处掐死在入队前）
       const sg = this.slugDupGate(input, "正经立项", input.anchor, input.actor?.trim() || "leader", dispatchTriggerKey(input));
       if (sg) return sg;
+      // relfix-gateorder：闸序修复——帽满入队先过锚冲突拒收（无 gid 面）。修前帽分支
+      // return 先于 S2 目录锁（ae730dff 收编后次序架空），撞锚单永不到达锁即入队
+      //（w-existing-reds-3fix ③ 实录 solo queued:true——0927 事故族复活向量）。
+      // gid 面不查：组锚≠worker 真实写面，组内串行靠排队维持（语义不回退）。重放单
+      //（queue_replay）同查但排除自身段链行——与主流程锁同口径，排水重放撞别的同锚
+      // 活单同样拒收（豁免收口，见 S2 锁处注释）。
+      if (!input.gid) {
+        const clash = this.anchorLockClash(input.anchor, input.queue_replay);
+        if (clash) {
+          return { ok: false, error: `目录锁：锚 ${input.anchor} 已有在制派单（单号 ${clash.id.slice(0, 8)}，${clash.status}，${clash.title ? `「${truncate(clash.title, 30)}」` : "见台账"}）——同目录并行写会互相污染（0927 坏包教训），等其完成/失败后可再派，或换锚目录` };
+        }
+      }
       // W-DISPATCHFIX 验收①（1120 晨现三）：queued 语义修真——「满」不再说「都在忙」。
       // activeManagedCount 是 status 口径（WORKING/WAITING+agent 在），status 是状态机
       // 声明不是活证据（凌晨收工空窗：worker 死透 status 滞留 WORKING，帽被死会话吃满
@@ -10481,9 +10508,14 @@ ${lines.join("\n")}
       // 死等形态——自动拉起 headless 消费者，验收②）。
       const realActive = this.realActiveManagedCount();
       const poolEmpty = realActive === 0;
-      const dispatchId = randomUUID();
+      // relfix-gateorder：重放单保 id＋挪回队首（对齐 enqueueCapDispatch 口径）。修前
+      // randomUUID 尾插=同单段链 id 漂移（探针实录 cba9add4→86f5acb7 两级漂移），漂移
+      // 前身行悬挂在活单集里会让锁的「排除自身段链」失效（后继重放被自己的前身误杀）。
+      const dispatchId = input.queue_replay ?? randomUUID();
       const item: QueuedDispatch = { dispatch_id: dispatchId, enqueued_at: Date.now(), input: { ...input } as Record<string, unknown> };
-      this.dispatchQueueItems = [...this.dispatchQueueItems, item];
+      this.dispatchQueueItems = input.queue_replay
+        ? [item, ...this.dispatchQueueItems.filter((x) => x.dispatch_id !== dispatchId)]
+        : [...this.dispatchQueueItems.filter((x) => x.dispatch_id !== dispatchId), item];
       if (!saveDispatchQueue(this.dispatchQueueItems)) console.warn("[dispatch-queue] 全局帽排队落盘失败（内存队列有效，重启该单丢失）");
       const titleSeg = `【${(input.title?.trim() || input.prompt.split("\n")[0] || "无题").slice(0, 40)}】`;
       appendDispatch({ ts: Date.now(), id: dispatchId, tier: "正经立项", target: "cap-queue", status: "queued", event: "dispatch-queued", receipt: truncate(poolEmpty
@@ -10571,15 +10603,16 @@ ${lines.join("\n")}
     // 1838 对、近 3 天 100 对——七线 worker 常态）；worker 真实写面=任务书指定的
     // worktree 绝对路径（多会话并行纪律强制），组锚≠真实写面，按组锚硬拦=误伤主流
     // 编排。目录锁只在「台账锚=真实写面」的无 gid 随手办面执行（anchor=CLI cwd）。
-    // 其余豁免：queue_replay/redispatch_of 重入（同单 id 段链）；归一化同路径（尾斜杠/
+    // **queue_replay 豁免收口（relfix-gateorder）**：修前对 queue_replay 整体豁免=
+    // 排水重放跳过锚检查（帽满窗入队的撞锚排队单出队后双双跳锁→同锚并行写，0927
+    // 族复活向量；W-RATELIMIT429 注释「豁免只留目录锁」系作者心智模型错误——次序
+    // 架空非文档化决策）。修后重放不再跳锁，改为排除自身段链行（e.id ≠ queue_replay）
+    // 重查——「同单段链不是第二张单」语义由排除保住，撞别的同锚活单照拒。redispatch_of
+    // 豁免保留（原单须终态才可重投，下方闸保证其行不在活单集）。归一化同路径（尾斜杠/
     // 大小写口径与 findGroupByAnchor norm 同族）。完成后（终态）即可再派——活单集
-    // 实时取台账收敛视图，零常驻状态。
-    if (!input.queue_replay && !input.redispatch_of && !input.gid) {
-      const normAnchor = (p: string) => p.replace(/\/+$/, "").toLowerCase();
-      const mine = normAnchor(anchor);
-      const clash = readDispatchLog().find((e) =>
-        (e.status === "dispatched" || e.status === "running" || e.status === "queued")
-        && typeof e.project_anchor === "string" && normAnchor(e.project_anchor) === mine);
+    // 实时取台账收敛视图，零常驻状态。查询单点=anchorLockClash（帽满入队分支同源）。
+    if (!input.redispatch_of && !input.gid) {
+      const clash = this.anchorLockClash(anchor, input.queue_replay);
       if (clash) {
         return { ok: false, error: `目录锁：锚 ${anchor} 已有在制派单（单号 ${clash.id.slice(0, 8)}，${clash.status}，${clash.title ? `「${truncate(clash.title, 30)}」` : "见台账"}）——同目录并行写会互相污染（0927 坏包教训），等其完成/失败后可再派，或换锚目录` };
       }
