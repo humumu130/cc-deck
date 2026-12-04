@@ -134,6 +134,11 @@ function mkFixture(dirs: string[]) {
   } };
 }
 
+// wtpin-cmdentry-pin：WT 根钉扎（:105 mkFixture 循环 COMMAND_DISPATCH 命令入口真派单→回合收口
+// notifyDispatchClosed→收口清锁扫描，命令入口形态同主链每跑触发——不钉则扫机器全局 /private/tmp 兄弟 worktree）——
+// 模块顶一次钉满全程：prevEnv 泛型还原数组与 mkFixture 的 partial prev 均不含此键，不会还原走（pm-duty-product 同款）
+const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-p105-"));
+process.env.CCR_WT_ROOT = WT_ROOT;
 const prevEnv = ["CCR_PM_DUTY", "CCR_PM_DUTY_STALE_MS", "CCR_PM_DUTY_CONTINUATION_MS", "CCR_ACCEPTANCE_DIR", "CCR_CONFIG_FILE", "CCR_ORG_DIR", "CCR_NO_TITLE_GEN"] as const;
 const saved: Record<string, string | undefined> = {};
 for (const k of prevEnv) saved[k] = process.env[k];
@@ -304,4 +309,5 @@ try {
   for (const d of [process.env.CCR_ACCEPTANCE_DIR, process.env.CCR_CONFIG_FILE ? join(process.env.CCR_CONFIG_FILE, "..") : undefined]) {
     if (d) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
   }
+  rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-cmdentry-pin：钉扎根清场（P2-1 同款对称）
 }
