@@ -297,6 +297,13 @@ export class WakeupService {
     return loadWakeupRules(this.opts.dataDir).filter((r) => r.state === "armed");
   }
 
+  /** v8-M2 UI 期望账（列表序列化邻域纯新增，不动 list() 的 armed 语义——session-manager
+   * cancel 边的 armed 集依赖该 filter）：全量含 fired/expired——「哪些在睡、等过什么」同屏
+   * 对账需要终态留档可见（fire/expire 后规则留档 wakeup-rules.json，DEV-52 投达维度同返）。 */
+  listAll(): WakeupRule[] {
+    return loadWakeupRules(this.opts.dataDir);
+  }
+
   cancel(id: string): boolean {
     const rules = loadWakeupRules(this.opts.dataDir);
     const hit = rules.find((r) => r.id === id && r.state === "armed");

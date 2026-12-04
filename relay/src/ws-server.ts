@@ -1169,7 +1169,9 @@ export function startServer(
           const p = JSON.parse(body || "{}") as Record<string, unknown>;
           const action = typeof p.action === "string" ? p.action : "";
           if (action === "list") {
-            res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, rules: svc.list() }));
+            // v8-M2 期望账：list 返回全量（armed＋fired/expired 留档——三态同屏可见）；
+            // armed-only 语义消费方（session-manager cancel 边）走 svc.list() 不受影响
+            res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, rules: svc.listAll() }));
             return;
           }
           if (action === "cancel") {
