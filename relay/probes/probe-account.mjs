@@ -37,7 +37,7 @@ const g1 = JSON.parse(await ev(`JSON.stringify((() => { const p = document.query
 ok(g1.has && g1.hidden === false, "①a 账号卡存在且可见（升顶）");
 ok(g1.top === "account", "①b 账号卡=连接页首卡（发现层插顶叙事）");
 ok(g1.loginBtn && g1.regBtn, "①c 登录+注册双口在场");
-ok(g1.text.includes("同一账号的电脑自动互联") && g1.text.includes("不用配对码"), "①d 未登录主行文案（" + g1.text.replace(/\s+/g, " ").slice(0, 60) + "…）");
+ok(g1.text.includes("同一账号的电脑自动发现 · 点击连接") && g1.text.includes("不用配对码"), "①d 未登录主行文案（" + g1.text.replace(/\s+/g, " ").slice(0, 60) + "…）");
 ok(g1.acctRows === 0 && g1.empty.includes("还没有添加源"), "①e 未登录 acct 行零渲染 + 空态单路径（如旧）");
 
 // ② 登录/注册弹窗（开合+字段+前置校验——不点真提交，出网已断）

@@ -4398,7 +4398,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
         pop.setAttribute("aria-modal", "true");
         pop.setAttribute("aria-label", "用配对码添加");
         pop.innerHTML = '<div class="create-head"><h3>用配对码添加</h3><button type="button" class="create-x" data-add-close aria-label="关闭" title="关闭">✕</button></div>'
-          + '<p class="create-sub">填对方电脑出示的 8 位配对码（同账号免码自动互连）</p>'
+          + '<p class="create-sub">填对方电脑出示的 8 位配对码（同账号设备免码，自动发现 · 点击连接）</p>'
           + '<div class="create-label">对方的配对码</div>'
           + '<div class="pair-link-row"><input class="create-field" data-cloud-pair-input type="text" inputmode="numeric" maxlength="8" placeholder="对方的 8 位配对码" aria-label="对方的 8 位配对码"><button class="primary-btn" type="button" data-add-submit>连接</button></div>'
           + '<details class="add-adv"><summary>高级 · 服务器地址与令牌</summary>'
@@ -4833,7 +4833,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
       function accountSettingsRows() {
         const c = acctCred();
         if (!c) {
-          return '<div class="settings-row"><span class="avatar"><svg class="icon-inline" aria-hidden="true"><use href="#icon-user"></use></svg></span><div><strong>登录 CC Deck</strong><p>同一账号的电脑自动互联，不用配对码</p></div>'
+          return '<div class="settings-row"><span class="avatar"><svg class="icon-inline" aria-hidden="true"><use href="#icon-user"></use></svg></span><div><strong>登录 CC Deck</strong><p>同一账号的电脑自动发现 · 点击连接，不用配对码</p></div>'
             + '<button class="row-share" data-acct-login type="button">登录</button>'
             + '<button class="row-share" data-acct-register type="button" title="创建新账号">没有账号？注册</button></div>';
         }
@@ -4848,7 +4848,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
         const pop = document.createElement("div"); pop.className = "create-pop add-server-pop"; pop.dataset.acctPop = "";
         pop.setAttribute("role", "dialog"); pop.setAttribute("aria-modal", "true"); pop.setAttribute("aria-label", register ? "创建账号" : "登录");
         pop.innerHTML = '<div class="create-head"><h3>' + (register ? "创建账号" : "登录") + '</h3><button type="button" class="create-x" data-acct-close aria-label="关闭" title="关闭">✕</button></div>'
-          + '<p class="create-sub">' + (register ? "注册一次，所有设备用同一账号即可自动互联" : "同一账号的电脑自动互联") + '</p>'
+          + '<p class="create-sub">' + (register ? "注册一次，所有设备用同一账号自动发现 · 点击连接" : "同一账号的电脑自动发现 · 点击连接") + '</p>'
           + '<div class="create-label">用户名</div>'
           + '<div class="pair-link-row"><input class="create-field" data-acct-user type="text" maxlength="24" placeholder="3-24 位，字母 / 数字 / . _ -" aria-label="用户名" autocomplete="username"></div>'
           + '<div class="create-label">密码</div>'
