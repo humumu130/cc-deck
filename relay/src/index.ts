@@ -23,7 +23,7 @@ import { WakeupService, envMs } from "./wakeup.js"; // T1 条件唤醒基建（D
 import { setWakeupService } from "./wakeup-api.js"; // T1：/api/wakeup 消费登记
 import { PrTruthModule } from "./pr-truth.js"; // v8-M3-S3（t-b42f7a20）：pr_checks 谓词的 PR 真值采集腿（独立 5min 档，patrol 族挂档纪律）
 import { pushCloudAlertAll } from "./cloud-push.js"; // P0-3/DL-P1-5：云桥直推外发单口
-import { listBoards } from "./projects.js"; // T1 facts：板卡状态谓词数据源
+import { findGroup, listBoards } from "./projects.js"; // T1 facts：板卡状态谓词数据源；findGroup=S4 组状态探针
 import { appendFileSync } from "node:fs";
 // W-WATCHAGENT（1104 用户令）巡查员 Agent 化：喂料模块（巡查域事实定时摘要→在编巡查员
 // 会话）+ patrol overrides 启动预载（确认卡拍板过的阈值重启后持续生效——预载在前，
@@ -905,6 +905,32 @@ if (process.env.CCR_WAKEUP !== "0") {
     // 复用；抛错回落手机腿兜底——双投先到先投）。频控同目标 ≥60s
     //（CCR_WAKEUP_WAKE_GAP_MS 可调），同拍多规则聚合一次注入（digest 合并）。
     wake: (batch) => { mgr.injectWakeupCard(batch); },
+    // S4（v8-M3）：组状态探针＋存量 gid 推导器——挂起/结项组期望规则冻结的判定源。
+    // 冻结键=projects.json 组状态 SSOT（非会话级 org_parked 标——单会话消息复活清
+    // 标不触发解冻）；frozenSince 按组当前状态取对应时间戳（r-fix C-1：parked→
+    // parked_at、archived→archived_at——原 `??` 链在 park→revive→archive 后取复活边
+    // 未清的旧 parked_at，解冻过补偿；与 projects.ts 钩子同式）。deriveGid：
+    // children_done 的 boardId 即组 id；board_entry_status 按 entryId（M1 存量
+    // textIncludes==卡 id 兼容口径——等值非子串）找卡所在组；题名子串锚/会话通知类
+    // 推导不出→不冻（fail-open）。
+    groupStatus: (gid) => {
+      const g = findGroup(gid);
+      return g ? { status: g.status, frozenSince: g.status === "parked" ? g.parked_at : g.archived_at } : undefined;
+    },
+    deriveGid: (rule) => {
+      const p = rule.predicate;
+      if (p.kind === "children_done") return p.boardId;
+      if (p.kind === "board_entry_status") {
+        const key = p.entryId ?? p.textIncludes;
+        if (!key) return undefined;
+        for (const b of listBoards() ?? []) {
+          for (const e of b.entries ?? []) {
+            if (String(e.id ?? "") === key) return String(b.gid ?? "") || undefined;
+          }
+        }
+      }
+      return undefined;
+    },
   });
   wakeupSvc.start();
   setWakeupService(wakeupSvc); // ws-server /api/wakeup 消费（HTTP 创建/列表/取消）＋v8-M1 E3/S1 期望账（session-manager 经 getWakeupService 取用）

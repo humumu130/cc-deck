@@ -32,6 +32,25 @@
 // E4（v8-M2）DEV-52 收编：重发节奏由「每拍重发（30s×2880/窗，全靠桥侧限流 5/10s
 // 节流）」改客户端退避梯（retryBackoffMs 缺省 1→5→15→30→60min 封顶，对齐
 // patrol 限流/退避族——429 按未达计，退避后续试）；24h 窗内至多 ~25 次尝试。
+//
+// ---------- S4 组挂起 × 规则冻结（v8-M3，设计 §6 M3） ----------
+// 挂起是「时间暂停」不是「等待期照烧」：组 parked/archived 期间该组期望规则整组
+// 冻结（不评、不 checks、不 expire），恢复边墙钟补偿（expiresAt 平移冻结时长
+// ——剩余等待不变，非墙钟到期）。冻结键＝projects.json 组状态（SSOT），非会话级
+// org_parked 标（单会话消息复活清标不触发解冻）；frozenAt 落盘持久（org_parked
+// 内存态过不了重启关的教训——rehydrateParkedMembers 同款约束）。tick 每拍按组
+// 状态幂等重验（补冻结覆盖重启/停机窗；解冻覆盖 revive 漏钩边）。arm 边组冻结
+// 态拒收（边缘防御——核心闸是 tick 跳过）。存量无 gid 规则经推导器回填组籍
+//（推导不出＝不冻——fail-open，宁可多一声兜底不可静默错冻）。
+//
+// **冻结面实际覆盖（口径收窄备案，S4 反方审查 P1-1 实锤）**：派单类期望规则
+//（arm-on-dispatch 建的 board_entry_status/submitted——expectRuleId 挂在途单）
+// 在 park 全链的**更早一跳**已被终局——session-manager orgCommand 先跑
+// parkGroupMembers→closeOpenDispatches("failed")→cancelExpectationRule，然后才进
+// setGroupStatus 冻结钩子：挂起=收口不是暂停（worker 已停流，回执永不再来，把死单
+// 期望冻结到 revive 只会放「等完了」兜底噪声）。故本模块的冻结/补偿链实际罩的是
+// **非派单类 gid 规则**：children_done 组守望、HTTP arm 显式带 gid 的规则、park 边
+// 仍在 armed 的存量可推导规则——及全部规则的跨窗复活场景（FZ-7 全链锁此行为）。
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -89,6 +108,17 @@ export interface WakeupRule {
   lastPushError?: string;
   /** 必达终局放弃时刻（窗耗尽或通道缺席——不再扫描，规则留档不静默） */
   deliveryGaveUpAt?: number;
+  // ---- S4（v8-M3）：组挂起冻结维度（org_parked × wakeup 规则冻结） ----
+  /** 规则所属项目组（gid）——arm-on-dispatch/HTTP arm 带；存量规则经谓词锚推导
+   *  回填（deriveGid）。组 parked/archived 时该组规则整组冻结。 */
+  gid?: string;
+  /** 冻结起点（epoch-ms）。在场即冻结态（tick 跳过评估）；解冻边清零并做墙钟
+   *  补偿。落盘持久——重启后冻结态不丢（org_parked 内存态的反面教材）。 */
+  frozenAt?: number;
+  /** 累计冻结时长（ms）——每次解冻 += (now-frozenAt)。triggerAfter 窗按
+   *  createdAt+frozenAccumMs 计（冻结期不烧最小工期窗）；expiresAt 补偿直接落
+   *  字段（UI/API 剩余窗真值）。 */
+  frozenAccumMs?: number;
 }
 
 export interface WakeupFacts {
@@ -159,7 +189,11 @@ function predicateHolds(p: WakeupPredicate, facts: WakeupFacts): boolean {
 export function evaluateWakeup(rule: WakeupRule, facts: WakeupFacts, now: number): WakeupOutcome {
   if (rule.state !== "armed") return { action: "noop" };
   if (rule.expiresAt !== undefined && now >= rule.expiresAt) return { action: "expire" };
-  if (rule.triggerAfterMs !== undefined && now < rule.createdAt + rule.triggerAfterMs) return { action: "wait" };
+  // S4（v8-M3）：triggerAfter 窗以「有效创建时刻」计（createdAt+累计冻结时长）——
+  // 挂起期不烧最小工期窗（「原样解冻」＝剩余等待时长不变；expiresAt 的补偿在解冻
+  // 边直接落在字段上，此处同源不改字段——纯函数纪律）
+  const createdEff = rule.createdAt + (rule.frozenAccumMs ?? 0);
+  if (rule.triggerAfterMs !== undefined && now < createdEff + rule.triggerAfterMs) return { action: "wait" };
   return predicateHolds(rule.predicate, facts) ? { action: "fire" } : { action: "wait" };
 }
 
@@ -197,6 +231,9 @@ export interface ArmWakeupInput {
   expiresAt?: number;
   /** E1（v8-M1）：fire 目标分档，缺省 "user" */
   wake?: WakeTarget;
+  /** S4（v8-M3）：规则组籍（gid）——组挂起/结项冻结键。缺省=自由规则（不冻结，
+   *  fail-open）。组冻结态拒收（arm 边边缘防御，见 WakeupService.arm）。 */
+  gid?: string;
 }
 
 export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): WakeupRule {
@@ -205,6 +242,8 @@ export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): 
   // 零窗（0）按意图直通：expiresAt=now=创建即满窗（下一拍 expire 兜底——显式零窗
   // 语义）。绝对值 expiresAt 显式给出时不在此面。
   const eim = input.expiresInMs !== undefined && Number.isFinite(input.expiresInMs) && input.expiresInMs >= 0 ? input.expiresInMs : undefined;
+  // S4：gid 净化（空白视同未设——与 envMs 纯空白口径一致；长度帽 64 同 entryId 档）
+  const gid = input.gid && input.gid.trim() ? input.gid.trim().slice(0, 64) : undefined;
   return {
     id: "wk-" + now.toString(36) + "-" + randomUUID().slice(0, 8),
     createdAt: now,
@@ -216,6 +255,7 @@ export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): 
     body: input.body.slice(0, 500),
     level: input.level,
     wake: input.wake,
+    ...(gid ? { gid } : {}),
     state: "armed",
     checks: 0,
   };
@@ -246,6 +286,30 @@ export function envMs(name: string, def: number): number {
  *  同口径，不另立第二套解析器。 */
 export function envCount(name: string, def: number): number {
   return envMs(name, def);
+}
+
+// ---------- S4（v8-M3）：组挂起冻结的判定注入口 ----------
+
+/** 组状态探针结果：status=projects.json 组状态；frozenSince=组挂起/结项时刻
+ *  （parked_at/archived_at——重验补冻结时作 frozenAt 锚，relay 停机跨挂起窗
+ *  也能全窗补偿）。 */
+export interface GroupFreezeState {
+  status: string;
+  frozenSince?: number;
+}
+
+export type GroupStatusProbe = (gid: string) => GroupFreezeState | undefined;
+
+/** 存量无 gid 规则的组籍推导器（taskRef→板卡→组）：board_entry_status 按 entryId
+ *  （M1 存量 textIncludes==卡 id 兼容口径同款——等值非子串）找卡所在组；
+ *  children_done 的 boardId 即组 id。题名子串锚/会话通知类推导不出 → undefined
+ *  ＝不冻（fail-open）。 */
+export type RuleGidResolver = (rule: WakeupRule) => string | undefined;
+
+/** 冻结态组判定：parked/archived 冻结；active 评估；pending=确认前态（无挂起
+ *  语义，规则照评——现实中 pending 组无派单无期望，防御性放行）。 */
+export function isFrozenGroupStatus(status: string): boolean {
+  return status === "parked" || status === "archived";
 }
 
 // ---------- 服务（周期评估 + 外发） ----------
@@ -356,6 +420,12 @@ export interface WakeupServiceOptions {
    *  缺省 [1min,5min,15min,30min,60min]——替代每拍重发（原 30s×2880/窗全靠桥侧
    *  限流节流；patrol 限流/退避族对齐）。 */
   retryBackoffMs?: number[];
+  /** S4（v8-M3）：组状态探针——冻结/解冻/arm 阻断的判定源（冻结键=projects.json
+   *  组状态 SSOT）。缺席＝判不可用：不冻结不阻断（fail-open，arm-on-dispatch
+   *  照常——独立单测/沙盒无组面时的形态）。 */
+  groupStatus?: GroupStatusProbe;
+  /** S4：存量无 gid 规则的组籍推导器（重验/冻结边回填落盘——推导一次后续拍直用）。 */
+  deriveGid?: RuleGidResolver;
 }
 
 export class WakeupService {
@@ -365,6 +435,10 @@ export class WakeupService {
   private lastWakeInjectAt = 0;
   /** E4（v8-M2）频控位：注入时刻环（滑动窗计数＋runaway 连击链尾——同目标） */
   private wakeInjects: number[] = [];
+  /** S4（v8-M3）P2-1（反方审查）：deriveGid 负缓存（rule id 集——本 boot 内推导
+   *  miss 过的不再每拍重扫板）。安全性依据：组挂起期间板被 freezeBoard 焊死，
+   *  新卡不可能出现——miss 在挂起窗内是恒态；内存态（重启清零＝一次性重扫可忍）。 */
+  private gidMissCache = new Set<string>();
 
   constructor(private opts: WakeupServiceOptions) {}
 
@@ -382,6 +456,15 @@ export class WakeupService {
   }
 
   arm(input: ArmWakeupInput): WakeupRule {
+    // S4（v8-M3）：组冻结态拒 arm（边缘防御——核心闸是 tick 冻结跳过；阻断防
+    // 「挂起期新设期望」即挂即冻的语义歧义）。探针缺席/无 gid＝fail-open 照常。
+    if (input.gid && this.opts.groupStatus) {
+      const gidKey = input.gid.trim().slice(0, 64);
+      const gs = this.opts.groupStatus(gidKey);
+      if (gs && isFrozenGroupStatus(gs.status)) {
+        throw new Error(`组挂起中，恢复后再设期望（gid=${gidKey}）`);
+      }
+    }
     const rules = loadWakeupRules(this.opts.dataDir);
     const rule = newWakeupRule(input, (this.opts.now ?? Date.now)());
     rules.push(rule);
@@ -412,6 +495,65 @@ export class WakeupService {
     return true;
   }
 
+  // ---------- S4（v8-M3）：组挂起冻结面（park/revive 边挂点＋墙钟补偿） ----------
+
+  /** 单规则解冻（墙钟补偿）：expiresAt 平移冻结时长（剩余等待不变——UI/API 剩余
+   *  窗恢复真值）；frozenAccumMs 累计（triggerAfter 有效创建时刻用）；frozenAt
+   *  清零。就地改（调用方负责 load/save 时序）。备案（S4 反方 P3-2/P3-3）：停机
+   *  跨 revive 的解冻在重启后首拍发生，frozenMs 含停机段（过补偿——符合「以解冻
+   *  观测时刻计」字面语义，且优于非冻结规则的停机照烧窗）；时钟回拨被 max(0,·)
+   *  钳到零补偿（不产生负窗）。 */
+  private thawRuleInPlace(rule: WakeupRule, now: number): void {
+    const frozenMs = Math.max(0, now - (rule.frozenAt ?? now));
+    if (rule.expiresAt !== undefined) rule.expiresAt += frozenMs;
+    rule.frozenAccumMs = (rule.frozenAccumMs ?? 0) + frozenMs;
+    rule.frozenAt = undefined;
+  }
+
+  /** 冻结指定组的 armed 规则（组状态转移边调用——projects.ts setGroupStatusInner
+   *  freezeBoard 同跳；幂等）。无 gid 规则经 deriveGid 推导并回填组籍；frozenSince
+   *  （组挂起时刻）早于规则创建时取 createdAt——冻结不先于存在。 */
+  freezeRulesForGroup(gid: string, frozenSince?: number): number {
+    const rules = loadWakeupRules(this.opts.dataDir);
+    const now = (this.opts.now ?? Date.now)();
+    let n = 0;
+    for (const rule of rules) {
+      if (rule.state !== "armed" || rule.frozenAt !== undefined) continue;
+      let g = rule.gid;
+      if (!g && this.opts.deriveGid) {
+        g = this.opts.deriveGid(rule);
+        if (g) rule.gid = g; // 推导回填（落盘——后续拍免重推导）
+      }
+      if (g !== gid) continue; // 跨组正交：只冻本组
+      rule.frozenAt = Math.max(frozenSince ?? now, rule.createdAt);
+      n++;
+    }
+    if (n > 0) {
+      saveWakeupRules(this.opts.dataDir, rules);
+      this.opts.report?.(`FROZEN ${n} 条期望规则随组 ${gid} 冻结（不评不 expire；恢复时墙钟补偿）`);
+    }
+    return n;
+  }
+
+  /** 解冻指定组的冻结规则（revive 边调用；幂等——无冻结规则零动作）。墙钟补偿见
+   *  thawRuleInPlace。 */
+  thawRulesForGroup(gid: string): number {
+    const rules = loadWakeupRules(this.opts.dataDir);
+    const now = (this.opts.now ?? Date.now)();
+    let n = 0;
+    for (const rule of rules) {
+      if (rule.state !== "armed" || rule.frozenAt === undefined) continue;
+      if (rule.gid !== gid) continue; // 跨组正交：只解本组
+      this.thawRuleInPlace(rule, now);
+      n++;
+    }
+    if (n > 0) {
+      saveWakeupRules(this.opts.dataDir, rules);
+      this.opts.report?.(`THAWED ${n} 条期望规则随组 ${gid} 解冻（expiresAt 已平移冻结时长——剩余等待不变）`);
+    }
+    return n;
+  }
+
   /** 单轮评估（幂等可直调——测试/演练用）。串行锁防重入（周期拍与手动 tick 撞车）。
    *
    * P2-1（DEV-51）：状态变更先落盘再外发。评估段零 await（整段同步执行），
@@ -439,8 +581,41 @@ export class WakeupService {
       let facts: WakeupFacts | null = null;
       const outbound: Array<{ id: string; title: string; body: string; level?: string; wake?: WakeTarget }> = [];
       const wakeFired: WakeupRule[] = []; // E1：本拍 predicate-fire 且 wake=pm/both 的规则（聚合注入腿）
+      // ---- S4（v8-M3）冻结重验（幂等对账——重启窗/漏钩兜底）：按组状态（projects.json
+      // SSOT）校每条 armed 规则的冻结位：组非 active→补冻结（frozenAt 取组挂起时刻
+      // 与规则创建时刻较大者——冻结不先于存在）；组 active→解冻＋墙钟补偿（revive 边
+      // 漏钩/relay 停机跨挂起-恢复窗在此闭环）。无 gid 且推导不出→不冻（fail-open）。
+      // 本段纯同步（零 await），与评估段同落盘时序（P2-1 口径）。----
+      if (this.opts.groupStatus) {
+        for (const rule of rules) {
+          if (rule.state !== "armed") continue;
+          let g = rule.gid;
+          if (!g && this.opts.deriveGid && !this.gidMissCache.has(rule.id)) {
+            // P2-1：miss 负缓存——board_entry_status 的推导要扫全量板（listBoards），
+            // 永久 miss 形态（题名子串锚/卡已删）每拍重扫是 CPU 慢烧（W-PERF 前科同型）
+            g = this.opts.deriveGid(rule);
+            if (g) { rule.gid = g; dirty = true; } // 推导回填（落盘——后续拍免重推导）
+            else this.gidMissCache.add(rule.id);
+          }
+          if (!g) continue;
+          const gs = this.opts.groupStatus(g);
+          if (!gs) continue; // 组不可知（已删档？）→ 不动（保守——冻结规则保持冻结）
+          if (isFrozenGroupStatus(gs.status)) {
+            if (rule.frozenAt === undefined) {
+              rule.frozenAt = Math.max(gs.frozenSince ?? now, rule.createdAt);
+              dirty = true;
+              this.opts.report?.(`FROZEN [${rule.id}] 组 ${g} 非 active——重验补冻结（挂起组期望不烧窗）`);
+            }
+          } else if (rule.frozenAt !== undefined) {
+            this.thawRuleInPlace(rule, now);
+            dirty = true;
+            this.opts.report?.(`THAWED [${rule.id}] 组 ${g} 已恢复——解冻＋墙钟补偿（剩余等待不变）`);
+          }
+        }
+      }
       for (const rule of rules) {
         if (rule.state !== "armed") continue;
+        if (rule.frozenAt !== undefined) continue; // S4：冻结规则不评不 checks 不 expire（不评即不 fire——抑制腿天然不需要）
         if (facts === null) facts = this.opts.facts();
         rule.checks = (rule.checks ?? 0) + 1;
         dirty = true;
@@ -626,7 +801,7 @@ export const EXPECT_RULE_CREATED_BY = "v8-expectation";
 
 export function expectationArmParams(
   taskRef: string,
-  opts: { dispatchId: string; workerSid: string; title?: string; baseMs?: number; minMs?: number },
+  opts: { dispatchId: string; workerSid: string; title?: string; baseMs?: number; minMs?: number; gid?: string },
   now: number = Date.now(),
 ): ArmWakeupInput {
   const baseMs = opts.baseMs ?? envMs("CCR_EXPECT_BASE_MS", 90 * 60_000); // 预计工期：缺省 90min（worker 批常态）。P3-4：显式 0 按意图=零预计窗（立即兜底）
@@ -643,6 +818,7 @@ export function expectationArmParams(
     triggerAfterMs: minMs,
     expiresInMs: baseMs * k,
     wake: "both", // E1 分级：fire 即唤醒 Leader（W2 边沿）＋expires 兜底走手机（M4 口径）
+    ...(opts.gid ? { gid: opts.gid } : {}), // S4（v8-M3）：组籍补全——派单建规则即带 gid（冻结键挂规则形状）
   };
 }
 

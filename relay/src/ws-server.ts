@@ -1183,8 +1183,14 @@ export function startServer(
           if (action === "arm") {
             const r = armWakeupFromHttp(p);
             if (!r.ok) { res.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify(r)); return; }
-            const rule = svc.arm(r.rule!);
-            res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, rule }));
+            try {
+              const rule = svc.arm(r.rule!);
+              res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, rule }));
+            } catch (e) {
+              // S4（v8-M3）：组冻结态拒 arm（「组挂起中，恢复后再设期望」）——422 JSON
+              // 明示拒因（外层 catch 的笼统 400 bad json 会吞拒单语义）
+              res.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+            }
             return;
           }
           res.writeHead(400).end('{"ok":false,"error":"action 必须是 arm|list|cancel"}');

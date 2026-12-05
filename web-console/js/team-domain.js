@@ -475,7 +475,7 @@
                     const r = await fetch(expApiBase() + "/api/wakeup?token=" + encodeURIComponent(token), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "list" }) });
                     const d = r.ok ? await r.json() : null;
                     const rules = d && d.ok && Array.isArray(d.rules) ? d.rules : [];
-                    const sig = rules.map((x) => x && [x.id, x.state, x.checks, x.expiresAt || "", x.firedAt || "", x.deliveryGaveUpAt || ""].join("|")).join(";");
+                    const sig = rules.map((x) => x && [x.id, x.state, x.checks, x.expiresAt || "", x.frozenAt || "", x.firedAt || "", x.deliveryGaveUpAt || ""].join("|")).join(";");
                     if (sig !== EXPS.sig) { EXPS.sig = sig; EXPS.data = rules; render(); } // 摘要变化才重渲（tSigWrite 签名含期望摘要，天然防抖）
                   } catch { /* relay 未起/桥断：保留末次数据不炸 */ }
                   finally { EXPS.busy = false; }
@@ -578,7 +578,13 @@
                     .map((r) => '<div class="exp-row exp-recon"><span class="exp-dot warn" title="悬挂期望：armed 规则在守望，但所有组的在途单里都没有它等的那张卡（等翻面/已收口未撤/卡已删）"></span><span class="exp-main">' + escape(expPredicateText(r.predicate)) + '</span><span class="exp-lane">悬挂</span><span class="exp-meta">等的东西不在任何在途单</span></div>');
                   const armedRows = armed.map((r) => {
                     const wake = r.wake === "pm" ? "叫 PM" : r.wake === "both" ? "PM＋手机" : "推手机";
-                    return '<div class="exp-row"><span class="exp-sleep" title="目标在睡（派完即睡）——relay 替它守夜，零回合（v8 §2.1 S1/S2）">☾</span><span class="exp-main">' + escape(expPredicateText(r.predicate)) + '</span><span class="exp-lane">' + escape(wake) + '</span><span class="exp-meta">' + expIn(Number(r.expiresAt) - Date.now()) + " · 查了 " + Number(r.checks || 0) + " 次</span></div>";
+                    // S4（v8-M3）：挂起/结项组的冻结规则——❄ 冻结徽标替代倒计时（不评
+                    // 不 expire；组恢复后按冻结时长平移过期窗——剩余等待不变）；checks
+                    // 保留展示（冻结期不增长，历史观测面）
+                    const meta = r.frozenAt
+                      ? '<span class="exp-frozen" title="所属项目组挂起/结项——规则冻结中：不评估不过期；组恢复后按冻结时长平移过期窗（剩余等待不变）">❄ 挂起组冻结</span> · 查了 ' + Number(r.checks || 0) + " 次"
+                      : expIn(Number(r.expiresAt) - Date.now()) + " · 查了 " + Number(r.checks || 0) + " 次";
+                    return '<div class="exp-row"><span class="exp-sleep" title="目标在睡（派完即睡）——relay 替它守夜，零回合（v8 §2.1 S1/S2）">☾</span><span class="exp-main">' + escape(expPredicateText(r.predicate)) + '</span><span class="exp-lane">' + escape(wake) + '</span><span class="exp-meta">' + meta + "</span></div>";
                   });
                   const closedRows = fired.concat(expired).slice(-8).reverse().map((r) => {
                     const firedTxt = r.state === "fired" ? "已触发" : (r.firedReason === "expired" ? "等完了" : "已撤销"); // 过期=「等完了」不是「出事了」（v8 §3.1 M4）；cancel 撤销（firedReason undefined）≠过期

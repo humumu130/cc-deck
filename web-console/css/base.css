@@ -4343,6 +4343,8 @@ html.app-hidden, html.app-hidden *, html.app-hidden *::before, html.app-hidden *
 .exp-row { display: flex; align-items: center; gap: 7px; padding: 3px 0; font-size: var(--fs-B, 12px); border-bottom: 1px dashed color-mix(in srgb, var(--text, #cfc9dd) 6%, transparent); }
 .exp-row:last-child { border-bottom: none; }
 .exp-sleep { color: var(--st-closed, #7a889f); flex: none; font-size: 13px; }
+/* S4（v8-M3）：挂起/结项组冻结规则徽标——冷色暂停语义（非告警橙、非闭环绿） */
+.exp-frozen { color: var(--accent, #7fb4d6); font-weight: 600; }
 .exp-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exp-lane { flex: none; color: var(--dim, #9b93a8); font-size: var(--fs-micro, 10px); }
 .exp-meta { flex: none; color: var(--dim, #9b93a8); font-size: var(--fs-micro, 10px); }
