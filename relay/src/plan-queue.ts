@@ -6,8 +6,10 @@
 // 两队列接力：plan-queue release 调 dispatchWorker，触顶时 dispatchWorker 自动落下游
 // 排队——接力面是消费不是改造（铁律：本单对 dispatch-queue.ts 零改动）。
 //
-// 本模块纯 fs 读写底座，projects.ts / dispatch-queue.ts 同范式：坏 JSON 容忍为空态
-//（读侧防御绝不抛）、写穿全量 tmp+rename 原子落盘、不 import session-manager（无环）。
+// 本模块纯 fs 读写底座，projects.ts / dispatch-queue.ts 同范式：读侧防御绝不抛、写穿
+// 全量 tmp+rename 原子落盘、不 import session-manager（无环）。r-fix（C P2-2）修订：
+// 坏 JSON 不再静默空态——响亮告警（console.warn＋调用侧审计帧）＋坏文件改名备份
+// .bad-<epoch> 后空态起步，杜绝「下一笔写穿把整队列无声抹掉」。
 // release 编排（调 dispatchWorker）在 session-manager orgCommand 单点挂——本文件只管
 // 队列这份事实源。S2 消费面（定时窗口 cron / 额度联动 / snapshot 自动快照 / condition
 // 条件批）不在本批：cron/projection/snapshot 字段先占位不消费。
@@ -25,8 +27,12 @@ export interface QueueItem {
   /** 工作线身份键（worktree/分支/回执命名沿用——同 slug 重 write 覆盖 draft 项） */
   slug: string;
   title: string;
-  /** 项目目录（dispatchWorker anchor） */
+  /** 项目目录（dispatchWorker anchor；gid 单派发时被组锚覆盖——dispatchWorker gid 分支语义） */
   anchor: string;
+  /** 项目组 id（r-fix B-2/C P1-1：release 组派通道——gid 透传豁免无 gid 面目录锁、恢复
+   * 选席/编制/看板全链；write 时缺省按 anchor 解析组，解析不到响亮拒。旧队列项无此
+   * 字段=前 r-fix 散单形态，release 走无 gid 旧通道（目录锁照拦——回归面保持）） */
+  gid?: string;
   /** 任务书全文（release 时原样作 prompt） */
   brief: string;
   status: QueueStatus;
@@ -81,13 +87,41 @@ function planQueuePath(dir?: string): string {
   return join(dir ?? orgDir(), "plan-queue.json");
 }
 
-export function loadPlanQueue(dir?: string): QueueItem[] {
+export interface PlanQueueLoadNotice {
+  items: QueueItem[];
+  /** 坏 JSON/坏形状时携带（r-fix C P2-2）：path=原文件，backup=备份落点（改名失败=""）——
+   * 调用侧（session-manager）据此发链审计帧；本域件无环不发审计（无 this 通道）。 */
+  corrupted?: { path: string; backup: string };
+}
+
+/** 读队列＋损坏通知（r-fix 主口）：坏 JSON/items 非数组＝文件域损坏——console.warn 告警
+ * ＋rename 备份 .bad-<epoch> 后空态起步（原内容不再被下一笔写穿无声覆盖）。无文件=
+ * 干净空态（F4 语义保持，不备份不告警）。 */
+export function loadPlanQueueDetailed(dir?: string): PlanQueueLoadNotice {
+  const target = planQueuePath(dir);
+  let raw: string;
   try {
-    const raw = JSON.parse(readFileSync(planQueuePath(dir), "utf-8")) as Partial<PlanQueueFile>;
-    return Array.isArray(raw.items) ? (raw.items as QueueItem[]) : [];
+    raw = readFileSync(target, "utf-8");
   } catch {
-    return []; // 无文件/坏 JSON：空态（读侧防御；写穿全量会把下一笔落盘修复回来）
+    return { items: [] }; // 无文件/不可读路径下的「不存在」=干净空态
   }
+  try {
+    const parsed = JSON.parse(raw) as Partial<PlanQueueFile>;
+    if (Array.isArray(parsed.items)) return { items: parsed.items as QueueItem[] };
+    throw new Error("items 非数组（文件形状损坏）");
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    const backup = `${target}.bad-${Date.now()}`;
+    let backed = true;
+    try { renameSync(target, backup); } catch { backed = false; }
+    console.warn(`[plan-queue] 队列文件损坏（${why}）——${backed ? `已备份 ${backup}` : "备份失败（权限/并发改名？）"}；空态起步（原内容不再被无声覆盖，需人工从备份找回）`);
+    return { items: [], corrupted: { path: target, backup: backed ? backup : "" } };
+  }
+}
+
+/** 兼容旧口（测试/纯函数面）：只取 items。 */
+export function loadPlanQueue(dir?: string): QueueItem[] {
+  return loadPlanQueueDetailed(dir).items;
 }
 
 let pqRetry: { attempt: number; timer?: NodeJS.Timeout; latest?: () => QueueItem[] } | null = null;
@@ -150,6 +184,8 @@ export interface EnqueueInput {
   title: string;
   anchor: string;
   brief: string;
+  /** r-fix：组派通道（write 侧已解析落位——本域件不查组表，存在性/归属校验在编排层） */
+  gid?: string;
   batch?: string;
   priority?: QueuePriority;
   depends_on?: string[];
@@ -182,6 +218,7 @@ export function enqueueItem(items: QueueItem[], input: EnqueueInput, now = Date.
     status: gate.passed ? "queued" : "draft",
     gate: { checked_at: now, passed: gate.passed, errors: gate.errors },
     depends_on: input.depends_on?.filter((x) => x && x.trim()) ?? [],
+    ...(input.gid ? { gid: input.gid } : {}),
     ...(input.batch ? { batch: input.batch } : {}),
     ...(input.priority ? { priority: input.priority } : {}),
     ...(input.token_estimate !== undefined && Number.isFinite(input.token_estimate) ? { token_estimate: input.token_estimate } : {}),
@@ -217,39 +254,61 @@ export function transitionItem(items: QueueItem[], id: string, to: QueueStatus, 
 // ---------- release 三序展开（拓扑序＋优先级＋批次序） ----------
 // 候选=queued 态；依赖解锁判据=被依赖项 status ∈ {dispatched, done}（在途/已完成都算
 // 已让路——最小版不等待完成，拓扑序保证派发先后）；环=响亮跳过不炸整批。
+// r-fix（B-1 拓扑保序）：分层 Kahn——每轮只解锁「依赖已被此前各轮安放/已 dispatched|done」
+// 的单成一层，优先级/批次/created_at 只做**层内**排序，层间次序恒拓扑先行（旧版全域终排
+// 可把 P0 依赖单排到被依赖单之前=depends_on 语义静默失效，B 路 V1 实证 [b,a]）。
 const PRIO_RANK: Record<QueuePriority, number> = { P0: 0, P1: 1, P2: 2 };
+
+/** 层内序：优先级（P0 先）→批次字典序（稳定）→created_at（FIFO 稳定收尾）——只在层内适用。 */
+const withinLayer = (a: QueueItem, b: QueueItem) =>
+  (a.priority ? PRIO_RANK[a.priority] : 9) - (b.priority ? PRIO_RANK[b.priority] : 9)
+  || String(a.batch ?? "").localeCompare(String(b.batch ?? ""))
+  || a.created_at - b.created_at;
+
+/** 依赖复查（r-fix A R1）：对 live items 判 depends_on 是否全部解锁（被依赖项 dispatched|done）。
+ * 返回未解锁的依赖 slug 列表（空=可派）。与 Kahn 解锁判据同口径、但**不含**「本轮稍后会派」
+ * 的弱满足——release 循环逐单调 dispatchWorker 前复查用：上游受理失败（保持 queued）时
+ * 依赖者当场跳过保 queued，不批批照放。缺项依赖（不在队列）按未解锁计（保守）。 */
+export function unmetDeps(items: QueueItem[], depends_on: string[]): string[] {
+  return depends_on.filter((d) => {
+    const dep = items.find((x) => x.slug === d);
+    return !(dep && (dep.status === "dispatched" || dep.status === "done"));
+  });
+}
 
 export function releaseOrder(items: QueueItem[], opts: { batch?: string } = {}): { order: QueueItem[]; blocked: Array<{ item: QueueItem; why: string }> } {
   const pool = items.filter((x) => x.status === "queued" && (!opts.batch || x.batch === opts.batch));
   const bySlug = new Map(items.map((x) => [x.slug, x]));
-  const order: QueueItem[] = [];
   const blocked: Array<{ item: QueueItem; why: string }> = [];
-  // Kahn 拓扑：池外/缺依赖项=外部阻塞判 blocked；池内已入 order 或依赖已 dispatched/done → 让路
+  const layers: QueueItem[][] = [];
+  const placed = new Set<string>();
   const pending = new Map(pool.map((x) => [x.slug, x]));
   let progress = true;
   while (pending.size && progress) {
     progress = false;
+    const round: QueueItem[] = [];
     for (const [slug, x] of [...pending]) {
       const deps = (x.depends_on ?? []).filter((d) => d !== slug);
       const missing = deps.filter((d) => !bySlug.has(d));
       if (missing.length) { blocked.push({ item: x, why: `依赖项不在队列: ${missing.join(", ")}` }); pending.delete(slug); continue; }
+      // 只认「此前各层已安放」或「已 dispatched/done」——本轮同层不解锁后继（强拓扑）
       const blocking = deps.filter((d) => {
         const dep = bySlug.get(d)!;
-        return !order.some((o) => o.slug === d) && !(dep.status === "dispatched" || dep.status === "done");
+        return !placed.has(d) && !(dep.status === "dispatched" || dep.status === "done");
       });
       if (blocking.length === 0) {
-        order.push(x);
+        round.push(x);
         pending.delete(slug);
         progress = true;
       }
     }
+    if (round.length) {
+      round.sort(withinLayer);
+      for (const x of round) placed.add(x.slug);
+      layers.push(round);
+    }
   }
   // 残余=环或池内互锁
   for (const x of pending.values()) blocked.push({ item: x, why: "依赖成环或池内互锁（检查 depends_on）" });
-  // 层内序：优先级（P0 先）→批次字典序（稳定）→created_at（FIFO 稳定收尾）
-  const sorted = [...order].sort((a, b) =>
-    (a.priority ? PRIO_RANK[a.priority] : 9) - (b.priority ? PRIO_RANK[b.priority] : 9)
-    || String(a.batch ?? "").localeCompare(String(b.batch ?? ""))
-    || a.created_at - b.created_at);
-  return { order: sorted, blocked };
+  return { order: layers.flat(), blocked };
 }

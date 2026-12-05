@@ -90,7 +90,7 @@ import { listRouting, rateRouting, recordRoutingResult, routingFor, tagRouting }
 // P0 编制上限配套（2026-10-15）：派单排队底座（触顶全忙排队不扩编；重启不丢）——
 // 内存队列权威（this.dispatchQueueItems），本侧只用 load（boot 回灌）/save（写穿持久化）
 import { loadDispatchQueue, saveDispatchQueue, type QueuedDispatch } from "./dispatch-queue.js";
-import { loadPlanQueue, savePlanQueue, enqueueItem, transitionItem, releaseOrder } from "./plan-queue.js"; // v8-M3-S1 上游规划队列（文件事实源在域件——无环范式同 dispatch-queue）
+import { loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, enqueueItem, transitionItem, releaseOrder, unmetDeps } from "./plan-queue.js"; // v8-M3-S1 上游规划队列（文件事实源在域件——无环范式同 dispatch-queue）；r-fix 增 loadPlanQueueDetailed（坏 JSON 告警）＋unmetDeps（循环内依赖复查）
 // M12-6 值守喂活闭环（019 D1/D2 relay 接线半边）：leader-duty 纯函数（D18 三零边界
 // ——该文件零 import 纯函数，落盘与注入面在本侧，不回写它）
 import {
@@ -9210,12 +9210,35 @@ ${lines.join("\n")}
         //+批次序展开→逐单调 dispatchWorker——PM 会话免开，PM 只是任务书作者）。S2 消费面
         //（定时 cron/额度联动/snapshot-all/条件批）不入本批；下游 dispatch-queue 语义零改动
         //（release 触顶时 dispatchWorker 自落下游排队=天然接力，接力面是消费不是改造）。
+        // r-fix（三路审查收批修，t-9f318b29）：①gid 透传（B-2/C P1-1）——write 解析组落位，
+        // release 组派通道（豁免无 gid 面目录锁/恢复选席编制看板；旧项无 gid=旧散单通道）；
+        // ②依赖复查（A R1）——循环内 live 复查 unmetDeps，上游受理失败则依赖者跳过保 queued；
+        // ③崩溃安全（C P2-1/A R4）——逐单落盘＋审计帧先于落盘失败返回＋单条异常不丢整批回写；
+        // ④坏 JSON 告警（C P2-2）——loadPq 统一入口，损坏发 plan-queue-corrupt 审计帧。
         case "plan-queue": {
           const sub = str("sub");
+          // r-fix ④：五 sub 统一损坏感知入口——域件已 console.warn+备份，本侧补链审计帧（无环分工）
+          const loadPq = (): ReturnType<typeof loadPlanQueue> => {
+            const n = loadPlanQueueDetailed();
+            if (n.corrupted) this.emitChainAudit("plan-queue-corrupt", `plan-queue 队列文件损坏: ${n.corrupted.path}${n.corrupted.backup ? `（已备份 ${n.corrupted.backup}）` : "（备份失败）"}——空态起步，原内容不再被下一笔写穿无声覆盖（人工从备份找回）`);
+            return n.items;
+          };
           try {
             if (sub === "write") {
-              const { items: next, item } = enqueueItem(loadPlanQueue(), {
-                slug: str("slug"), title: str("title"), anchor: str("anchor"), brief: str("brief"),
+              const anchor = str("anchor");
+              // r-fix ①（gid 透传·入队侧）：显式 --gid 优先（校验在册），缺省按 anchor 解析组
+              //（findGroupByAnchor 先例口径）；两路皆空=响亮拒——散单通道目录锁逐单拦/无编制/
+              // 团队页盲（用户 1019 口径），不静默降级。
+              let gid = str("gid") || "";
+              if (gid) {
+                if (!findGroup(gid)) return { ok: false, error: `--gid 项目组不存在: ${gid}（核对组 id——org project list / 板面组锚）` };
+              } else {
+                const g = findGroupByAnchor(anchor);
+                if (!g) return { ok: false, error: `anchor ${anchor} 未命中任何项目组且未显式 --gid——散单通道有目录锁逐单拦/无编制/团队页盲，拒收；先立项（组锚覆盖该目录）或显式 --gid <组id>` };
+                gid = g.id;
+              }
+              const { items: next, item } = enqueueItem(loadPq(), {
+                slug: str("slug"), title: str("title"), anchor, brief: str("brief"), gid,
                 batch: str("batch") || undefined,
                 priority: str("priority") === "P0" || str("priority") === "P1" || str("priority") === "P2" ? (str("priority") as "P0" | "P1" | "P2") : undefined,
                 depends_on: Array.isArray(p.depends_on) ? p.depends_on.filter((x): x is string => typeof x === "string" && !!x) : undefined,
@@ -9223,41 +9246,67 @@ ${lines.join("\n")}
                 cron: str("cron") || undefined, projection: str("projection") || undefined,
               });
               if (!savePlanQueue(next)) return { ok: false, error: `队列落盘失败（plan-queue.json 原子写重试中）——请 org queue list 核对 ${item.slug} 是否已入队` };
-              return { ok: true, data: { id: item.id, slug: item.slug, status: item.status, gate: item.gate, hint: item.gate.passed ? `过闸入队（${item.status}——可直接 org queue release）` : `闸未过留 draft（补节补锚后重新 org queue write 同 slug 覆盖）: ${item.gate.errors.join("；")}` } };
+              return { ok: true, data: { id: item.id, slug: item.slug, status: item.status, gid: item.gid ?? "", gate: item.gate, hint: item.gate.passed ? `过闸入队（${item.status}——组 ${item.gid}，可直接 org queue release）` : `闸未过留 draft（补节补锚后重新 org queue write 同 slug 覆盖）: ${item.gate.errors.join("；")}` } };
             }
             if (sub === "list") {
               const status = str("status");
               const batch = str("batch");
-              const items = loadPlanQueue().filter((x) => (!status || x.status === status) && (!batch || x.batch === batch));
-              return { ok: true, data: { count: items.length, items: items.map((x) => ({ id: x.id, slug: x.slug, title: x.title, status: x.status, batch: x.batch ?? "", priority: x.priority ?? "", depends_on: x.depends_on, token_estimate: x.token_estimate ?? null, gate: x.gate.passed ? "pass" : "draft", dispatch_id: x.dispatch_id ?? "", updated_at: x.updated_at })) } };
+              const items = loadPq().filter((x) => (!status || x.status === status) && (!batch || x.batch === batch));
+              return { ok: true, data: { count: items.length, items: items.map((x) => ({ id: x.id, slug: x.slug, title: x.title, status: x.status, gid: x.gid ?? "", batch: x.batch ?? "", priority: x.priority ?? "", depends_on: x.depends_on, token_estimate: x.token_estimate ?? null, gate: x.gate.passed ? "pass" : "draft", dispatch_id: x.dispatch_id ?? "", updated_at: x.updated_at })) } };
             }
             if (sub === "hold" || sub === "unhold") {
               const to = sub === "hold" ? "held" : "queued";
-              const { items: next, item } = transitionItem(loadPlanQueue(), str("id") || str("slug") || "", to, Date.now(), sub === "hold" ? { hold_reason: str("reason") || "" } : { hold_reason: "" });
+              const { items: next, item } = transitionItem(loadPq(), str("id") || str("slug") || "", to, Date.now(), sub === "hold" ? { hold_reason: str("reason") || "" } : { hold_reason: "" });
               if (!savePlanQueue(next)) return { ok: false, error: "队列落盘失败（原子写重试中）——请 org queue list 核对" };
               return { ok: true, data: { slug: item.slug, status: item.status } };
             }
             if (sub === "release") {
               const batch = str("batch");
-              let items = loadPlanQueue();
+              let items = loadPq();
               const { order, blocked } = releaseOrder(items, batch ? { batch } : {});
               if (!order.length) return { ok: true, data: { released: 0, blocked, hint: "无可放行项（无 queued/被 hold/draft 未过闸，或依赖阻塞——org queue list 查看）" } };
-              const results: Array<{ slug: string; ok: boolean; dispatch_id?: string; queued?: boolean; error?: string }> = [];
+              const results: Array<{ slug: string; ok: boolean; skipped?: boolean; dispatch_id?: string; queued?: boolean; error?: string }> = [];
               for (const it of order) {
-                const r = this.dispatchWorker({ anchor: it.anchor, prompt: it.brief, title: it.title, slug: it.slug, ...(it.priority ? { priority: it.priority } : {}) });
+                // r-fix ②（A R1 依赖复查）：对 live items 复查（与 Kahn 判据同口径、无「本轮
+                // 稍后会派」弱满足）——上游受理失败保持 queued 时依赖者当场跳过保 queued，
+                // 不批批照放；成功路径行为零变（上游 dispatched 后继照放）。
+                const unmet = unmetDeps(items, it.depends_on ?? []);
+                if (unmet.length) {
+                  results.push({ slug: it.slug, ok: false, skipped: true, error: `上游未解锁（受理失败/未放行）: ${unmet.join(",")}` });
+                  continue;
+                }
+                // r-fix ③（A R4 mid-loop 防御）：单条异常视为受理失败入 results——不丢整批
+                // 已派发回写（dispatchWorker 契约不抛，此为防御面——throw 面活跃演进护住）。
+                let r: ReturnType<SessionManager["dispatchWorker"]>;
+                try {
+                  // r-fix ①（B-2/C P1-1 gid 透传）：gid 单走组派档（tier/选席/编制/看板全链，
+                  // 豁免无 gid 面目录锁——组锚≠worker 真实写面）；旧项无 gid=旧散单通道
+                  //（目录锁照拦，回归面保持）。
+                  r = this.dispatchWorker({ anchor: it.anchor, prompt: it.brief, title: it.title, slug: it.slug, ...(it.gid ? { gid: it.gid } : {}), ...(it.priority ? { priority: it.priority } : {}) });
+                } catch (e) {
+                  results.push({ slug: it.slug, ok: false, error: `dispatchWorker 异常（防御面收编）: ${e instanceof Error ? e.message : String(e)}` });
+                  continue;
+                }
                 if (r.ok) {
                   items = transitionItem(items, it.id, "dispatched", Date.now(), { dispatch_id: r.dispatch_id, dispatched_at: Date.now() }).items;
                   results.push({ slug: it.slug, ok: true, dispatch_id: r.dispatch_id, queued: r.queued });
+                  // r-fix ③（C P2-1 崩溃安全）：逐单落盘——中断时已派单 dispatched 态即时
+                  // 持久，重放只剩未派尾段（stale-queued 重复派发窗口从整批收窄到单笔）。
+                  savePlanQueue(items); // 失败=域件内部告警+重试链；循环尾总写再兜底
                 } else {
                   // 受理失败单保持 queued（修复后可重放——状态机 queued→failed 无边，不破坏；
                   // 失败明细随 results 返回给放行者，不静默吞）
                   results.push({ slug: it.slug, ok: false, dispatch_id: r.dispatch_id, error: r.error });
                 }
               }
-              if (!savePlanQueue(items)) return { ok: false, error: "放行已派发但队列回写落盘失败（重试中）——org queue list 核对 dispatched 态" };
               const okN = results.filter((x) => x.ok).length;
-              this.emitChainAudit("plan-queue-release", `plan-queue release 放行 ${okN}/${order.length} 单${batch ? `（batch=${batch}）` : ""}${blocked.length ? `；阻塞 ${blocked.length}: ${blocked.map((b) => b.item.slug).join(",")}` : ""}${results.some((x) => !x.ok) ? `；受理失败 ${order.length - okN}: ${results.filter((x) => !x.ok).map((x) => `${x.slug}(${x.error})`).join(";")}` : ""}`);
-              return { ok: true, data: { released: okN, failed: order.length - okN, results, blocked } };
+              const skipN = results.filter((x) => x.skipped).length;
+              const failN = order.length - okN - skipN;
+              // r-fix ③（C P2-1 审计先行）：审计帧发射先于落盘失败返回——派发已发生则审计必在
+              //（events 对账面不缺口）。
+              this.emitChainAudit("plan-queue-release", `plan-queue release 放行 ${okN}/${order.length} 单${batch ? `（batch=${batch}）` : ""}${skipN ? `；依赖跳过 ${skipN}: ${results.filter((x) => x.skipped).map((x) => `${x.slug}(←${x.error})`).join(",")}` : ""}${blocked.length ? `；阻塞 ${blocked.length}: ${blocked.map((b) => b.item.slug).join(",")}` : ""}${failN ? `；受理失败 ${failN}: ${results.filter((x) => !x.ok && !x.skipped).map((x) => `${x.slug}(${x.error})`).join(";")}` : ""}`);
+              if (!savePlanQueue(items)) return { ok: false, error: "放行已派发但队列回写落盘失败（重试中）——org queue list 核对 dispatched 态" };
+              return { ok: true, data: { released: okN, failed: failN, skipped: skipN, results, blocked } };
             }
             return { ok: false, error: `未知 queue 子命令: ${sub || "(空)"}（write|list|hold|unhold|release）` };
           } catch (e) {

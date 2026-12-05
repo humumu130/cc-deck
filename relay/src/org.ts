@@ -1401,31 +1401,33 @@ PY
     qcmd="\$1"; shift
     case "\$qcmd" in
       write)
-        [ \$# -ge 4 ] || { echo "用法: org queue write <slug> <title> <anchor目录> <brief文件|-> [--batch B] [--priority P0|P1|P2] [--deps slug1,slug2] [--estimate N]（brief 必含「任务步骤」「验收点」节+至少一处 file:line 行号锚——闸不过留 draft）" >&2; exit 1; }
+        [ \$# -ge 4 ] || { echo "用法: org queue write <slug> <title> <anchor目录> <brief文件|-> [--gid <组id>] [--batch B] [--priority P0|P1|P2] [--deps slug1,slug2] [--estimate N]（brief 必含「任务步骤」「验收点」节+至少一处 file:line 行号锚——闸不过留 draft；gid 缺省按 anchor 解析组，解析不到拒收）" >&2; exit 1; }
         qslug="\$1"; qtitle="\$2"; qanchor="\$(abs "\$3")"; qbriefsrc="\$4"; shift 4
-        qbatch=""; qprio=""; qdeps=""; qest=""
+        qgid=""; qbatch=""; qprio=""; qdeps=""; qest=""
         while [ \$# -ge 1 ]; do
           case "\$1" in
+            --gid) qgid="\$2"; shift 2 ;;
             --batch) qbatch="\$2"; shift 2 ;;
             --priority) qprio="\$2"; shift 2 ;;
             --deps) qdeps="\$2"; shift 2 ;;
             --estimate) qest="\$2"; shift 2 ;;
-            *) shift ;;
+            *) echo "queue write: 未知参数: \$1（可用 flag: --gid/--batch/--priority/--deps/--estimate——手滑参数不再静默吞，r-fix B-2c）" >&2; exit 1 ;;
           esac
         done
         if [ "\$qbriefsrc" = "-" ]; then qbrief="\$(cat)"; else [ -f "\$qbriefsrc" ] || { echo "brief 文件不存在: \$qbriefsrc" >&2; exit 1; }; qbrief="\$(cat "\$qbriefsrc")"; fi
         [ -n "\$qbrief" ] || { echo "brief 为空（文件空或 - 未收到 stdin）" >&2; exit 1; }
         qbtmp="\$(mktemp)"; printf '%s' "\$qbrief" > "\$qbtmp" # brief 经临时文件入 python（heredoc 已占 stdin——管道会被顶掉）
-        body="\$(Q_BRIEF_FILE="\$qbtmp" python3 - "\$qslug" "\$qtitle" "\$qanchor" "\$qbatch" "\$qprio" "\$qdeps" "\$qest" <<'PY'
+        body="\$(Q_BRIEF_FILE="\$qbtmp" python3 - "\$qslug" "\$qtitle" "\$qanchor" "\$qgid" "\$qbatch" "\$qprio" "\$qdeps" "\$qest" <<'PY'
 import json, os, sys
 d={"action":"plan-queue","sub":"write","slug":sys.argv[1],"title":sys.argv[2],"anchor":sys.argv[3],"brief":open(os.environ["Q_BRIEF_FILE"],encoding="utf-8").read()}
-if sys.argv[4]: d["batch"]=sys.argv[4]
-if sys.argv[5]: d["priority"]=sys.argv[5]
-if sys.argv[6]: d["depends_on"]=[t.strip() for t in sys.argv[6].split(",") if t.strip()]
-if sys.argv[7]:
-    try: d["token_estimate"]=int(float(sys.argv[7]))
+if sys.argv[4]: d["gid"]=sys.argv[4]
+if sys.argv[5]: d["batch"]=sys.argv[5]
+if sys.argv[6]: d["priority"]=sys.argv[6]
+if sys.argv[7]: d["depends_on"]=[t.strip() for t in sys.argv[7].split(",") if t.strip()]
+if sys.argv[8]:
+    try: d["token_estimate"]=int(float(sys.argv[8]))
     except Exception:
-        print("estimate 必须是数字: "+sys.argv[7], file=sys.stderr); sys.exit(1)
+        print("estimate 必须是数字: "+sys.argv[8], file=sys.stderr); sys.exit(1)
 print(json.dumps(d,ensure_ascii=False))
 PY
 )"
@@ -1437,7 +1439,7 @@ PY
           case "\$1" in
             --status) qstatus="\$2"; shift 2 ;;
             --batch) qbatch="\$2"; shift 2 ;;
-            *) shift ;;
+            *) echo "queue list: 未知参数: \$1（可用 flag: --status/--batch）" >&2; exit 1 ;;
           esac
         done
         body="\$(python3 - "\$qstatus" "\$qbatch" <<'PY'
@@ -1456,7 +1458,7 @@ PY
         while [ \$# -ge 1 ]; do
           case "\$1" in
             --reason) qreason="\$2"; shift 2 ;;
-            *) shift ;;
+            *) echo "queue hold: 未知参数: \$1（可用 flag: --reason）" >&2; exit 1 ;;
           esac
         done
         body="\$(python3 - "\$qid" "\$qreason" <<'PY'
@@ -1469,6 +1471,7 @@ PY
         ;;
       unhold)
         [ \$# -ge 1 ] || { echo "用法: org queue unhold <id|slug>" >&2; exit 1; }
+        [ \$# -le 1 ] || { echo "queue unhold: 未知参数: \$2（本命令无 flag——只接 <id|slug>）" >&2; exit 1; }
         body="\$(python3 - "\$1" <<'PY'
 import json, sys
 print(json.dumps({"action":"plan-queue","sub":"unhold","id":sys.argv[1]},ensure_ascii=False))
@@ -1480,7 +1483,7 @@ PY
         while [ \$# -ge 1 ]; do
           case "\$1" in
             --batch) qbatch="\$2"; shift 2 ;;
-            *) shift ;;
+            *) echo "queue release: 未知参数: \$1（可用 flag: --batch）" >&2; exit 1 ;;
           esac
         done
         body="\$(python3 - "\$qbatch" <<'PY'
