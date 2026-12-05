@@ -20,6 +20,8 @@ const SESSION_STATUSES = new Set(["WORKING", "WAITING", "ERROR", "DONE"]);
 const BOARD_STATUSES = new Set(["planned", "backlog", "claimed", "submitted", "ready_to_install", "done"]);
 // E1（v8-M1）：wake 目标词表（pm/user/both——HTTP 面同词表闸口径，防幽灵档位）
 const WAKE_TARGETS = new Set(["pm", "user", "both"]);
+// v8-M3-S3：pr_checks expect 词表（与台账 pr_state 词表对齐子集，三值起步——防幽灵键）
+const PR_CHECKS_EXPECTS = new Set(["ci_red", "merge_conflict", "merged"]);
 
 /** POST /api/wakeup action=arm 载荷校验。合法返回 {ok:true, rule}，否则 {ok:false, error}。 */
 export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; rule?: ArmWakeupInput; error?: string } {
@@ -63,8 +65,25 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
     const n = Number(o.minCount);
     if (!Number.isInteger(n) || n < 1 || n > 1000) return { ok: false, error: "notification_pending.minCount 须为 1..1000 整数" };
     predicate = { kind: "notification_pending", minCount: n };
+  } else if (o.kind === "pr_checks") {
+    // v8-M3-S3：PR 真值谓词——expect 词表闸＋双锚至少其一（prUrl/dispatchId 全缺=无
+    // 关联锚的幽灵规则空等 expires）；prUrl 须 https 头（board-truth 同口径轻校验）。
+    const expect = typeof o.expect === "string" ? o.expect : "";
+    if (!PR_CHECKS_EXPECTS.has(expect)) return { ok: false, error: `pr_checks.expect 必须是 ${[...PR_CHECKS_EXPECTS].join("/")}` };
+    const prUrl = typeof o.prUrl === "string" ? o.prUrl.trim() : "";
+    const dispatchId = typeof o.dispatchId === "string" ? o.dispatchId.trim() : "";
+    if (!prUrl && !dispatchId) return { ok: false, error: "pr_checks 须给 prUrl 与 dispatchId 至少其一（关联锚）" };
+    if (o.prUrl !== undefined && !prUrl) return { ok: false, error: "pr_checks.prUrl 须为非空 https PR 地址" };
+    if (prUrl && !prUrl.startsWith("https://")) return { ok: false, error: "pr_checks.prUrl 须为 https PR 地址" };
+    if (o.dispatchId !== undefined && !dispatchId) return { ok: false, error: "pr_checks.dispatchId 须为非空串" };
+    predicate = {
+      kind: "pr_checks",
+      expect: expect as "ci_red" | "merge_conflict" | "merged",
+      ...(prUrl ? { prUrl: prUrl.slice(0, 200) } : {}),
+      ...(dispatchId ? { dispatchId: dispatchId.slice(0, 64) } : {}),
+    };
   } else {
-    return { ok: false, error: "predicate.kind 必须是 session_status|board_entry_status|children_done|notification_pending" };
+    return { ok: false, error: "predicate.kind 必须是 session_status|board_entry_status|children_done|notification_pending|pr_checks" };
   }
   const numField = (v: unknown): number | undefined => {
     const n = Number(v);

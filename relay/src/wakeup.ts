@@ -40,7 +40,13 @@ export type WakeupPredicate =
   | { kind: "session_status"; status: string; sessionId?: string; external?: boolean }
   | { kind: "board_entry_status"; status: string; textIncludes?: string; entryId?: string }
   | { kind: "children_done"; boardId: string }
-  | { kind: "notification_pending"; minCount: number };
+  | { kind: "notification_pending"; minCount: number }
+  /** v8-M3-S3（t-b42f7a20）：PR 真值谓词（调研 §三——CI 红/merge 冲突/merged 唤醒
+   *  对应派单）。prUrl 与 dispatchId 至少其一（arm 面校验）；dispatchId 经 facts 的
+   *  prDispatchUrl 关联账解析（板卡优先/台账兜底/回执正则第三——pr-truth.ts 采集）。
+   *  expect 与台账 pr_state 词表对齐子集（ci_red/merge_conflict/merged 三值起步）；
+   *  事实面=fresh prChecks（fail-open：gh 失败/缓存陈旧>2 拍→条目缺席→恒 false）。 */
+  | { kind: "pr_checks"; prUrl?: string; dispatchId?: string; expect: "ci_red" | "merge_conflict" | "merged" };
 
 export type WakeupRuleState = "armed" | "fired" | "expired";
 
@@ -97,6 +103,11 @@ export interface WakeupFacts {
    *  与 triggerAfterMs 语义对齐）。 */
   boardGroups: Array<{ id: string; total: number; terminal: number }>;
   notificationPending: number;
+  /** v8-M3-S3：pr_checks 事实面——pr-truth 采集腿的**新鲜**真值（陈旧阈 2 拍，采集
+   *  侧已过滤；此处可选＝旧装配/测试缺省空集→谓词恒 false，fail-open 不炸）。
+   *  prDispatchUrl=dispatchId→prUrl 关联账（身份映射非事实，不参与新鲜度过滤）。 */
+  prChecks?: Array<{ prUrl: string; merged: boolean; ciRed: boolean; mergeConflict: boolean }>;
+  prDispatchUrl?: Record<string, string>;
 }
 
 export interface WakeupOutcome {
@@ -130,6 +141,15 @@ function predicateHolds(p: WakeupPredicate, facts: WakeupFacts): boolean {
       return facts.boardGroups.some((g) => g.id === p.boardId && g.total > 0 && g.terminal === g.total);
     case "notification_pending":
       return facts.notificationPending >= p.minCount;
+    case "pr_checks": {
+      // v8-M3-S3：URL 解析序=显式 prUrl 优先→dispatchId 经关联账；两锚全缺/关联不到/
+      // 事实面无该条目（gh 失败/缓存陈旧已被采集侧剔除）→false（fail-open 宁可漏）。
+      const url = p.prUrl ?? (p.dispatchId !== undefined ? facts.prDispatchUrl?.[p.dispatchId] : undefined);
+      if (!url) return false;
+      const e = facts.prChecks?.find((x) => x.prUrl === url);
+      if (!e) return false;
+      return p.expect === "merged" ? e.merged : p.expect === "ci_red" ? e.ciRed : e.mergeConflict;
+    }
   }
 }
 
@@ -249,6 +269,50 @@ export interface WakeBatchItem {
   body: string;
   taskRef?: string;
   createdBy?: string;
+  /** v8-M3-S3：pr_checks fire 的定向唤醒锚——dispatchId 在场且单在途（subFanTarget
+   *  台账权威）时 injectWakeupCard 直投交付 worker；终态/无归属留 PM 聚合卡。 */
+  dispatchId?: string;
+  /** v8-M3-S3 r-fix（审查 C-3.5）：pr_checks 的 expect 旁注——merged=收割面归 Leader
+   *  （PM 聚合卡，即使单还在途：merge→收割窗内 in_review 单错投 worker 会把 one-shot
+   *  唤醒错向消耗）；ci_red/merge_conflict=干活人的事（定向直投）。 */
+  expect?: string;
+}
+
+/** v8-M3-S3 r-fix 定向分组（审查 A-P2-1/B-P1-F1 返修）：同会话聚合一张卡 */
+export interface WakeDirectGroup {
+  sessionId: string;
+  items: WakeBatchItem[];
+}
+
+/** v8-M3-S3 r-fix（审查返修）：定向分区纯函数——
+ *  ① **按 sessionId 聚合**（B-P1-F1）：同拍多条规则解析到同一 worker（redispatch 复用
+ *   veteran／同单 ci_red＋merge_conflict 双规则齐 fire——CONFLICTING 常伴红）时合成
+ *   一张卡一次注入，防连发双 resumeAgent 竞态（#189 spawn childPid 异步填充窗内二次
+ *   调用的 killTree 跳过/杀树=双子进程竞写同一 transcript）；
+ *  ② **running 态不直投**（A-P2-1）：托管 WORKING 会话 resumeAgent=接管换流
+ *  （stop+killTree）会打断在途回合——破坏性；worker 回合终了自会见面，事实进 PM
+ *   聚合卡。queued/dispatched/in_review 直投（未开工/审查等待期=唤醒无损且最对症）；
+ *  ③ **expect=merged 恒走 PM**（C-3.5）：merged=收割面归 Leader——merge→收割窗内单
+ *   仍 in_review，按在途直投会把 one-shot 唤醒错向消耗给 worker。
+ *  resolveTarget 缺席/终态/无归属 → toPm（口径6：推导不出走 Leader）。 */
+export function partitionWakeBatch(
+  batch: WakeBatchItem[],
+  resolveTarget: (dispatchId: string) => { sessionId: string; status: string } | null,
+): { direct: WakeDirectGroup[]; toPm: WakeBatchItem[] } {
+  const bySid = new Map<string, WakeBatchItem[]>();
+  const toPm: WakeBatchItem[] = [];
+  for (const b of batch) {
+    const directable = b.dispatchId && b.expect !== "merged";
+    const t = directable ? resolveTarget(b.dispatchId!) : null;
+    if (t && t.status !== "running") {
+      const g = bySid.get(t.sessionId);
+      if (g) g.push(b);
+      else bySid.set(t.sessionId, [b]);
+    } else {
+      toPm.push(b);
+    }
+  }
+  return { direct: [...bySid.entries()].map(([sessionId, items]) => ({ sessionId, items })), toPm };
 }
 
 /** E1 注入腿回调（v8-M1，index.ts 装配接 mgr.injectWakeupCard）：同拍多规则聚合
@@ -463,6 +527,9 @@ export class WakeupService {
             // E2（v8-M2）：taskRef 旁注对 entryId 规则同款补齐（可观测性不降级——entryId
             // 优先，textIncludes 兜底——旧规则旁注不变）
             ...(r.predicate.kind === "board_entry_status" && (r.predicate.entryId || r.predicate.textIncludes) ? { taskRef: r.predicate.entryId ?? r.predicate.textIncludes! } : {}),
+            // v8-M3-S3：pr_checks 规则带 dispatchId（定向唤醒锚）＋expect 旁注（r-fix
+            // C-3.5：merged 恒走 PM 收割面）＋taskRef 旁注（dispatchId 优先，prUrl 兜底）
+            ...(r.predicate.kind === "pr_checks" ? { taskRef: r.predicate.dispatchId ?? r.predicate.prUrl, expect: r.predicate.expect, ...(r.predicate.dispatchId ? { dispatchId: r.predicate.dispatchId } : {}) } : {}),
             ...(r.createdBy ? { createdBy: r.createdBy } : {}),
           }));
           try {

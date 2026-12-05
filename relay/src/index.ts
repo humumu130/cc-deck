@@ -21,6 +21,7 @@ import { startServer, startAcceptanceCloudPoll } from "./ws-server.js";
 import { PatrolModule } from "./patrol.js";
 import { WakeupService, envMs } from "./wakeup.js"; // T1 条件唤醒基建（DEV-43）；envMs=P2-2 装配日志真值收口（与 wakeup.ts 服务腿同源，防 Number()|| 口径分叉）
 import { setWakeupService } from "./wakeup-api.js"; // T1：/api/wakeup 消费登记
+import { PrTruthModule } from "./pr-truth.js"; // v8-M3-S3（t-b42f7a20）：pr_checks 谓词的 PR 真值采集腿（独立 5min 档，patrol 族挂档纪律）
 import { pushCloudAlertAll } from "./cloud-push.js"; // P0-3/DL-P1-5：云桥直推外发单口
 import { listBoards } from "./projects.js"; // T1 facts：板卡状态谓词数据源
 import { appendFileSync } from "node:fs";
@@ -833,6 +834,27 @@ if (process.env.CCR_PATROL !== "0" && readPluginConfig().patrol) {
   // SessionManager.runPrCommentCycleOnce（notifyConfirm/noteSubFanout/PM 回落在手边）。
   if (process.env.CCR_PR_COMMENT !== "0") mgr.startPrCommentWatch();
 }
+// v8-M3-S3（t-b42f7a20）：PR 真值采集腿——pr_checks 谓词的事实面（调研 §三：轮询
+// 路线四条论证已定，webhook 不做）。独立 5min 档（CCR_PR_TRUTH_MS，0=显式关；
+// 首拍相位 50s——patrol 0s/pr-comment 20s/quota 35s 之后错峰）；受查集=在途/审查中
+// 派单关联 PR（板卡 pr_url 优先→台账行→回执正则）＋单拍上限 CCR_PR_TRUTH_MAX
+//（缺省 8）＋陈旧阈 2 拍（fail-open：gh 失败/陈旧→事实面空→谓词恒 false，禁止旧
+// 真值触发唤醒）。gh 走 CCR_GH_PROXY 单源 env（ghSpawnEnv——本批四处统一：本腿/
+// pr-comment/patrol 刀3/刀1）。与 CCR_WAKEUP 正交：wakeup 总闸关则本腿不装
+//（谓词面随总闸消失，腿单独存活无消费面）。CCR_PR_TRUTH=0 应急停。
+let prTruth: PrTruthModule | null = null;
+if (process.env.CCR_WAKEUP !== "0" && process.env.CCR_PR_TRUTH !== "0") {
+  prTruth = new PrTruthModule({
+    report: (line) => {
+      try {
+        appendFileSync(join(cfg.dataDir, "pr-truth-report.md"), `[${new Date().toLocaleString("zh-CN", { hour12: false })}] ${line}\n`);
+      } catch { /* 尽力而为 */ }
+    },
+  });
+  prTruth.loadFromDisk(); // 重启不冷启动（条目新鲜度自然裁决可用性）
+  prTruth.start();
+  console.log(`[pr-truth] PR 真值采集腿已装配（5min 档＋相位 50s，单拍上限 8，陈旧阈 2 拍；CCR_PR_TRUTH=0 关；gh 代理=CCR_GH_PROXY 单源）`);
+}
 // T1 条件唤醒基建（DEV-43）：规则表 data/wakeup-rules.json + 谓词器最小集（会话
 // 状态/板卡状态/通知账积压），事实成立才外发（云桥直推通道）、expires 兜底必触达。
 // DEV-54 装配解耦：本块在 patrol 闸外（wakeup 对 PatrolModule 零运行时依赖——
@@ -858,6 +880,9 @@ if (process.env.CCR_WAKEUP !== "0") {
       return { delivered, error };
     },
     facts: () => ({
+      // v8-M3-S3：pr_checks 事实面（采集腿缺席/腿关/数据陈旧=空集→谓词恒 false，
+      // fail-open 不炸——wakeup-api 词表照收 pr_checks 规则，等腿恢复自然可触发）
+      ...(prTruth ? prTruth.truthFacts() : { prChecks: [], prDispatchUrl: {} as Record<string, string> }),
       sessions: mgr.snapshot().map((s) => ({ sessionId: s.session_id, status: s.status, external: !!s.external })),
       // v8-M2 E2 事实面升格：id 一等字段直传（entry_id 精确键的匹配面）；M1 弱锚
       // 「text｜id」拼接退役（事实文本回纯 text——期望规则已切 entryId 等值锚，不再
