@@ -26,3 +26,15 @@ export function ghRepoFlag(urls: Array<string | undefined | null>): string[] {
   }
   return [];
 }
+
+/** v8-M3-S3（t-b42f7a20）：relay 内 gh 子进程的代理 env 单源（CCR_GH_PROXY 缺省
+ *  http://127.0.0.1:7890，空串=显式直连→原样透传 process.env）。收编来历：旧态四处
+ *  分裂——pr-comment-trigger 内联同款逻辑、patrol 刀3 与 session-manager 刀1（同链
+ *  PR 收割即闭）裸调无代理 env（直连 github 常超时→「gh 降级跳过」高频）＝「gh 半通
+ *  半不通」（调研 w-v8-m3-slicing.md §5.2-3 实锤）。本批四处同源：patrol 刀3 /
+ *  session-manager 刀1 / pr-comment-trigger / pr-truth 采集腿。行为变化＝降级减少
+ *  （改善面）；密钥纪律不变（gh 自身 keychain 认证，env 只带代理值）。 */
+export function ghSpawnEnv(): NodeJS.ProcessEnv {
+  const proxyEnv = process.env.CCR_GH_PROXY ?? "http://127.0.0.1:7890";
+  return proxyEnv ? { ...process.env, https_proxy: proxyEnv, HTTPS_PROXY: proxyEnv } : { ...process.env };
+}

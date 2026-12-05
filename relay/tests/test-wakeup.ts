@@ -21,7 +21,7 @@ import { randomUUID } from "node:crypto";
 import {
   evaluateWakeup, loadWakeupRules, saveWakeupRules, newWakeupRule, WakeupService,
   evaluateS1Convergence, expectationArmParams, EXPECT_RULE_CREATED_BY, envMs, envCount,
-  type WakeupFacts, type WakeupRule, type WakeBatchItem,
+  type WakeupFacts, type WakeupRule, type WakeBatchItem, type WakeupPredicate,
 } from "../src/wakeup.js";
 import { armWakeupFromHttp, setWakeupService } from "../src/wakeup-api.js";
 import { bridgeAlertEndpoint, pushBridgeAlert, pairedPhoneDevs } from "../src/cloud-push.js";
@@ -31,7 +31,12 @@ import { parseAlertPayload, buildAlertFrame, createAlertLimiter } from "../../cl
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { createGroup, setGroupStatus, loadBoard, upsertBoardEntry, setLightConfirmTrusted, listPendingConfirms, decideConfirm } from "../src/projects.js";
-import { readDispatchLog } from "../src/org.js";
+import { readDispatchLog, type DispatchEntry } from "../src/org.js";
+// ---- v8-M3-S3（t-b42f7a20）：pr_checks 谓词＋pr-truth 采集腿 ----
+import {
+  ciOfRollup, parsePrViewJson, prTruthChecks, collectPrTruthTargets, freshPrTruthChecks,
+  loadPrTruthCache, writePrTruthCache, PrTruthModule, prTruthCacheExists,
+} from "../src/pr-truth.js";
 import { claimWorktreeLock } from "../src/dispatch-lock.js";
 import type { RelayConfig } from "../src/config.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
@@ -1120,6 +1125,130 @@ async function gMain() {
     } finally { fx.cleanup(); }
   }
 }
+// ---------- v8-M3-S3（t-b42f7a20）：pr_checks 谓词（E 组扩）＋采集模块（PT 组）＋词表闸（H 组扩） ----------
+const U1 = "https://github.com/o/r/pull/1";
+const U2 = "https://github.com/o/r/pull/2";
+const mkPrFacts = (prChecks: NonNullable<WakeupFacts["prChecks"]>, prDispatchUrl?: Record<string, string>): WakeupFacts => ({
+  sessions: [], boardEntries: [], boardGroups: [], notificationPending: 0,
+  ...(prChecks.length || prDispatchUrl ? {} : {}), ...(prDispatchUrl ? { prDispatchUrl } : {}),
+  prChecks,
+});
+{
+  const ev = (p: Extract<WakeupPredicate, { kind: "pr_checks" }>, facts: WakeupFacts) =>
+    evaluateWakeup({ ...newWakeupRule({ predicate: p, title: "t", body: "b", createdBy: "pt" }), createdAt: 0 }, facts, 10_000);
+  ok(ev({ kind: "pr_checks", prUrl: U1, expect: "merged" }, mkPrFacts([{ prUrl: U1, merged: true, ciRed: false, mergeConflict: false }])).action === "fire", "PC1 pr_checks merged 事实成立即 fire");
+  ok(ev({ kind: "pr_checks", prUrl: U1, expect: "ci_red" }, mkPrFacts([{ prUrl: U1, merged: false, ciRed: true, mergeConflict: false }])).action === "fire", "PC2 pr_checks ci_red（OPEN+红）即 fire");
+  ok(ev({ kind: "pr_checks", prUrl: U1, expect: "merge_conflict" }, mkPrFacts([{ prUrl: U1, merged: false, ciRed: false, mergeConflict: true }])).action === "fire", "PC3 pr_checks merge_conflict（OPEN+CONFLICTING）即 fire");
+  ok(ev({ kind: "pr_checks", prUrl: U1, expect: "ci_red" }, mkPrFacts([{ prUrl: U1, merged: true, ciRed: false, mergeConflict: false }])).action === "wait", "PC4 expect 错档不 fire（merged 条目 ≠ ci_red 事实）");
+  ok(ev({ kind: "pr_checks", prUrl: U1, expect: "merged" }, mkPrFacts([])).action === "wait", "PC5 事实面空=wait（fail-open：gh 失败/无数据不误唤醒）");
+  ok(ev({ kind: "pr_checks", prUrl: U1, expect: "merged" }, { sessions: [], boardEntries: [], boardGroups: [], notificationPending: 0 }).action === "wait", "PC6 旧装配无 prChecks 面=wait（可选面缺省不炸）");
+  ok(ev({ kind: "pr_checks", dispatchId: "d-aaa", expect: "merged" }, mkPrFacts([{ prUrl: U1, merged: true, ciRed: false, mergeConflict: false }], { "d-aaa": U1 })).action === "fire", "PC7 dispatchId 经关联账解析→fire");
+  ok(ev({ kind: "pr_checks", dispatchId: "d-zzz", expect: "merged" }, mkPrFacts([{ prUrl: U1, merged: true, ciRed: false, mergeConflict: false }], { "d-aaa": U1 })).action === "wait", "PC8 dispatchId 关联不到=wait");
+  ok(ev({ kind: "pr_checks", prUrl: U2, dispatchId: "d-aaa", expect: "merged" }, mkPrFacts([{ prUrl: U1, merged: true, ciRed: false, mergeConflict: false }], { "d-aaa": U1 })).action === "wait", "PC9 显式 prUrl 优先（不回落 dispatchId——锚定即钉死）");
+}
+{
+  ok(ciOfRollup([{ conclusion: "FAILURE" }]) === "red", "PT1 ciOfRollup 存在失败检查=red");
+  ok(ciOfRollup([{ conclusion: "SUCCESS" }, { conclusion: "SUCCESS" }]) === "green", "PT2 ciOfRollup 全绿=green");
+  ok(ciOfRollup([]) === "unknown" && ciOfRollup([{ status: "PENDING" }]) === "unknown", "PT3 ciOfRollup 空/全 pending=unknown（宁可漏不可错）");
+  ok(ciOfRollup([{ conclusion: "SUCCESS" }, { state: "SKIPPED" }, { conclusion: "NEUTRAL" }]) === "green", "PT4 ciOfRollup SKIPPED/NEUTRAL 不红不绿（绿仍成立）");
+  ok(ciOfRollup([{ conclusion: "TIMED_OUT" }]) === "red" && ciOfRollup([{ state: "ERROR" }]) === "red", "PT5 ciOfRollup TIMED_OUT/ERROR=red");
+  const good = parsePrViewJson(JSON.stringify({ state: "MERGED", mergeable: "MERGEABLE", statusCheckRollup: [] }));
+  ok(!!good && good.state === "MERGED" && good.mergeable === "MERGEABLE" && good.ci === "unknown", "PT6 parsePrViewJson 正常解析＋大写归一");
+  ok(parsePrViewJson("not json") === null && parsePrViewJson(JSON.stringify({ mergeable: "MERGEABLE" })) === null, "PT7 parsePrViewJson 坏 JSON/缺 state=null（fail-open 不更新）");
+  const ck = prTruthChecks({ state: "MERGED", mergeable: "CONFLICTING", ci: "red" });
+  ok(ck.merged === true && ck.ciRed === false && ck.mergeConflict === false, "PT8 prTruthChecks 终态开门（MERGED 的历史红/陈旧冲突不当事实）");
+}
+{
+  const rows = [
+    { ts: 1, id: "d-aaa", tier: "轻立项", target: "w", status: "in_review", session_id: "s1", pr_url: U1 },
+    { ts: 2, id: "d-bbb", tier: "轻立项", target: "w2", status: "running", session_id: "s2", receipt: `交付 PR ${U2} 已开` },
+    { ts: 3, id: "d-ccc", tier: "轻立项", target: "w3", status: "done", session_id: "s3", pr_url: "https://github.com/o/r/pull/3" },
+    { ts: 4, id: "d-ddd", tier: "轻立项", target: "w4", status: "dispatched", session_id: "s4" }, // 无 PR 锚
+  ] as unknown as DispatchEntry[];
+  const boards = [
+    { gid: "pg-1", entries: [
+      { dispatch_id: "d-aaa", pr_url: "https://github.com/o/r/pull/9", status: "submitted" }, // 板卡优先覆盖台账
+      { dispatch_id: "d-eee", pr_url: "https://github.com/o/r/pull/5", status: "ready_to_install" }, // 板卡第二源
+      { dispatch_id: "d-fff", pr_url: "https://github.com/o/r/pull/6", status: "backlog" }, // 非审查态不进集
+    ] },
+  ];
+  const tg = collectPrTruthTargets(rows, boards);
+  const byId = new Map(tg.map((t) => [t.dispatchId, t.prUrl]));
+  ok(tg.length === 3, `PT9 受查集=台账在途 2＋板卡审查中新增 1（d-aaa 两源重叠按 dispatchId 去重；终态/无锚/非审查态不进；实得 ${tg.length}）`);
+  ok(byId.get("d-aaa") === "https://github.com/o/r/pull/9", "PT10 板卡优先（同 dispatchId 覆盖台账 pr_url）");
+  ok(byId.get("d-bbb") === U2, "PT11 回执正则第三兜底（无 pr_url 行从 receipt 提取）");
+  ok(byId.get("d-eee") === "https://github.com/o/r/pull/5", "PT12 板卡 ready_to_install 也进集（审查中泳道）");
+}
+{
+  // PT13-16 采集模块（tmp org 目录＋gh 桩）
+  const dir = mkdtempSync(join(tmpdir(), "ccr-prtruth-"));
+  writeFileSync(join(dir, "dispatch-log.ndjson"), [
+    JSON.stringify({ ts: 1, id: "d-aaa", tier: "轻立项", target: "w", status: "in_review", session_id: "s1", pr_url: U1 }),
+    JSON.stringify({ ts: 2, id: "d-bbb", tier: "轻立项", target: "w2", status: "running", session_id: "s2", receipt: `PR ${U2}` }),
+  ].join("\n") + "\n", "utf-8");
+  let clock = 1_000;
+  let stub: (u: string) => Promise<string> = async (u) => JSON.stringify(
+    u === U1 ? { state: "MERGED", mergeable: "MERGEABLE", statusCheckRollup: [{ conclusion: "SUCCESS" }] } : { state: "OPEN", mergeable: "CONFLICTING", statusCheckRollup: [{ conclusion: "FAILURE" }] },
+  );
+  const m = new PrTruthModule({ dir, now: () => clock, execGh: (u) => stub(u), intervalMs: 60_000, maxPerTick: 8 });
+  const r1 = await m.cycleOnce();
+  ok(r1.targets === 2 && r1.polled === 2 && r1.ok === 2 && r1.fail === 0, `PT13 cycleOnce 全量采集（实得 ${JSON.stringify(r1)}）`);
+  const f1 = m.truthFacts();
+  ok(f1.prDispatchUrl["d-aaa"] === U1 && f1.prDispatchUrl["d-bbb"] === U2, "PT14 byDispatch 关联账落位（台账行/回执正则两源）");
+  const e1 = f1.prChecks.find((x) => x.prUrl === U1);
+  const e2 = f1.prChecks.find((x) => x.prUrl === U2);
+  ok(!!e1 && e1.merged && !!e2 && e2.mergeConflict && e2.ciRed, "PT15 真值条目语义面（merged/CONFLICTING+红各就位）");
+  ok(prTruthCacheExists(dir), "PT16 缓存文件落盘（pr-truth-cache.json 原子写）");
+  const reload = loadPrTruthCache(dir);
+  ok(reload.entries[U1]?.state === "MERGED" && reload.byDispatch["d-aaa"] === U1, "PT17 缓存 round-trip（write→load 等值）");
+  clock += 121_000; // 超 2 拍（staleTicks=2 × 60s）
+  ok(m.truthFacts().prChecks.length === 0, "PT18 陈旧阈：>2 拍未刷新的条目出事实面（fail-open——禁止旧真值触发唤醒）");
+  ok(m.truthFacts().prDispatchUrl["d-aaa"] === U1, "PT19 关联账不受新鲜度过滤（身份映射非事实）");
+  // PT20 单条失败保旧值＋重采集恢复
+  clock += 10_000; stub = async () => { throw new Error("gh down"); };
+  const r2 = await m.cycleOnce();
+  ok(r2.fail === 2 && r2.ok === 0, `PT20 gh 全失败=跳过保旧值（fail 计数；实得 ${JSON.stringify(r2)}）`);
+  clock += 10_000; stub = async (u) => JSON.stringify(u === U1 ? { state: "MERGED", statusCheckRollup: [] } : { state: "OPEN", mergeable: "MERGEABLE", statusCheckRollup: [{ conclusion: "SUCCESS" }] });
+  await m.cycleOnce();
+  ok(m.truthFacts().prChecks.length === 2, "PT21 恢复后事实面回满（新鲜度重置）");
+  // PT22 单拍上限（maxPerTick=1：两目标只查一个）
+  const dir2 = mkdtempSync(join(tmpdir(), "ccr-prtruth-cap-"));
+  writeFileSync(join(dir2, "dispatch-log.ndjson"), [
+    JSON.stringify({ ts: 1, id: "d-x", tier: "轻立项", target: "w", status: "running", session_id: "s", pr_url: U1 }),
+    JSON.stringify({ ts: 2, id: "d-y", tier: "轻立项", target: "w", status: "running", session_id: "s", pr_url: U2 }),
+  ].join("\n") + "\n", "utf-8");
+  const m2 = new PrTruthModule({ dir: dir2, now: () => 5_000, execGh: stub, intervalMs: 60_000, maxPerTick: 1 });
+  const r3 = await m2.cycleOnce();
+  ok(r3.targets === 2 && r3.polled === 1, `PT22 集膨胀防护：单拍上限 1（实得 ${JSON.stringify(r3)}）`);
+  rmSync(dir, { recursive: true, force: true }); rmSync(dir2, { recursive: true, force: true });
+}
+{
+  // PT23-25 服务批次透传（fire→wake 批次带 dispatchId/taskRef）
+  const DATA = mkdtempSync(join(tmpdir(), "ccr-wkm3svc-"));
+  const captured: WakeBatchItem[][] = [];
+  const svc = new WakeupService({
+    dataDir: DATA,
+    push: async () => ({ delivered: true }),
+    facts: () => mkPrFacts([{ prUrl: U1, merged: true, ciRed: false, mergeConflict: false }], { "d-aaa": U1 }),
+    wake: (b) => { captured.push(b); },
+  });
+  svc.arm({ predicate: { kind: "pr_checks", prUrl: U1, dispatchId: "d-aaa", expect: "merged" }, title: "PR #1 已 merged", body: "收割面", createdBy: "pt", wake: "both" });
+  await svc.tick();
+  const item = captured[0]?.[0];
+  ok(!!item && item.dispatchId === "d-aaa" && item.taskRef === "d-aaa", "PT23 pr_checks fire 批次带 dispatchId＋taskRef（定向唤醒锚透传）");
+  rmSync(DATA, { recursive: true, force: true });
+}
+{
+  // H 组扩：词表闸（pr_checks 幽灵键防线）
+  const h = (p: Record<string, unknown>) => armWakeupFromHttp({ title: "t", body: "b", predicate: p });
+  ok(h({ kind: "pr_checks", expect: "merged", dispatchId: "d-1" }).ok, "H-pr1 词表闸：合法 pr_checks（expect+dispatchId）放行");
+  ok(!h({ kind: "pr_checks", expect: "ci_green", dispatchId: "d-1" }).ok, "H-pr2 词表闸：expect 越词表（ci_green 不在三值）拒");
+  ok(!h({ kind: "pr_checks", expect: "merged" }).ok, "H-pr3 词表闸：prUrl/dispatchId 双缺（无关联锚幽灵规则）拒");
+  ok(!h({ kind: "pr_checks", expect: "merged", prUrl: "http://x/pull/1" }).ok, "H-pr4 词表闸：prUrl 非 https 拒");
+  const okr = h({ kind: "pr_checks", expect: "merge_conflict", prUrl: U1 });
+  ok(okr.ok && okr.rule?.predicate.kind === "pr_checks", "H-pr5 词表闸：prUrl 锚合法放行");
+}
+
 await gMain();
 for (const d of [...gDirs, ...zDirs]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
 

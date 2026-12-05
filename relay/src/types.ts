@@ -1695,6 +1695,8 @@ export const CHAIN_AUDIT_ACTIONS = [
   "expect-cancel", // E3 cancel-on-receipt：closeOpenDispatches 收口边撤期望规则（回报到达——等待结束）
   "wake-card", // E1 唤醒卡注入 Leader（W2 规则 fire 边沿——extInput/resumeAgent 双路径＋熔断入队形态）
   "wake-card-fail", // E1 唤醒卡注入失败（回落手机腿兜底——双投先到先投）
+  "wake-card-direct", // v8-M3-S3：定向唤醒卡注入交付 worker（pr_checks fire 带 dispatchId 且单在途——subFanTarget 台账权威）
+  "wake-card-direct-fail", // v8-M3-S3：定向唤醒失败回落 PM 聚合卡（终态/无归属/注入异常——降级不静默）
   // ---- v8-M2 E5（DEV-59 设计 §4.2 E5）：收口 outcome 四值路由 ----
   "outcome-escalate", // blocked/question 收口出口的 PM 指名注入留痕（blocked=待重排决策面/question=escalation 拍板——同 failed 注入通道，熔断压制形态也记）
 ] as const;

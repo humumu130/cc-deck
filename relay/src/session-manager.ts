@@ -46,7 +46,7 @@ import {
 import { projectBoard, clearBoardProjectionCache } from "./board-projection.js"; // W-BOARDV2（1111 用户定调「查表即真相」）：看板读时投影（黑板事件链→泳道）
 import { chainBaseSlug, findContCard, harvestKeyOf } from "./board-recon.js"; // W-CARDLIFE-R2：slug 锚（同链前代卡寻址——pr-report MERGED 闭链）；W-ORPHANCARD 刀一/刀二（chainBaseSlug 基族扩展+findContCard 续跑复用）
 import { supersededChainPrs, branchBaseOf, type OpenPrSnap } from "./board-truth.js"; // W-BOARDTRUTH 刀1：同链 PR 收割即闭判定（纯函数）
-import { ghRepoFlag } from "./gh-repo.js"; // W-RELDEATH：gh pr list/close 显式 -R（治内嵌 cwd 非 git 仓库的裸 stderr）
+import { ghRepoFlag, ghSpawnEnv } from "./gh-repo.js"; // W-RELDEATH：gh pr list/close 显式 -R（治内嵌 cwd 非 git 仓库的裸 stderr）；v8-M3-S3：ghSpawnEnv 代理 env 单源
 import { appendDutyFeedLog, dutyActivityWindowMin, lastFrameAtFromEvents, sessionActiveByEvents, lastRealUserMessageAt, dutyUserActiveMin, dutyNoProgressDelayMs, type DutyFeedKind } from "./duty-feed.js"; // [W-DUTYWIRE] 纯函数底座（org.ts 同纪律：无环纯 fs）；W-DUTYBACKOFF：三刀数据面
 import { classifyDispatchFailure, isTransientFailure, scheduleTransientRetry, backoffDelayMs, type DispatchFailureReason, type DispatchOutcome } from "./dispatch-retry.js"; // #G5 失败分类+瞬态重试（S1：type 供收口行显式 failure_reason 透传）；W-RATELIMIT429 backoffDelayMs 限流指数退避；v8-M2 E5 DispatchOutcome=收口 outcome 四值（词表权威在彼处注释）
 import { archiveDispatchPrompt } from "./dispatch-run-archive.js"; // M1 run 留档①任务书快照（multica 借①）
@@ -68,6 +68,7 @@ import {
 import type { SeatGateContext } from "./projects.js"; // W-SMIMPL ①：席位门单源判据
 import { autoTierOf, recordWouldDo } from "./auto-tiers.js"; // observe3：自主动作三档（boot converge 挂档点）
 import { fetchPrCommentsViaGh, runPrCommentCycle, type PrComment, type PrCommentCycleResult } from "./pr-comment-trigger.js"; // W-PRBACKFLOW：PR 评论回流（纯函数面在彼，消费面在此——无环：trigger 只依赖 org/auto-tiers/subfanout）
+import { subFanTarget } from "./subfanout.js"; // v8-M3-S3：定向唤醒的台账权威判定（dispatch_id 在途→承接会话；纯判定零副作用无环）
 import { parseReviewFindings, buildReviewReworkMessage, buildDegradedReworkMessage, resolveReviewReworkTarget, readReviewReworkCursor, appendReviewReworkCursor } from "./review-findings.js"; // W2-6（DEV-104）：审查回执结构化四段式（纯函数面在彼；org/subfanout 依赖无环）
 import { EFFECTIVE_TO_MANAGED, engineCapabilityState, evaluatePermission, normalizeLegacyPermissionMode, permDenyMessage, permissionPolicyEnabled } from "./permission-policy.js";
 import type { PermissionAuditRow } from "./permission-audit.js";
@@ -5767,7 +5768,9 @@ export class SessionManager {
    * degraded）人工核销兜底，pr-report 主链先行返回不受影响。 */
   private async closeSupersededChainPRs(mergedPrUrl: string, dispatchId: string): Promise<void> {
     const execFileAsync = promisify(execFile);
-    const run = (args: string[]) => execFileAsync("gh", args, { encoding: "utf-8", timeout: 10_000 });
+    // v8-M3-S3：gh 调用带代理 env（ghSpawnEnv 单源——原裸调直连常超时→boardtruth-pr-close-degraded
+    // 高频；收编后降级减少＝改善面，降级审计路径行为不变）
+    const run = (args: string[]) => execFileAsync("gh", args, { encoding: "utf-8", timeout: 10_000, env: ghSpawnEnv() });
     // W-RELDEATH：pr list/pr close 无 URL 锚点，显式带 -R（从 mergedPrUrl 解析）——内嵌
     // relay cwd 非 git 仓库，gh 默认解析每调用打一条裸 stderr 污染 relay 日志
     const repoFlag = ghRepoFlag([mergedPrUrl]);
@@ -6735,27 +6738,64 @@ ${lines.join("\n")}
    * 双路径分叉复用 deliverCallbackToPM 先例：external→bridge.extInput 排队跟随；
    * 托管→resumeAgent（suppressAutoResume 命中时入 unacked 补投账——唤醒卡锚定
    * one-shot 规则 fire 事实，不可再生，与值守 prompt 的 renewable 语义分立）。
-   * 抛错=注入失败（service 侧回落手机腿兜底——双投先到先投）。 */
+   * 抛错=注入失败（service 侧回落手机腿兜底——双投先到先投）。
+   * v8-M3-S3（t-b42f7a20）口径6 定向唤醒：pr_checks fire 带 dispatchId 且单在途
+   * （subFanTarget 台账权威末行收敛）→ 该项唤醒卡直投交付 worker（CI 红/冲突=干活
+   * 人的事）；推导不出（终态 merged→PM 收割面 / 无归属 / 非在途）→ 留 PM 聚合卡
+   * 兜底。worker 注入失败回落该项进 PM 卡（降级不静默）；PM 卡照旧整体抛错回落
+   * 手机腿。定向卡不置 dutySelfWakeLatch（闩是 PM 目标自触发抑制面——worker 的
+   * turn-report 不在 PM 自唤链上，误置会静默关掉 PM 的 P5 续办语义）。 */
   injectWakeupCard(batch: WakeBatchItem[]): void {
-    const targetId = this.leaderId ?? this.dutyTargetId();
-    if (!targetId) throw new Error("无唤醒目标（leader 缺席且无在册 PM）");
-    // 唤醒卡注入体（设计 §3.1 M4）：原因（哪条规则 fire）＋dutySnapshot 候选 digest
+    const direct: Array<{ item: WakeBatchItem; sid: string }> = [];
+    const toPm: WakeBatchItem[] = [];
+    for (const b of batch) {
+      const t = b.dispatchId ? subFanTarget(b.dispatchId) : null;
+      if (t) direct.push({ item: b, sid: t.sessionId });
+      else toPm.push(b);
+    }
+    for (const d of direct) {
+      try {
+        this.injectWakeCardTo(d.sid, [d.item], true);
+      } catch (e) {
+        this.emitChainAudit("wake-card-direct-fail", `定向唤醒回落 PM（单 ${String(d.item.dispatchId).slice(0, 8)}：${truncate(e instanceof Error ? e.message : String(e), 100)}）`);
+        toPm.push(d.item);
+      }
+    }
+    if (toPm.length > 0) {
+      const targetId = this.leaderId ?? this.dutyTargetId();
+      if (!targetId) throw new Error("无唤醒目标（leader 缺席且无在册 PM）");
+      this.injectWakeCardTo(targetId, toPm, false);
+    }
+  }
+
+  /** 唤醒卡单目标注入体（injectWakeupCard 分区后的共用人格：PM 聚合卡 / worker 定向卡
+   * ——双路径 extInput/resumeAgent、suppressAutoResume 熔断、审计行三处同源）。
+   * direct=true：worker 定向卡（无值守 digest——worker 不消费 PM 候选；不置自唤闩）。 */
+  private injectWakeCardTo(targetId: string, items: WakeBatchItem[], direct: boolean): void {
     const from = Date.now();
-    let digest = "（值守快照不可读）";
-    try {
-      const verdict = evaluateLeaderActionableWork(this.dutySnapshot(from));
-      digest = verdict.reason === "actionable"
-        ? `候选 ${verdict.candidates.length} 项（最老：${verdict.candidates[0].kind} ${truncate(verdict.candidates[0].id, 14)}）`
-        : `候选清空（${verdict.reason}）`;
-    } catch { /* digest 尽力而为 */ }
-    const lines = batch.map((b) => `· ${b.taskRef ? `[task_ref:${b.taskRef}] ` : ""}${b.title}——${truncate(b.body, 120)}`);
-    const prompt = `[唤醒卡 · v8 W2 条件唤醒] ${batch.length} 条规则成立：
+    let digest = "";
+    if (!direct) {
+      digest = "（值守快照不可读）";
+      try {
+        const verdict = evaluateLeaderActionableWork(this.dutySnapshot(from));
+        digest = verdict.reason === "actionable"
+          ? `候选 ${verdict.candidates.length} 项（最老：${verdict.candidates[0].kind} ${truncate(verdict.candidates[0].id, 14)}）`
+          : `候选清空（${verdict.reason}）`;
+      } catch { /* digest 尽力而为 */ }
+    }
+    // 唤醒卡注入体（设计 §3.1 M4）：原因（哪条规则 fire）＋（PM 卡）dutySnapshot 候选 digest
+    const lines = items.map((b) => `· ${b.taskRef ? `[task_ref:${b.taskRef}] ` : ""}${b.title}——${truncate(b.body, 120)}`);
+    const prompt = direct
+      ? `[定向唤醒卡 · v8 W2 条件唤醒（pr_checks）] ${items.length} 条规则成立：
+${lines.join("\n")}
+事实来自 PR 真值采集腿（relay 直查 GitHub，非上报快照）——请核验处置对应 PR（规则 id：${items.map((b) => b.id).join("、")}）；本卡为事件驱动唤醒。`
+      : `[唤醒卡 · v8 W2 条件唤醒] ${items.length} 条规则成立：
 ${lines.join("\n")}
 值守候选 digest：${digest}
-请核验收割/处置对应事项（规则 id：${batch.map((b) => b.id).join("、")}）；本卡为事件驱动唤醒，无需应答「值守」。`;
+请核验收割/处置对应事项（规则 id：${items.map((b) => b.id).join("、")}）；本卡为事件驱动唤醒，无需应答「值守」。`;
     const t = this.sessions.get(targetId);
     try {
-      this.pushExternalLog(targetId, "system", `[唤醒卡] ${batch.length} 条规则成立（${batch.map((b) => b.taskRef ?? b.id.slice(0, 8)).join("、")}）`);
+      this.pushExternalLog(targetId, "system", `[唤醒卡${direct ? "·定向" : ""}] ${items.length} 条规则成立（${items.map((b) => b.taskRef ?? b.id.slice(0, 8)).join("、")}）`);
       if (t?.state.external) {
         if (!this.bridge) throw new Error("外部会话通道未就绪（bridge 未挂）");
         const r = this.bridge.extInput(targetId, prompt);
@@ -6775,11 +6815,11 @@ ${lines.join("\n")}
         // 目标卡不在场（重启窗）：抛错回落手机腿（W5）——通知面兜底由 duty 族既有机制承接
         throw new Error("唤醒目标会话不在场（重启窗/未建）");
       }
-      this.dutySelfWakeLatch = true; // E4（v8-M2）I5：唤醒卡注入成功置闩——目标自身 turn-report 自报在闩上不再唤己（托管 turn_end 边照常评估——P5 续办语义不伤）
-      this.emitChainAudit("wake-card", `唤醒卡 ${batch.length} 条规则 → ${targetId.slice(0, 8)}（${t?.state.external ? "extInput" : "resumeAgent"}）：${batch.map((b) => b.taskRef ?? b.id.slice(0, 8)).join("、")}`);
+      if (!direct) this.dutySelfWakeLatch = true; // E4（v8-M2）I5：唤醒卡注入成功置闩——目标自身 turn-report 自报在闩上不再唤己（托管 turn_end 边照常评估——P5 续办语义不伤；定向卡不置）
+      this.emitChainAudit(direct ? "wake-card-direct" : "wake-card", `${direct ? "定向唤醒卡" : "唤醒卡"} ${items.length} 条规则 → ${targetId.slice(0, 8)}（${t?.state.external ? "extInput" : "resumeAgent"}）：${items.map((b) => b.taskRef ?? b.id.slice(0, 8)).join("、")}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.emitChainAudit("wake-card-fail", `唤醒卡注入失败（${truncate(msg, 120)}）——回落手机腿兜底`);
+      this.emitChainAudit(direct ? "wake-card-direct-fail" : "wake-card-fail", `${direct ? "定向" : ""}唤醒卡注入失败（${truncate(msg, 120)}）——${direct ? "回落 PM 聚合卡" : "回落手机腿兜底"}`);
       throw err instanceof Error ? err : new Error(msg);
     }
   }

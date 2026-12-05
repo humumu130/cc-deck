@@ -40,7 +40,13 @@ export type WakeupPredicate =
   | { kind: "session_status"; status: string; sessionId?: string; external?: boolean }
   | { kind: "board_entry_status"; status: string; textIncludes?: string; entryId?: string }
   | { kind: "children_done"; boardId: string }
-  | { kind: "notification_pending"; minCount: number };
+  | { kind: "notification_pending"; minCount: number }
+  /** v8-M3-S3（t-b42f7a20）：PR 真值谓词（调研 §三——CI 红/merge 冲突/merged 唤醒
+   *  对应派单）。prUrl 与 dispatchId 至少其一（arm 面校验）；dispatchId 经 facts 的
+   *  prDispatchUrl 关联账解析（板卡优先/台账兜底/回执正则第三——pr-truth.ts 采集）。
+   *  expect 与台账 pr_state 词表对齐子集（ci_red/merge_conflict/merged 三值起步）；
+   *  事实面=fresh prChecks（fail-open：gh 失败/缓存陈旧>2 拍→条目缺席→恒 false）。 */
+  | { kind: "pr_checks"; prUrl?: string; dispatchId?: string; expect: "ci_red" | "merge_conflict" | "merged" };
 
 export type WakeupRuleState = "armed" | "fired" | "expired";
 
@@ -97,6 +103,11 @@ export interface WakeupFacts {
    *  与 triggerAfterMs 语义对齐）。 */
   boardGroups: Array<{ id: string; total: number; terminal: number }>;
   notificationPending: number;
+  /** v8-M3-S3：pr_checks 事实面——pr-truth 采集腿的**新鲜**真值（陈旧阈 2 拍，采集
+   *  侧已过滤；此处可选＝旧装配/测试缺省空集→谓词恒 false，fail-open 不炸）。
+   *  prDispatchUrl=dispatchId→prUrl 关联账（身份映射非事实，不参与新鲜度过滤）。 */
+  prChecks?: Array<{ prUrl: string; merged: boolean; ciRed: boolean; mergeConflict: boolean }>;
+  prDispatchUrl?: Record<string, string>;
 }
 
 export interface WakeupOutcome {
@@ -130,6 +141,15 @@ function predicateHolds(p: WakeupPredicate, facts: WakeupFacts): boolean {
       return facts.boardGroups.some((g) => g.id === p.boardId && g.total > 0 && g.terminal === g.total);
     case "notification_pending":
       return facts.notificationPending >= p.minCount;
+    case "pr_checks": {
+      // v8-M3-S3：URL 解析序=显式 prUrl 优先→dispatchId 经关联账；两锚全缺/关联不到/
+      // 事实面无该条目（gh 失败/缓存陈旧已被采集侧剔除）→false（fail-open 宁可漏）。
+      const url = p.prUrl ?? (p.dispatchId !== undefined ? facts.prDispatchUrl?.[p.dispatchId] : undefined);
+      if (!url) return false;
+      const e = facts.prChecks?.find((x) => x.prUrl === url);
+      if (!e) return false;
+      return p.expect === "merged" ? e.merged : p.expect === "ci_red" ? e.ciRed : e.mergeConflict;
+    }
   }
 }
 
@@ -249,6 +269,9 @@ export interface WakeBatchItem {
   body: string;
   taskRef?: string;
   createdBy?: string;
+  /** v8-M3-S3：pr_checks fire 的定向唤醒锚——dispatchId 在场且单在途（subFanTarget
+   *  台账权威）时 injectWakeupCard 直投交付 worker；终态/无归属留 PM 聚合卡。 */
+  dispatchId?: string;
 }
 
 /** E1 注入腿回调（v8-M1，index.ts 装配接 mgr.injectWakeupCard）：同拍多规则聚合
@@ -463,6 +486,9 @@ export class WakeupService {
             // E2（v8-M2）：taskRef 旁注对 entryId 规则同款补齐（可观测性不降级——entryId
             // 优先，textIncludes 兜底——旧规则旁注不变）
             ...(r.predicate.kind === "board_entry_status" && (r.predicate.entryId || r.predicate.textIncludes) ? { taskRef: r.predicate.entryId ?? r.predicate.textIncludes! } : {}),
+            // v8-M3-S3：pr_checks 规则带 dispatchId（定向唤醒锚）＋taskRef 旁注（dispatchId
+            // 优先，prUrl 兜底）
+            ...(r.predicate.kind === "pr_checks" ? { taskRef: r.predicate.dispatchId ?? r.predicate.prUrl, ...(r.predicate.dispatchId ? { dispatchId: r.predicate.dispatchId } : {}) } : {}),
             ...(r.createdBy ? { createdBy: r.createdBy } : {}),
           }));
           try {

@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { orgDir, readDispatchLogFile } from "./org.js";
 import { autoTierOf, recordWouldDo } from "./auto-tiers.js";
 import { subFanTarget } from "./subfanout.js";
+import { ghSpawnEnv } from "./gh-repo.js"; // v8-M3-S3：代理 env 单源（原内联 CCR_GH_PROXY 逻辑收编于此）
 
 export interface PrWatchRow {
   /** 归属单全 id（审计关联，勿截断） */
@@ -44,7 +45,7 @@ export interface PrComment {
   createdAt: string;
 }
 
-const PR_URL_FULL_RE = /https:\/\/github\.com\/([^/\s"']+)\/([^/\s"']+?)\/pull\/(\d+)/;
+export const PR_URL_FULL_RE = /https:\/\/github\.com\/([^/\s"']+)\/([^/\s"']+?)\/pull\/(\d+)/;   // v8-M3-S3 起导出：pr-truth 采集腿同源消费（台账回执第三兜底正则）
 /** 终态单 PR 评论 PM 回落窗（ms）：收割后晚到评论不丢——窗口外不再拉（防历史单无限轮询） */
 const TERMINAL_WINDOW_MS = Number(process.env.CCR_PR_COMMENT_TERMINAL_WINDOW_MS ?? "") || 24 * 60 * 60 * 1000;
 
@@ -113,8 +114,7 @@ export function writePrCommentCursor(map: Record<string, number>, dir?: string):
 export function fetchPrCommentsViaGh(prUrl: string): Promise<PrComment[]> {
   const m = prUrl.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
   if (!m) return Promise.reject(new Error(`PR URL 不合法: ${prUrl}`));
-  const proxyEnv = process.env.CCR_GH_PROXY ?? "http://127.0.0.1:7890";
-  const env = { ...process.env, ...(proxyEnv ? { https_proxy: proxyEnv, HTTPS_PROXY: proxyEnv } : {}) };
+  const env = ghSpawnEnv(); // v8-M3-S3：代理 env 收编单源（gh-repo.ts ghSpawnEnv——逻辑等值搬移，四处同源）
   return new Promise((resolve, reject) => {
     execFile(
       "gh",

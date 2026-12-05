@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { listGroups, loadBoardFile, upsertBoardEntry, convergeBoardsWithDispatchLog } from "./projects.js";
 import { reconcileBoardCards, harvestKeyOf, zombieInvariantScan, zombieTtlMs, ZOMBIE_NOTE_MARK, reconHeartbeatLine, compliantReceiptSlugs, type HarvestEvidence } from "./board-recon.js"; // [W-BOARDRECON] 三方对账器（孤儿归位+数字一致性——1104 第三现）；R3 harvestKeyOf（已收割未翻判定）；W-BOARDTRUTH5 刀二僵尸不变量+刀三心跳；A-3 compliantReceiptSlugs（证据③构建单源+mtime 静默窗）
 import { unclaimedStaleDispatches, unclaimedTtlMs, prStaleBoardActions, type PrTruthSnap, type TruthBoardEntry } from "./board-truth.js"; // [W-BOARDTRUTH] 刀2 未认领 TTL+刀3 审查中泳道×PR 真值对账（第三现治本）
-import { ghRepoFlag } from "./gh-repo.js"; // W-RELDEATH：gh pr list 显式 -R（治内嵌 cwd 非 git 仓库的裸 stderr）
+import { ghRepoFlag, ghSpawnEnv } from "./gh-repo.js"; // W-RELDEATH：gh pr list 显式 -R（治内嵌 cwd 非 git 仓库的裸 stderr）；v8-M3-S3：ghSpawnEnv 代理 env 单源
 import { appendDispatch } from "./org.js"; // W-BOARDTRUTH 刀2：撤单台账收口行
 import { readDispatchLog, orgDir, dispatchLogPath } from "./org.js";
 // DEV-39：轻探针两检查（清单4 存储降级态 / 清单3 ABI 档位错配）——定义见各自模块头注
@@ -495,7 +495,9 @@ export class PatrolModule {
         if (board) boards.push({ gid: g.id, entries: board.entries as unknown as TruthBoardEntry[] });
       }
       const repoFlag = ghRepoFlag(boards.flatMap((b) => b.entries.map((e) => e.pr_url)));
-      const prRaw = execFileSync("gh", [...repoFlag, "pr", "list", "--state", "all", "--json", "number,state,url,headRefName", "--limit", "100"], { encoding: "utf-8", timeout: 10_000 });
+      // v8-M3-S3：gh 调用带代理 env（ghSpawnEnv 单源——原裸调直连 github 常超时→「gh 降级
+      // 跳过」高频；收编后降级减少＝改善面，降级路径 catch 行为不变）
+      const prRaw = execFileSync("gh", [...repoFlag, "pr", "list", "--state", "all", "--json", "number,state,url,headRefName", "--limit", "100"], { encoding: "utf-8", timeout: 10_000, env: ghSpawnEnv() });
       const prs = JSON.parse(prRaw) as PrTruthSnap[];
       const acts = prStaleBoardActions(boards, prs);
       let doneN = 0, backlogN = 0;
