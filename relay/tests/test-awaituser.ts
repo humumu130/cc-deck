@@ -526,6 +526,18 @@ function staticLockTests(): void {
         "F⑳g 接线锚：cfKeyLabel 兜底对象分支走 cfValueHuman+摘要行走 cfKeySum（展开内容不压摘要）");
     }
   }
+  // mechbatch（v8-M2-UI rereview P2-F1 订正）：期望账覆盖集 expired 词形分流——expired
+  //（等到窗尽·事实未到）≠fired（真触发），不得同绿词形「已触发 · 等收割」冒充闭环。
+  assert(teamSrc.includes("const expiredOnly = armedN === 0 && firedN === 0 && expiredN > 0") && teamSrc.includes('"已过期 · 见审计"') && teamSrc.includes('expiredOnly ? "off" : "done"'),
+    "F㉑a expired 独立灰词形在册（仅过期罩=off 灰点·「已过期 · 见审计」——过期未触达非闭环）");
+  {
+    const expOffIdx = teamSrc.indexOf(': expiredOnly ? "已过期 · 见审计"');
+    const expFiredIdx = teamSrc.indexOf(': cov.length ? "已触发 · 等收割"');
+    assert(expOffIdx > 0 && expFiredIdx > expOffIdx,
+      "F㉑b expired 分流先于「已触发 · 等收割」（负向锚——仅过期罩不再落入已触发绿词形）");
+  }
+  assert(teamSrc.includes('const firedN = cov.filter((r) => r.state === "fired" && r.firedReason === "predicate").length') && teamSrc.includes('extra.push("+" + expiredN + " 已过期")'),
+    "F㉑c 尾数计数按 firedReason 细分（armed 罩下 +N 已触发/+N 已过期分列——不混计过期为已触发）");
 }
 
 async function main(): Promise<void> {

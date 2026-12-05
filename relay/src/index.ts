@@ -887,7 +887,18 @@ if (process.env.CCR_WAKEUP !== "0") {
   // 旧 Number(env)||def 与服务腿分叉：显式 "0"（envMs 按意图返 0=关服务）被 || 回缺省报
   // 30000ms；负数（envMs 落缺省）被 Number 直通报 -5000ms。构造位不传 opts.checkMs/
   // retryMs，服务腿自读 envMs——此处直读同键同缺省即严格同值。
-  console.log(`[wakeup] 条件唤醒已装配（周期 ${envMs("CCR_WAKEUP_CHECK_MS", 30_000)}ms，必达窗 ${Math.round(envMs("CCR_WAKEUP_RETRY_MS", 86_400_000) / 3_600_000)}h，wake 腿=on（v8-M1），/api/wakeup 可用）`);
+  // E4 三闸运维披露（v8-M2 E4 rev-b P2-1 备案落地，mechbatch——零行为变更纯披露）：注入腿
+  //（wake=pm/both 的 PM 唤醒卡）受三闸管辖，缺省与调参键——
+  //   · 同目标间隔 gap ≥60s（CCR_WAKEUP_WAKE_GAP_MS，缺省 60000）
+  //   · 滑动窗 rate：1h ≤6 发（CCR_WAKEUP_WAKE_RATE_MAX=6 / CCR_WAKEUP_RATE_WINDOW_MS=3600000）
+  //   · 连击 runaway：相邻 ≤10min 连击 3 发 → 注入腿暂停（CCR_WAKEUP_RUNAWAY_MAX=3 /
+  //     CCR_WAKEUP_RUNAWAY_GAP_MS=600000），恢复＝连击链滑出 rate 窗滴灌放行（缺省至多 ≈1h）
+  // 跳闸只挂注入腿（W5 降级）：规则照常 fire＋手机腿必达照推＋PM 主链不死（worker
+  // turn-report/board-change 边独立于注入闸喂活 PM）。多 worker 并行批注意：4+ worker
+  // 10min 内连续收工（本团队高频形态）即常态触发 runaway 三连 → 注入腿暂停 ≤1h、期间唤醒
+  // 全部退化手机腿（用户手机成串推送）；编制并发度高时按需调大 RUNAWAY_MAX 或调小
+  // RUNAWAY_GAP_MS。
+  console.log(`[wakeup] 条件唤醒已装配（周期 ${envMs("CCR_WAKEUP_CHECK_MS", 30_000)}ms，必达窗 ${Math.round(envMs("CCR_WAKEUP_RETRY_MS", 86_400_000) / 3_600_000)}h，wake 腿=on（v8-M1），/api/wakeup 可用；E4 频控三闸：gap≥60s＋1h≤6＋连击3暂停——只挂注入腿，手机腿/PM 主链不受影响，env 可调）`);
 } else {
   console.log("[wakeup] CCR_WAKEUP=0——条件唤醒禁用（/api/wakeup 回 503）");
 }

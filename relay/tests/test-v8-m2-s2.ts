@@ -101,6 +101,11 @@ async function main() {
       // resumeAgent 入口清标（fake 桩无 SDK 记录会 throw——清标在 throw 前已落）
       try { (f.mgr as unknown as { resumeAgent(s: unknown, msg: string): void }).resumeAgent(s, "用户消息唤醒"); } catch { /* 无 SDK 记录=预期 throw，清标在前 */ }
       ok(!s.state.sleep_s2, "C2 resumeAgent 入口清标（拉起=醒——W4 用户消息豁免链）");
+      // mechbatch P2-1（S2 rev-a 备案）：唤醒边第三口 reviveSaved 同款清标——saved/pinned
+      // 置顶恢复不清标则残标压制 pmKeepalive（I2）＋UI 消费 sleep_s2 后误显「睡」
+      s.state.sleep_s2 = { since: Date.now(), cause: "receipt-close" };
+      try { (f.mgr as unknown as { reviveSaved(s: unknown): void }).reviveSaved(s); } catch { /* 无 SDK 记录=预期 throw，清标在前（同 C2 口径） */ }
+      ok(!s.state.sleep_s2, "C3 reviveSaved 入口清标（saved/pinned 拉起=醒——第三口补齐，codex 短路与通用路径共享入口清标）");
       f.cleanup();
     }
     console.log("D 30min 退休边方法体（retireLeaderToS2 halt 只留账＋幂等）:");
