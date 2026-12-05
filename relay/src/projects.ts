@@ -880,7 +880,12 @@ function setGroupStatusInner(id: string, to: ProjectGroupStatus, note?: string, 
   try {
     const svc = getWakeupService();
     if (svc) {
-      if (to !== "active") svc.freezeRulesForGroup(g.id, g.parked_at ?? g.archived_at);
+      // r-fix C-1（review-v8m3s4-c P2）：冻结锚按目标态取对应时间戳——parked→parked_at、
+      // archived→archived_at（含 pending→archived 结项留痕边）。原 `parked_at ?? archived_at`
+      // 在 park→revive→archive 链上取到复活边未清的旧 parked_at（早于 archived_at），
+      // 解冻补偿含已补过的 park 段（双计）＋active 间隙（错记冻结）——真内核动态实证
+      // 过补偿 600,004ms vs 真实冻结毫秒级。探针（index.ts groupStatus）同式同修。
+      if (to !== "active") svc.freezeRulesForGroup(g.id, to === "parked" ? g.parked_at : g.archived_at);
       else svc.thawRulesForGroup(g.id);
     }
   } catch { /* 尽力而为：冻结/解冻失败不阻断状态转移（tick 重验幂等收敛） */ }

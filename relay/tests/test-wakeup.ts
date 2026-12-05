@@ -1610,6 +1610,76 @@ async function fzMain() {
       fx.cleanup();
     }
   }
+
+  console.log("FZ-8 C-1 回归（r-fix）：archive 边冻结锚新鲜度——park→revive→park→revive→archive→revive 全合法链");
+  {
+    // 真内核链（FZ-6 配方）：真 setGroupStatus＋真 WakeupService（服务假钟受控，组
+    // 时间戳走真钟）。断言全走精确等值：锚=本边时间戳、补偿总量=各段冻结真值——
+    // 旧「parked_at ?? archived_at」锚在 park→revive→archive 后取复活边未清的旧
+    // parked_at（早于 archived_at），FZ8-c/FZ8-d 双断言即红（review-v8m3s4-c §三 C-1
+    // 动态实证过补偿 600,004ms vs 真实冻结毫秒级）。真钟 busy-wait 保证 archived_at
+    // 严格晚于 parked_at（真实时序构造，非 backdate 手法）。
+    const c1Dirs: string[] = [];
+    const c1Prev = { ...process.env } as Record<string, string | undefined>;
+    const DATA = mkdtempSync(join(tmpdir(), "ccr-s4-c1-data-"));
+    const ORG = mkdtempSync(join(tmpdir(), "ccr-s4-c1-org-"));
+    const ANCHOR = mkdtempSync(join(tmpdir(), "ccr-s4-c1-anchor-"));
+    c1Dirs.push(DATA, ORG, ANCHOR);
+    process.env.CCR_STORAGE_READ_MODE = "json";
+    process.env.CCR_ORG_DIR = ORG;
+    process.env.CCR_DATA_DIR = DATA;
+    process.env.CCR_CONFIG_FILE = join(mkdtempSync(join(tmpdir(), "ccr-s4-c1-cfg-")), "config.json");
+    process.env.CCR_NO_TITLE_GEN = "1";
+    delete process.env.CCR_CWD;
+    setLightConfirmTrusted(true);
+    let clock = Date.now();
+    const svc = new WakeupService({
+      dataDir: DATA,
+      push: async () => ({ delivered: true }),
+      facts: () => ({ sessions: [], boardEntries: [], boardGroups: [], notificationPending: 0 }),
+      now: () => clock,
+      report: () => {},
+      groupStatus: (gid) => { const g = findGroup(gid); return g ? { status: g.status, frozenSince: g.status === "parked" ? g.parked_at : g.archived_at } : undefined; }, // r-fix C-1：探针同式（锚按状态取值）
+      deriveGid: () => undefined,
+    });
+    setWakeupService(svc); // 内核钩子经单例取用——真装配路径（同 FZ-6）
+    try {
+      const cg = createGroup({ name: "C-1 回归组", anchor_dir: ANCHOR, tier: "正经立项" });
+      if (!cg.ok) throw new Error(cg.error);
+      const gid = cg.ok ? cg.group.id : "";
+      setGroupStatus(gid, "active");
+      const r = svc.arm({ predicate: { kind: "children_done", boardId: gid }, title: "C1 守望", body: "b", createdBy: "fz8", gid, expiresInMs: 86_400_000 });
+      // ① park#1 → 锚=本边 parked_at（基线行为不变）
+      const pr1 = setGroupStatus(gid, "parked"); if (!pr1.ok) throw new Error(pr1.error);
+      const p1 = pr1.group.parked_at!;
+      ok(loadWakeupRules(DATA).find((x) => x.id === r.id)!.frozenAt === p1, "FZ8-a park#1 边锚=本边 parked_at（基线）");
+      // ② revive#1（假钟=p1+2s → 补偿恰 2s）＋park#2（parked_at 刷新）＋revive#2（假钟=p2+1s → 补偿恰 1s）
+      clock = p1 + 2_000;
+      if (!setGroupStatus(gid, "active").ok) throw new Error("revive#1 失败");
+      const pr2 = setGroupStatus(gid, "parked"); if (!pr2.ok) throw new Error(pr2.error);
+      const p2 = pr2.group.parked_at!;
+      clock = p2 + 1_000;
+      if (!setGroupStatus(gid, "active").ok) throw new Error("revive#2 失败");
+      ok(loadWakeupRules(DATA).find((x) => x.id === r.id)!.frozenAccumMs === 3_000, "FZ8-b 前置：两段补偿恰 2s+1s（假钟受控——旧 parked_at 已历两次 revive 仍留档）");
+      // ③ 真钟跨毫秒后 archive —— 保证 archived_at > 旧 parked_at（旧锚取 p2 即偏早）
+      while (Date.now() <= p2) { /* 真钟推进 ≥1ms（真实时序构造，非 backdate） */ }
+      const ar = setGroupStatus(gid, "archived"); if (!ar.ok) throw new Error(ar.error);
+      const A = ar.group.archived_at!;
+      const s4 = loadWakeupRules(DATA).find((x) => x.id === r.id)!;
+      ok(A > p2, `FZ8-c 前置：archived_at(${A}) 严格晚于旧 parked_at(${p2})——锚可分辨`);
+      ok(s4.frozenAt === A, `FZ8-d **C-1 主断言**：archive 边锚=新 archived_at（实得 ${s4.frozenAt}；旧「??」链会取旧 parked_at=${p2}——偏早即红）`);
+      // ④ revive from archived（archived:["active"] 合法复活边；假钟=A+1h → 补偿恰 1h）
+      clock = A + 3_600_000;
+      const rv = setGroupStatus(gid, "active"); if (!rv.ok) throw new Error(rv.error);
+      const s5 = loadWakeupRules(DATA).find((x) => x.id === r.id)!;
+      ok(s5.frozenAt === undefined && s5.frozenAccumMs === 2_000 + 1_000 + 3_600_000, `FZ8-e 补偿总量=各段冻结真值 2s+1s+1h=${2_000 + 1_000 + 3_600_000}（实得 ${s5.frozenAccumMs}——旧锚会多出 A−p2=${A - p2}ms：park 段双计＋active 间隙，即红）`);
+      ok(s5.state === "armed", "FZ8-f 复活后规则 armed（原样解冻语义保持——r-fix 零行为变更面）");
+    } finally {
+      setWakeupService(null as unknown as WakeupService);
+      for (const [k, v] of Object.entries(c1Prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      for (const d of c1Dirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
+    }
+  }
 }
 await fzMain();
 for (const d of [...gDirs, ...zDirs]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }

@@ -907,13 +907,15 @@ if (process.env.CCR_WAKEUP !== "0") {
     wake: (batch) => { mgr.injectWakeupCard(batch); },
     // S4（v8-M3）：组状态探针＋存量 gid 推导器——挂起/结项组期望规则冻结的判定源。
     // 冻结键=projects.json 组状态 SSOT（非会话级 org_parked 标——单会话消息复活清
-    // 标不触发解冻）；frozenSince 取 parked_at/archived_at（relay 停机跨挂起窗的
-    // 补冻结以组挂起时刻为锚，全窗补偿）。deriveGid：children_done 的 boardId 即组
-    // id；board_entry_status 按 entryId（M1 存量 textIncludes==卡 id 兼容口径——等值
-    // 非子串）找卡所在组；题名子串锚/会话通知类推导不出→不冻（fail-open）。
+    // 标不触发解冻）；frozenSince 按组当前状态取对应时间戳（r-fix C-1：parked→
+    // parked_at、archived→archived_at——原 `??` 链在 park→revive→archive 后取复活边
+    // 未清的旧 parked_at，解冻过补偿；与 projects.ts 钩子同式）。deriveGid：
+    // children_done 的 boardId 即组 id；board_entry_status 按 entryId（M1 存量
+    // textIncludes==卡 id 兼容口径——等值非子串）找卡所在组；题名子串锚/会话通知类
+    // 推导不出→不冻（fail-open）。
     groupStatus: (gid) => {
       const g = findGroup(gid);
-      return g ? { status: g.status, frozenSince: g.parked_at ?? g.archived_at } : undefined;
+      return g ? { status: g.status, frozenSince: g.status === "parked" ? g.parked_at : g.archived_at } : undefined;
     },
     deriveGid: (rule) => {
       const p = rule.predicate;
