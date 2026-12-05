@@ -90,6 +90,7 @@ import { listRouting, rateRouting, recordRoutingResult, routingFor, tagRouting }
 // P0 编制上限配套（2026-10-15）：派单排队底座（触顶全忙排队不扩编；重启不丢）——
 // 内存队列权威（this.dispatchQueueItems），本侧只用 load（boot 回灌）/save（写穿持久化）
 import { loadDispatchQueue, saveDispatchQueue, type QueuedDispatch } from "./dispatch-queue.js";
+import { loadPlanQueue, savePlanQueue, enqueueItem, transitionItem, releaseOrder } from "./plan-queue.js"; // v8-M3-S1 上游规划队列（文件事实源在域件——无环范式同 dispatch-queue）
 // M12-6 值守喂活闭环（019 D1/D2 relay 接线半边）：leader-duty 纯函数（D18 三零边界
 // ——该文件零 import 纯函数，落盘与注入面在本侧，不回写它）
 import {
@@ -9202,6 +9203,66 @@ ${lines.join("\n")}
             review_only: p.review_only === true ? true : undefined, // W-REVIEWSEAT：审查单标记（评审席只读守卫+纪律注入）
             no_pr: p.no_pr === true ? true : undefined, // W-CARDLIFE-R4-R1：--no-pr 派单面打标（PM leader-dispatch 透传；dispatched 行落值→converge 兜底白名单）
           });
+        }
+        // ---------- v8-M3-S1（t-b563dc2a）：plan-queue 上游规划队列 Q1 最小版 ----------
+        // 域件 relay/src/plan-queue.ts 管文件事实源（schema/状态机/三铁律闸/tmp+rename 原子写
+        //——无环范式同 dispatch-queue）；release 编排本 case 单点挂（PM 口径 3：拓扑序+优先级
+        //+批次序展开→逐单调 dispatchWorker——PM 会话免开，PM 只是任务书作者）。S2 消费面
+        //（定时 cron/额度联动/snapshot-all/条件批）不入本批；下游 dispatch-queue 语义零改动
+        //（release 触顶时 dispatchWorker 自落下游排队=天然接力，接力面是消费不是改造）。
+        case "plan-queue": {
+          const sub = str("sub");
+          try {
+            if (sub === "write") {
+              const { items: next, item } = enqueueItem(loadPlanQueue(), {
+                slug: str("slug"), title: str("title"), anchor: str("anchor"), brief: str("brief"),
+                batch: str("batch") || undefined,
+                priority: str("priority") === "P0" || str("priority") === "P1" || str("priority") === "P2" ? (str("priority") as "P0" | "P1" | "P2") : undefined,
+                depends_on: Array.isArray(p.depends_on) ? p.depends_on.filter((x): x is string => typeof x === "string" && !!x) : undefined,
+                token_estimate: p.token_estimate !== undefined && Number.isFinite(Number(p.token_estimate)) ? Number(p.token_estimate) : undefined,
+                cron: str("cron") || undefined, projection: str("projection") || undefined,
+              });
+              if (!savePlanQueue(next)) return { ok: false, error: `队列落盘失败（plan-queue.json 原子写重试中）——请 org queue list 核对 ${item.slug} 是否已入队` };
+              return { ok: true, data: { id: item.id, slug: item.slug, status: item.status, gate: item.gate, hint: item.gate.passed ? `过闸入队（${item.status}——可直接 org queue release）` : `闸未过留 draft（补节补锚后重新 org queue write 同 slug 覆盖）: ${item.gate.errors.join("；")}` } };
+            }
+            if (sub === "list") {
+              const status = str("status");
+              const batch = str("batch");
+              const items = loadPlanQueue().filter((x) => (!status || x.status === status) && (!batch || x.batch === batch));
+              return { ok: true, data: { count: items.length, items: items.map((x) => ({ id: x.id, slug: x.slug, title: x.title, status: x.status, batch: x.batch ?? "", priority: x.priority ?? "", depends_on: x.depends_on, token_estimate: x.token_estimate ?? null, gate: x.gate.passed ? "pass" : "draft", dispatch_id: x.dispatch_id ?? "", updated_at: x.updated_at })) } };
+            }
+            if (sub === "hold" || sub === "unhold") {
+              const to = sub === "hold" ? "held" : "queued";
+              const { items: next, item } = transitionItem(loadPlanQueue(), str("id") || str("slug") || "", to, Date.now(), sub === "hold" ? { hold_reason: str("reason") || "" } : { hold_reason: "" });
+              if (!savePlanQueue(next)) return { ok: false, error: "队列落盘失败（原子写重试中）——请 org queue list 核对" };
+              return { ok: true, data: { slug: item.slug, status: item.status } };
+            }
+            if (sub === "release") {
+              const batch = str("batch");
+              let items = loadPlanQueue();
+              const { order, blocked } = releaseOrder(items, batch ? { batch } : {});
+              if (!order.length) return { ok: true, data: { released: 0, blocked, hint: "无可放行项（无 queued/被 hold/draft 未过闸，或依赖阻塞——org queue list 查看）" } };
+              const results: Array<{ slug: string; ok: boolean; dispatch_id?: string; queued?: boolean; error?: string }> = [];
+              for (const it of order) {
+                const r = this.dispatchWorker({ anchor: it.anchor, prompt: it.brief, title: it.title, slug: it.slug, ...(it.priority ? { priority: it.priority } : {}) });
+                if (r.ok) {
+                  items = transitionItem(items, it.id, "dispatched", Date.now(), { dispatch_id: r.dispatch_id, dispatched_at: Date.now() }).items;
+                  results.push({ slug: it.slug, ok: true, dispatch_id: r.dispatch_id, queued: r.queued });
+                } else {
+                  // 受理失败单保持 queued（修复后可重放——状态机 queued→failed 无边，不破坏；
+                  // 失败明细随 results 返回给放行者，不静默吞）
+                  results.push({ slug: it.slug, ok: false, dispatch_id: r.dispatch_id, error: r.error });
+                }
+              }
+              if (!savePlanQueue(items)) return { ok: false, error: "放行已派发但队列回写落盘失败（重试中）——org queue list 核对 dispatched 态" };
+              const okN = results.filter((x) => x.ok).length;
+              this.emitChainAudit("plan-queue-release", `plan-queue release 放行 ${okN}/${order.length} 单${batch ? `（batch=${batch}）` : ""}${blocked.length ? `；阻塞 ${blocked.length}: ${blocked.map((b) => b.item.slug).join(",")}` : ""}${results.some((x) => !x.ok) ? `；受理失败 ${order.length - okN}: ${results.filter((x) => !x.ok).map((x) => `${x.slug}(${x.error})`).join(";")}` : ""}`);
+              return { ok: true, data: { released: okN, failed: order.length - okN, results, blocked } };
+            }
+            return { ok: false, error: `未知 queue 子命令: ${sub || "(空)"}（write|list|hold|unhold|release）` };
+          } catch (e) {
+            return { ok: false, error: e instanceof Error ? e.message : String(e) };
+          }
         }
         // W-PRREVIEW（期一④ PR 互审，1104 拍板）：互审员路由查询——只路由零派发零
         // spawn。PM 收割工具 leader-harvest --review 调用；routed=false 时调用方回落

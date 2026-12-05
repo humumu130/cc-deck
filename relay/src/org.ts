@@ -1393,6 +1393,109 @@ print(json.dumps(d,ensure_ascii=False))
 PY
 )"
     ;;
+  queue)
+    # v8-M3-S1（t-b563dc2a）：上游规划队列 plan-queue——「提前规划、批量放行」
+    #（write 入队过闸/list 视图/hold 暂停/unhold 恢复/release 放行派发）。
+    # brief 走文件或 stdin（- ），不经 argv——任务书多行长文本防引号地狱。
+    [ \$# -ge 1 ] || { echo "用法: org queue write|list|hold|unhold|release ..." >&2; exit 1; }
+    qcmd="\$1"; shift
+    case "\$qcmd" in
+      write)
+        [ \$# -ge 4 ] || { echo "用法: org queue write <slug> <title> <anchor目录> <brief文件|-> [--batch B] [--priority P0|P1|P2] [--deps slug1,slug2] [--estimate N]（brief 必含「任务步骤」「验收点」节+至少一处 file:line 行号锚——闸不过留 draft）" >&2; exit 1; }
+        qslug="\$1"; qtitle="\$2"; qanchor="\$(abs "\$3")"; qbriefsrc="\$4"; shift 4
+        qbatch=""; qprio=""; qdeps=""; qest=""
+        while [ \$# -ge 1 ]; do
+          case "\$1" in
+            --batch) qbatch="\$2"; shift 2 ;;
+            --priority) qprio="\$2"; shift 2 ;;
+            --deps) qdeps="\$2"; shift 2 ;;
+            --estimate) qest="\$2"; shift 2 ;;
+            *) shift ;;
+          esac
+        done
+        if [ "\$qbriefsrc" = "-" ]; then qbrief="\$(cat)"; else [ -f "\$qbriefsrc" ] || { echo "brief 文件不存在: \$qbriefsrc" >&2; exit 1; }; qbrief="\$(cat "\$qbriefsrc")"; fi
+        [ -n "\$qbrief" ] || { echo "brief 为空（文件空或 - 未收到 stdin）" >&2; exit 1; }
+        qbtmp="\$(mktemp)"; printf '%s' "\$qbrief" > "\$qbtmp" # brief 经临时文件入 python（heredoc 已占 stdin——管道会被顶掉）
+        body="\$(Q_BRIEF_FILE="\$qbtmp" python3 - "\$qslug" "\$qtitle" "\$qanchor" "\$qbatch" "\$qprio" "\$qdeps" "\$qest" <<'PY'
+import json, os, sys
+d={"action":"plan-queue","sub":"write","slug":sys.argv[1],"title":sys.argv[2],"anchor":sys.argv[3],"brief":open(os.environ["Q_BRIEF_FILE"],encoding="utf-8").read()}
+if sys.argv[4]: d["batch"]=sys.argv[4]
+if sys.argv[5]: d["priority"]=sys.argv[5]
+if sys.argv[6]: d["depends_on"]=[t.strip() for t in sys.argv[6].split(",") if t.strip()]
+if sys.argv[7]:
+    try: d["token_estimate"]=int(float(sys.argv[7]))
+    except Exception:
+        print("estimate 必须是数字: "+sys.argv[7], file=sys.stderr); sys.exit(1)
+print(json.dumps(d,ensure_ascii=False))
+PY
+)"
+        rm -f "\$qbtmp"
+        ;;
+      list)
+        qstatus=""; qbatch=""
+        while [ \$# -ge 1 ]; do
+          case "\$1" in
+            --status) qstatus="\$2"; shift 2 ;;
+            --batch) qbatch="\$2"; shift 2 ;;
+            *) shift ;;
+          esac
+        done
+        body="\$(python3 - "\$qstatus" "\$qbatch" <<'PY'
+import json, sys
+d={"action":"plan-queue","sub":"list"}
+if sys.argv[1]: d["status"]=sys.argv[1]
+if sys.argv[2]: d["batch"]=sys.argv[2]
+print(json.dumps(d,ensure_ascii=False))
+PY
+)"
+        ;;
+      hold)
+        [ \$# -ge 1 ] || { echo "用法: org queue hold <id|slug> [--reason 原因]" >&2; exit 1; }
+        qid="\$1"; shift
+        qreason=""
+        while [ \$# -ge 1 ]; do
+          case "\$1" in
+            --reason) qreason="\$2"; shift 2 ;;
+            *) shift ;;
+          esac
+        done
+        body="\$(python3 - "\$qid" "\$qreason" <<'PY'
+import json, sys
+d={"action":"plan-queue","sub":"hold","id":sys.argv[1]}
+if sys.argv[2]: d["reason"]=sys.argv[2]
+print(json.dumps(d,ensure_ascii=False))
+PY
+)"
+        ;;
+      unhold)
+        [ \$# -ge 1 ] || { echo "用法: org queue unhold <id|slug>" >&2; exit 1; }
+        body="\$(python3 - "\$1" <<'PY'
+import json, sys
+print(json.dumps({"action":"plan-queue","sub":"unhold","id":sys.argv[1]},ensure_ascii=False))
+PY
+)"
+        ;;
+      release)
+        qbatch=""
+        while [ \$# -ge 1 ]; do
+          case "\$1" in
+            --batch) qbatch="\$2"; shift 2 ;;
+            *) shift ;;
+          esac
+        done
+        body="\$(python3 - "\$qbatch" <<'PY'
+import json, sys
+d={"action":"plan-queue","sub":"release"}
+if sys.argv[1]: d["batch"]=sys.argv[1]
+print(json.dumps(d,ensure_ascii=False))
+PY
+)"
+        ;;
+      *)
+        echo "未知 queue 子命令: \$qcmd（write|list|hold|unhold|release）" >&2; exit 1
+        ;;
+    esac
+    ;;
   *)
     echo "未知子命令: $action" >&2; exit 1
     ;;

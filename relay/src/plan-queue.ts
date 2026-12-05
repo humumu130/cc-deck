@@ -1,0 +1,255 @@
+// v8-M3-S1 plan-queue（t-b563dc2a）：上游规划队列底座——「提前规划、批量放行」的机制化
+//（1029 手工 night-queue 14 单的产品化，PRD docs/specs/dispatch-queue-prd.md Q1 最小版）。
+//
+// 定名分家（PRD 开放 #1 按调研建议先行，PM 口径 1）：上游=本件 plan-queue（PM 规划的
+// 任务书队列，入队过闸、放行派发）；下游=dispatch-queue.ts（编制触顶排队，语义不动）。
+// 两队列接力：plan-queue release 调 dispatchWorker，触顶时 dispatchWorker 自动落下游
+// 排队——接力面是消费不是改造（铁律：本单对 dispatch-queue.ts 零改动）。
+//
+// 本模块纯 fs 读写底座，projects.ts / dispatch-queue.ts 同范式：坏 JSON 容忍为空态
+//（读侧防御绝不抛）、写穿全量 tmp+rename 原子落盘、不 import session-manager（无环）。
+// release 编排（调 dispatchWorker）在 session-manager orgCommand 单点挂——本文件只管
+// 队列这份事实源。S2 消费面（定时窗口 cron / 额度联动 / snapshot 自动快照 / condition
+// 条件批）不在本批：cron/projection/snapshot 字段先占位不消费。
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { orgDir } from "./org.js";
+
+// ---------- QueueItem schema（PRD §3；anchor 为 dispatchWorker 必需的补充字段） ----------
+export type QueueStatus = "draft" | "ready" | "queued" | "held" | "dispatched" | "done" | "failed";
+export type QueuePriority = "P0" | "P1" | "P2";
+
+export interface QueueItem {
+  /** 队列内唯一 id（q-<8hex>） */
+  id: string;
+  /** 工作线身份键（worktree/分支/回执命名沿用——同 slug 重 write 覆盖 draft 项） */
+  slug: string;
+  title: string;
+  /** 项目目录（dispatchWorker anchor） */
+  anchor: string;
+  /** 任务书全文（release 时原样作 prompt） */
+  brief: string;
+  status: QueueStatus;
+  /** 入队闸结果（三铁律机器化：必需节+行号锚——闸不过=draft 留修改） */
+  gate: { checked_at: number; passed: boolean; errors: string[] };
+  /** 拓扑依赖（slug 引用——人写任务书可读；依赖项到达 dispatched/done 才解锁） */
+  depends_on: string[];
+  priority?: QueuePriority;
+  /** 分组标签（如「第一批·续作」）——release 可按批过滤 */
+  batch?: string;
+  /** 粗估 token（选填，额度预算用——Q3 消费；未填=无预算约束全额放行，PM 口径 4） */
+  token_estimate?: number;
+  /** S2 占位：定时窗口（cron 表达式）——本批只存不消费 */
+  cron?: string;
+  /** S4 占位：投影/看板标签——本批只存不消费 */
+  projection?: string;
+  /** Q2 占位：中断快照（snapshot-all 自动填）——本批只存不消费 */
+  snapshot?: { worktree?: string; commits?: string; uncommitted_files?: string; resume_note?: string };
+  hold_reason?: string;
+  created_at: number;
+  updated_at: number;
+  /** release 回写：dispatchWorker 返回的台账对账键 */
+  dispatch_id?: string;
+  dispatched_at?: number;
+}
+
+// ---------- 状态机（PRD §3：draft→ready→queued→dispatched→(done|failed)；held=可逆暂停） ----------
+// ready 为 PRD 保留中间态（外部编排器可分步入队）；本批 write 闸过直接 queued、闸不过 draft。
+// held 非终态：hold=queued→held、unhold=held→queued（PRD 括号把 held 列终态组，但 unhold
+// 命令语义要求可回——按命令面定，回执注裁量）。done/failed 终态无出边；dispatched→done/failed
+// 的 worker 收割回写钩子不在本批（S2 台账联动），状态机先放行迁移。
+export const QUEUE_TRANSITIONS: Record<QueueStatus, readonly QueueStatus[]> = {
+  draft: ["queued", "ready"],
+  ready: ["queued"],
+  queued: ["dispatched", "held"],
+  held: ["queued"],
+  dispatched: ["done", "failed"],
+  done: [],
+  failed: [],
+};
+
+export function canTransition(from: QueueStatus, to: QueueStatus): boolean {
+  return QUEUE_TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+// ---------- 文件域（<orgDir>/plan-queue.json，boards 惯例同款） ----------
+interface PlanQueueFile {
+  items: QueueItem[];
+}
+
+function planQueuePath(dir?: string): string {
+  return join(dir ?? orgDir(), "plan-queue.json");
+}
+
+export function loadPlanQueue(dir?: string): QueueItem[] {
+  try {
+    const raw = JSON.parse(readFileSync(planQueuePath(dir), "utf-8")) as Partial<PlanQueueFile>;
+    return Array.isArray(raw.items) ? (raw.items as QueueItem[]) : [];
+  } catch {
+    return []; // 无文件/坏 JSON：空态（读侧防御；写穿全量会把下一笔落盘修复回来）
+  }
+}
+
+let pqRetry: { attempt: number; timer?: NodeJS.Timeout; latest?: () => QueueItem[] } | null = null;
+
+/** 原子写（tmp+rename 半写不落）＋指数退避重试（1s/4s/16s）＋三次失败 error 高噪——
+ * dispatch-queue.ts W-RESTARTDESIGN ⑥ 同款（磁盘满时静默弱化=重启丢单的前科收编）。 */
+export function savePlanQueue(items: QueueItem[], dir?: string): boolean {
+  const target = planQueuePath(dir ?? orgDir());
+  const tmp = target + ".tmp";
+  try {
+    const d = dir ?? orgDir();
+    if (!existsSync(d)) mkdirSync(d, { recursive: true });
+    writeFileSync(tmp, JSON.stringify({ items }, null, 2) + "\n", "utf-8");
+    renameSync(tmp, target);
+    if (pqRetry) { if (pqRetry.timer) clearTimeout(pqRetry.timer); pqRetry = null; }
+    return true;
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    const attempt = (pqRetry?.attempt ?? 0) + 1;
+    if (pqRetry?.timer) clearTimeout(pqRetry.timer);
+    pqRetry = { attempt };
+    if (attempt >= 3) {
+      console.error(`[plan-queue] 队列落盘失败（第 ${attempt} 次，半写未生效——内存态仍权威，下次写会重试）: ${why}`);
+      return false;
+    }
+    const delay = [1000, 4000, 16000][attempt - 1] ?? 16000;
+    console.warn(`[plan-queue] 队列落盘失败（第 ${attempt} 次，${delay / 1000}s 后重试）: ${why}`);
+    pqRetry.timer = setTimeout(() => {
+      const latest = pqRetry?.latest;
+      if (latest) { pqRetry = null; savePlanQueue(latest(), dir); }
+    }, delay);
+    pqRetry.latest = () => items;
+    return false;
+  }
+}
+
+// ---------- 三铁律闸（leader-dispatch 同款任务书结构闸的机器化，PRD §3 gate） ----------
+// 机器可验的两检（会话侧三铁律的过程纪律不可机器化，闸取其「夜间派发零返工」的结构面）：
+//   ①必需节：brief 必含「任务步骤」与「验收点」两节（缺任一=拦 draft——夜间派发前发现
+//     任务书缺节，而不是 worker 跑完才发现没验收口径）；
+//   ②行号锚：brief 至少含一处 file:line 形态锚（如 relay/src/org.ts:1141）——无锚任务书
+//     在夜间派出去=worker 全程盲找落点（1029 手工队列的教训）。
+const REQUIRED_SECTIONS = ["任务步骤", "验收点"];
+const ANCHOR_RE = /[\w./-]+\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|sh|yml|yaml|py):\d+/;
+
+export interface GateResult { passed: boolean; errors: string[] }
+
+export function gateCheckBrief(brief: string): GateResult {
+  const errors: string[] = [];
+  for (const sec of REQUIRED_SECTIONS) {
+    if (!brief.includes(sec)) errors.push(`任务书缺「${sec}」节（leader-dispatch 模板必需节）`);
+  }
+  if (!ANCHOR_RE.test(brief)) errors.push("任务书无行号锚（至少一处 file:line，如 relay/src/org.ts:1141——夜间派发零盲找）");
+  return { passed: errors.length === 0, errors };
+}
+
+// ---------- 入队（write：闸过=queued 可直接 release；闸不过=draft 留修改） ----------
+export interface EnqueueInput {
+  slug: string;
+  title: string;
+  anchor: string;
+  brief: string;
+  batch?: string;
+  priority?: QueuePriority;
+  depends_on?: string[];
+  token_estimate?: number;
+  cron?: string;
+  projection?: string;
+}
+
+function newId(): string {
+  return "q-" + Math.random().toString(16).slice(2, 10);
+}
+
+export function enqueueItem(items: QueueItem[], input: EnqueueInput, now = Date.now()):
+  { items: QueueItem[]; item: QueueItem } {
+  if (!input.slug?.trim()) throw new Error("slug 必填（工作线身份键——worktree/分支/回执命名沿用）");
+  if (!input.title?.trim()) throw new Error("title 必填");
+  if (!input.anchor?.trim()) throw new Error("anchor 必填（项目目录——release 派发落点）");
+  if (typeof input.brief !== "string" || !input.brief.trim()) throw new Error("brief 必填（任务书全文）");
+  if (input.priority && !["P0", "P1", "P2"].includes(input.priority)) throw new Error("priority 必须是 P0|P1|P2");
+  if (input.depends_on?.includes(input.slug)) throw new Error(`depends_on 不能含自身（${input.slug} 自依赖=环）`);
+  const gate = gateCheckBrief(input.brief);
+  // 同 slug 重 write：draft 项覆盖（修任务书重过闸）；非 draft 态拒覆盖（在途单不可静默改写）
+  const prevIdx = items.findIndex((x) => x.slug === input.slug);
+  if (prevIdx >= 0 && items[prevIdx].status !== "draft") {
+    throw new Error(`slug ${input.slug} 已在队（${items[prevIdx].status}）——非 draft 态不可覆盖；hold/收割后另起 slug`);
+  }
+  const item: QueueItem = {
+    id: prevIdx >= 0 ? items[prevIdx].id : newId(),
+    slug: input.slug, title: input.title, anchor: input.anchor, brief: input.brief,
+    status: gate.passed ? "queued" : "draft",
+    gate: { checked_at: now, passed: gate.passed, errors: gate.errors },
+    depends_on: input.depends_on?.filter((x) => x && x.trim()) ?? [],
+    ...(input.batch ? { batch: input.batch } : {}),
+    ...(input.priority ? { priority: input.priority } : {}),
+    ...(input.token_estimate !== undefined && Number.isFinite(input.token_estimate) ? { token_estimate: input.token_estimate } : {}),
+    ...(input.cron ? { cron: input.cron } : {}),
+    ...(input.projection ? { projection: input.projection } : {}),
+    created_at: prevIdx >= 0 ? items[prevIdx].created_at : now,
+    updated_at: now,
+  };
+  const next = prevIdx >= 0 ? items.map((x, i) => (i === prevIdx ? item : x)) : [...items, item];
+  return { items: next, item };
+}
+
+// ---------- 状态迁移（非法迁移响亮报错——绝不静默吞） ----------
+export function transitionItem(items: QueueItem[], id: string, to: QueueStatus, now = Date.now(), patch?: Partial<QueueItem>):
+  { items: QueueItem[]; item: QueueItem } {
+  const idx = items.findIndex((x) => x.id === id || x.slug === id); // id 或 slug 均可寻址（CLI 手性友好）
+  if (idx < 0) throw new Error(`队列项不存在: ${id}`);
+  const cur = items[idx];
+  if (!canTransition(cur.status, to)) {
+    throw new Error(`非法迁移: ${cur.slug} ${cur.status} → ${to}（合法目标: [${(QUEUE_TRANSITIONS[cur.status] || []).join(", ") || "终态"}]）`);
+  }
+  // draft→queued 隐含重过闸（修完任务书再入队——闸不过仍拦 draft）
+  let gate = cur.gate;
+  if (cur.status === "draft" && to === "queued") {
+    const g = gateCheckBrief(cur.brief);
+    gate = { checked_at: now, passed: g.passed, errors: g.errors };
+    if (!g.passed) throw new Error(`重过闸未过（仍拦 draft）: ${g.errors.join("；")}`);
+  }
+  const item: QueueItem = { ...cur, ...patch, status: to, gate, updated_at: now };
+  return { items: items.map((x, i) => (i === idx ? item : x)), item };
+}
+
+// ---------- release 三序展开（拓扑序＋优先级＋批次序） ----------
+// 候选=queued 态；依赖解锁判据=被依赖项 status ∈ {dispatched, done}（在途/已完成都算
+// 已让路——最小版不等待完成，拓扑序保证派发先后）；环=响亮跳过不炸整批。
+const PRIO_RANK: Record<QueuePriority, number> = { P0: 0, P1: 1, P2: 2 };
+
+export function releaseOrder(items: QueueItem[], opts: { batch?: string } = {}): { order: QueueItem[]; blocked: Array<{ item: QueueItem; why: string }> } {
+  const pool = items.filter((x) => x.status === "queued" && (!opts.batch || x.batch === opts.batch));
+  const bySlug = new Map(items.map((x) => [x.slug, x]));
+  const order: QueueItem[] = [];
+  const blocked: Array<{ item: QueueItem; why: string }> = [];
+  // Kahn 拓扑：池外/缺依赖项=外部阻塞判 blocked；池内已入 order 或依赖已 dispatched/done → 让路
+  const pending = new Map(pool.map((x) => [x.slug, x]));
+  let progress = true;
+  while (pending.size && progress) {
+    progress = false;
+    for (const [slug, x] of [...pending]) {
+      const deps = (x.depends_on ?? []).filter((d) => d !== slug);
+      const missing = deps.filter((d) => !bySlug.has(d));
+      if (missing.length) { blocked.push({ item: x, why: `依赖项不在队列: ${missing.join(", ")}` }); pending.delete(slug); continue; }
+      const blocking = deps.filter((d) => {
+        const dep = bySlug.get(d)!;
+        return !order.some((o) => o.slug === d) && !(dep.status === "dispatched" || dep.status === "done");
+      });
+      if (blocking.length === 0) {
+        order.push(x);
+        pending.delete(slug);
+        progress = true;
+      }
+    }
+  }
+  // 残余=环或池内互锁
+  for (const x of pending.values()) blocked.push({ item: x, why: "依赖成环或池内互锁（检查 depends_on）" });
+  // 层内序：优先级（P0 先）→批次字典序（稳定）→created_at（FIFO 稳定收尾）
+  const sorted = [...order].sort((a, b) =>
+    (a.priority ? PRIO_RANK[a.priority] : 9) - (b.priority ? PRIO_RANK[b.priority] : 9)
+    || String(a.batch ?? "").localeCompare(String(b.batch ?? ""))
+    || a.created_at - b.created_at);
+  return { order: sorted, blocked };
+}
