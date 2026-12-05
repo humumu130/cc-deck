@@ -9430,7 +9430,14 @@ ${lines.join("\n")}
                   body: `pct5h ≤ ${quotaPct}%（窗 ${window.fromHour}-${window.toHour}）→ 批次 ${batch} 放行（批空自动退役）`,
                   createdBy: "v8-plan",
                 });
-                return { ok: true, data: { rule_id: rule.id, gid: rule.gid ?? "", window, hint: `额度恢复触发（triggerAfterMs=${flapMs}ms 防自反；批次放空后计划退役不重 arm）` } };
+                // RR-1（CLI 卫生二批，t-e68257f0）：quota 形去重态对照链头真值——同批链已在位且
+                // 阈值/防抖与本次请求不一致时，hint 明示「已在链上」并披露现行值（并链静默忽略旧值
+                // 的对照面；cron 形 :9417 同款「响应锚链头真值」口径）。一致形维持原 hint 零变化。
+                const dedupHead = rule.predicate.kind === "quota_recovered" ? rule.predicate : null;
+                const headDiffers = !!dedupHead && (dedupHead.maxPct !== quotaPct || rule.triggerAfterMs !== flapMs);
+                return { ok: true, data: { rule_id: rule.id, gid: rule.gid ?? "", window, hint: headDiffers
+                  ? `计划已在链上（现行阈值 ${dedupHead!.maxPct}/防抖 ${rule.triggerAfterMs}ms——与本次请求 ${quotaPct}/${flapMs}ms 不一致，并链按旧值执行；改阈值先撤旧链再重建）`
+                  : `额度恢复触发（triggerAfterMs=${flapMs}ms 防自反；批次放空后计划退役不重 arm）` } };
               } catch (e) {
                 return { ok: false, error: `plan arm 失败: ${e instanceof Error ? e.message : String(e)}` };
               }
