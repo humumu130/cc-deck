@@ -322,6 +322,72 @@ console.log("plan-queue N cron 投影");
   ok(nextRunAt("* 22-0 * * *", at(2026, 5, 15, 0, 30)) === at(2026, 5, 15, 22, 0), "N5f 回绕 b==lo（22-0）＝{22,23} 第二段空——00:30→22:00（与窗闸 [22,0) 同集；旧闭区间=00:31）");
 }
 
+// ---------- C 组（pq-tie-guard · PM 亲接）：F1 同毫秒平局盘面赢＋F2 跨 dir 防劫持 ----------
+console.log("plan-queue C 平局/跨dir");
+{
+  const mkQ = (slug: string, status: QueueItem["status"], updated_at: number, over: Partial<QueueItem> = {}): QueueItem => ({
+    id: "q-" + slug, slug, title: slug, anchor: "/tmp/p", brief: GOOD_BRIEF, status,
+    gate: { checked_at: t0, passed: true, errors: [] }, depends_on: [], created_at: t0, updated_at, ...over,
+  });
+  const g = globalThis as unknown as { setTimeout: typeof setTimeout };
+  const origST = g.setTimeout;
+  const pendingTimers: Array<{ fn: () => void; rec: { ms: number; unrefed: boolean } }> = [];
+  const fireNext = async () => { const t = pendingTimers.shift(); if (t) { t.fn(); } await new Promise((r) => origST(r, 3)); };
+  g.setTimeout = ((fn: () => void, ms?: number) => {
+    const rec = { ms: ms ?? 0, unrefed: false };
+    pendingTimers.push({ fn, rec });
+    return { unref: () => { rec.unrefed = true; }, ref: () => {}, hasRef: () => true } as unknown as NodeJS.Timeout;
+  }) as typeof setTimeout;
+  const warns: string[] = []; const errs: string[] = [];
+  const origWarn = console.warn; const origErr = console.error;
+  console.warn = ((m: unknown) => { warns.push(String(m)); }) as typeof console.warn;
+  console.error = ((m: unknown) => { errs.push(String(m)); }) as typeof console.error;
+  // F1：同毫秒平局——盘面 done 不被腿 pending dispatched 复活（B 路探针回归锚）
+  const cDir = mkdtempSync(join(tmpdir(), "pq-tie-"));
+  try {
+    ok(savePlanQueue([mkQ("x", "done", 1000)], cDir) === true, "C1 前置：盘面落 x done@1000（经状态机的版本）");
+    chmodSync(cDir, 0o555);
+    ok(savePlanQueue([mkQ("x", "dispatched", 1000, { dispatch_id: "d-x" })], cDir) === false, "C2 前置：同毫秒 dispatched 写失败→腿挂起（pending dispatched@1000）");
+    ok(pendingTimers.length === 1, "C2b 腿在挂起");
+    chmodSync(cDir, 0o755);
+    await fireNext(); // 腿触发：merge(pending dispatched@1000, disk done@1000)——平局
+    const after = loadPlanQueue(cDir);
+    ok(after.some((y) => y.slug === "x" && y.status === "done"), "C3 F1 主断言：同毫秒平局盘面赢——done 不复活回 dispatched（修复前 >= pending 胜出=复活）");
+    ok(pendingTimers.length === 0, "C4 腿自清无残留");
+    // F2-a：跨 dir 接管——旧腿补写失败被弃（dir1 持续盘故障），新腿只含 dir2 项
+    const d1 = mkdtempSync(join(tmpdir(), "pq-xd1-"));
+    const d2 = mkdtempSync(join(tmpdir(), "pq-xd2-"));
+    try {
+      ok(savePlanQueue([mkQ("a1", "queued", 2000)], d1) === true, "C5 前置：d1 落 a1");
+      chmodSync(d1, 0o555);
+      ok(savePlanQueue([mkQ("a1", "dispatched", 2005, { dispatch_id: "d-a1" })], d1) === false, "C6 d1 失败→腿挂 d1");
+      chmodSync(d2, 0o555);
+      ok(savePlanQueue([mkQ("b1", "queued", 2010)], d2) === false, "C7 d2 失败→跨 dir 接管（d1 补写仍 EACCES）");
+      ok(errs.some((e) => e.includes("跨 dir 失败接管") && e.includes("被弃")), "C8 F2：旧腿补写失败响亮弃腿（不静默）");
+      const leg2 = loadPlanQueue(d2); // 无文件：读合并返回 d2 腿 pending 真值
+      ok(leg2.some((y) => y.slug === "b1") && !leg2.some((y) => y.slug === "a1"), "C9 F2 主断言：d2 腿只含 b1——a1 未被劫进异 dir 腿（修复前 mergePending 直接并入=劫持）");
+      // F2-b：旧腿补写成功形（d1 恢复窗）——a1 迁移救回落盘，新腿照常挂 d2
+      const d3 = mkdtempSync(join(tmpdir(), "pq-xd3-"));
+      try {
+        chmodSync(d2, 0o755); // 先放行 d2（新失败改打到 d3 时 d2 腿可补写）
+        ok(savePlanQueue([mkQ("c1", "dispatched", 2020, { dispatch_id: "d-c1" })], d2) === true, "C10 前置：d2 恢复成功写（c1 迁移落盘；腿仍挂 d2——sig 未涵盖 b1）");
+        chmodSync(d3, 0o555);
+        ok(savePlanQueue([mkQ("e1", "queued", 2030)], d3) === false, "C11 d3 失败→跨 dir 接管（d2 可写=旧腿补写应成功）");
+        ok(warns.some((w) => w.includes("跨 dir 失败接管") && w.includes("补写落盘")), "C12 F2：旧腿补写成功有声（warn 在案）");
+        const d2Disk = loadPlanQueue(d2);
+        ok(d2Disk.some((y) => y.slug === "c1" && y.status === "dispatched") && d2Disk.some((y) => y.slug === "b1"), "C13 F2：旧腿挂起迁移救回落盘（b1 补写＋c1 在盘）");
+        const leg3 = loadPlanQueue(d3);
+        ok(leg3.some((y) => y.slug === "e1") && !leg3.some((y) => y.slug === "c1"), "C14 F2：d3 腿只含 e1（无跨 dir 污染）");
+      } finally { try { chmodSync(d3, 0o755); } catch {} try { rmSync(d3, { recursive: true, force: true }); } catch {} }
+    } finally { try { chmodSync(d1, 0o755); chmodSync(d2, 0o755); } catch {} try { rmSync(d1, { recursive: true, force: true }); rmSync(d2, { recursive: true, force: true }); } catch {} }
+  } finally {
+    g.setTimeout = origST;
+    console.warn = origWarn; console.error = origErr;
+    try { chmodSync(cDir, 0o755); } catch {}
+    try { rmSync(cDir, { recursive: true, force: true }); } catch {}
+  }
+}
+
 try { rmSync(dir, { recursive: true, force: true }); } catch {}
 console.log(`\nPLAN-QUEUE TESTS: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);
