@@ -13,7 +13,8 @@
 //     bridge 数据面/expo USER_NOTE 消费）
 // 直跑：cd relay && env -u CCR_ORG_DIR node --import tsx/esm tests/test-awaituser.ts
 import { randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { createServer } from "node:net";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +39,14 @@ function assert(cond: boolean, name: string) {
   if (cond) { pass++; console.log(`  ✓ ${name}`); }
   else { fail++; console.error(`  ✗ ${name}`); }
 }
+
+// [flakefix ⑦] 验尸标签：终码 50 轮验证实录过一次「exit=1 且零 ✗/零 CRASH 输出」的
+// 隐性退出（外部 5min loadavg≈65 极端拥塞窗，60 轮复跑不复现）——main().catch 只兜
+// 主链，定时器/装载器等旁路的未捕获异常/未处理拒绝默认打栈即退、且在我方循环跑的
+// grep 过滤下隐形。两处理器只加标签不改判：打完标签维持 exit 1 原语义，下次再中
+// （本机或 CI）输出里带 [awaituser] UNCAUGHT/UNHANDLED 锚，不再盲判。
+process.on("unhandledRejection", (r) => { console.error("[awaituser] UNHANDLED-REJECTION:", r); process.exit(1); });
+process.on("uncaughtException", (e) => { console.error("[awaituser] UNCAUGHT-EXCEPTION:", e); process.exit(1); });
 
 type SpawnRec = { prompt: string | undefined; cb: AgentCallbacks };
 const makeFakeFactory = (created: SpawnRec[]) =>
@@ -117,6 +126,36 @@ function unitTests() {
 // 阻塞（事件循环停摆、ws 客户端握手停 CONNECTING、伴随 startServer 627ms），同构
 // 沙盒在独立进程稳定绿（12 轮二分定位到「仅主进程内必现」，独立根因未收口——测试
 // 形态学绕开，非产品面，详见回执坑实录）。子进程=绿形态原样，父子以退出码+stdout 契约。
+//
+// [awaituser-flakefix]（PR #262 CI 非稳定红，run 47408919330 步进计时实锤红在 ~3s
+// =速死形，排除 3800ms 超时窗/30s spawnSync 帽等慢路径）四处稳化（全测试侧）：
+// ①端口预检重抽——EADDRINUSE 会让 ws-server 的 server.on("error") 直接
+//   process.exit(1)（ws-server.ts error 监听），子进程在跑到自身断言前速死=父 E 断言
+//   速红，与 CI 3s 签名同形；net bind-test 预检在带内重抽（≤8 次）消除在住占用者，
+// ②token 掺 nonce＋token 握手就绪探针（272 先例形态，docs/test-port-allocation.md
+//   约定 2）：固定 300ms 睡与 runBootScan 实测 350-540ms 的同步阻塞（listen 后
+//   setTimeout(0)：pid 三源/孤儿/引擎五扫描）赛跑；探针 200 才算自家子进程就绪，
+//   占口者恒 401 不假绿，③五引擎 rollout 扫描根沙盒——env 缺省指真机 ~/.codex/
+//   sessions 等，实测真机 ext-codex 转录漏进子进程（adopt-gate 刷屏+活等待会话
+//   可污染 E② 空清单断言），④SNAPSHOT 窗 3800→15s＋父 spawnSync 帽 30→90s。
+const ENGINE_SCAN_ROOT_KEYS = ["CCR_CODEX_SESSIONS_ROOT", "CCR_TRAE_SESSIONS_ROOT", "CCR_QWEN_SESSIONS_ROOT", "CCR_CODEBUDDY_SESSIONS_ROOT", "CCR_ZCODE_SESSIONS_ROOT"] as const;
+
+// ①带内空闲口预检（随机式不变——约定 1 的 18000+random(2000)；占用即重抽）。
+// 绑定形态必须与 startServer 同款裸 listen(port)（双栈 ::）——探 v4 专址会漏报
+// v6/ANY 在住者（实测 127.0.0.1 专址与 :: 可并存不冲突）。
+async function drawFreePort18000(): Promise<number> {
+  for (let i = 0; i < 8; i++) {
+    const p = 18000 + Math.floor(Math.random() * 2000);
+    const free = await new Promise<boolean>((res) => {
+      const probe = createServer();
+      probe.once("error", () => res(false));
+      probe.listen(p, () => probe.close(() => res(true)));
+    });
+    if (free) return p;
+  }
+  return 18000 + Math.floor(Math.random() * 2000); // 全带预检皆占用（极端）：回落裸随机（旧形态），残余窗口由父侧重试兜
+}
+
 async function eChild(): Promise<number> {
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-auchild-"));
   process.env.CCR_ORG_DIR = mkdtempSync(join(tmpdir(), "ccr-org-auchild-"));
@@ -126,20 +165,35 @@ async function eChild(): Promise<number> {
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_CLOUD_URL = "";
   process.env.CCR_PROJECTS_ROOT = mkdtempSync(join(tmpdir(), "ccr-proj-auchild-"));
+  for (const k of ENGINE_SCAN_ROOT_KEYS) process.env[k] = mkdtempSync(join(tmpdir(), "ccr-eng-auchild-")); // ③引擎扫描根全空（真机转录零漏入）
   delete process.env.CC_DECK_PLUGIN;
   delete process.env.CCR_PARENT_PID;
   delete process.env.CCR_RELAY_CHILD;
-  const port = 18000 + Math.floor(Math.random() * 2000); // 随机端口：防并发套件/僵尸子进程占口（固定 8799 实测被前次子进程泄漏占用）
+  const port = await drawFreePort18000(); // ①预检重抽（替代裸随机：防在住占用者→EADDRINUSE 速死）
+  const token = `test-token-${port}-${Date.now().toString(36)}`; // ②nonce token：泄漏旧子进程同口恒 401，token 闸只放自家
   const cfg: RelayConfig = {
-    port, token: "t", tokenGenerated: false, defaultCwd: "",
+    port, token, tokenGenerated: false, defaultCwd: "",
     model: "test-model", bridgeToken: "bt", dataDir: DATA,
     cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
   };
   const bus = new EventBus({ persistPath: join(DATA, "events.ndjson") });
   const mgr = new SessionManager(bus, cfg);
   const server = startServer(bus, mgr, cfg, {});
-  await new Promise<void>((r) => setTimeout(r, 300)); // listen 就绪窗
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(cfg.token)}`);
+  // ②就绪探针＝token 握手（/api/relay-name 带 token 闸，200=自家子进程 listen 就绪；
+  // 预算 10s 容慢机冷启；runBootScan 的同步阻塞不再与固定睡赛跑）
+  let ready = false;
+  {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline && !ready) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/api/relay-name?token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(1500) });
+        void r.body?.cancel();
+        ready = r.status === 200;
+      } catch { /* 未就绪/占口者 401：续轮 */ }
+      if (!ready) await new Promise<void>((r) => setTimeout(r, 50));
+    }
+  }
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(token)}`);
   const opened = new Promise<void>((res, rej) => { ws.once("open", () => res()); ws.once("error", (e: Error) => rej(e)); });
   const seen: { type: string; payload?: Record<string, unknown> }[] = [];
   ws.on("message", (raw: WebSocket.RawData) => {
@@ -147,8 +201,9 @@ async function eChild(): Promise<number> {
   });
   let ok = false;
   try {
+    if (!ready) throw new Error("就绪探针 10s 未获 token 握手 200（listen 未就绪或口被他人持有）");
     await opened;
-    const deadline = Date.now() + 3800;
+    const deadline = Date.now() + 15_000; // ④3800→15s：慢机/冷盘余量（绿路径不增时，只有失败路径才触顶）
     while (Date.now() < deadline && !seen.some((e) => e.type === "SNAPSHOT")) {
       await new Promise<void>((r) => setTimeout(r, 40));
     }
@@ -185,6 +240,7 @@ async function integrationTests(): Promise<void> {
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_CLOUD_URL = "";
   process.env.CCR_PROJECTS_ROOT = mkdtempSync(join(tmpdir(), "ccr-proj-await-")); // 孤儿扫描空根：不扫真实 ~/.claude
+  for (const k of ENGINE_SCAN_ROOT_KEYS) process.env[k] = mkdtempSync(join(tmpdir(), "ccr-eng-await-")); // [flakefix ③] 引擎扫描根同款空根（沙盒铁律照抄全份——B 段今不跑 boot 扫描，防未来挂点漂移漏沙盒）
   delete process.env.CC_DECK_PLUGIN;
   delete process.env.CCR_PARENT_PID;
   delete process.env.CCR_RELAY_CHILD;
@@ -209,15 +265,28 @@ async function integrationTests(): Promise<void> {
     // ---------- E WS 快照探针（子进程形态；见 eChild 头注） ----------
     console.log("E WS 快照探针:");
     const selfPath = fileURLToPath(import.meta.url);
-    const child = spawnSync(process.execPath, ["--import", "tsx/esm", selfPath], {
-      cwd: join(import.meta.dirname, ".."),
-      env: { ...process.env, AWAITUSER_E_CHILD: "1" },
-      encoding: "utf8",
-      timeout: 30_000,
-    });
+    // [flakefix ⑤] 帽 30→90s（CI 冷机 tsx 双重冷启实测慢）＋infra 形失败重试一次：
+    // 子进程「未跑到自身断言就退出」（status≠0 且输出无 E-RED/E①——EADDRINUSE 速死、
+    // spawn 瞬断等）不构成回归证据，重试一次吸收；子进程自身断言红（E-RED 在场）不重试
+    // ——不掩盖真回归。
+    let child: SpawnSyncReturns<string>;
+    for (let attempt = 1; ; attempt++) {
+      child = spawnSync(process.execPath, ["--import", "tsx/esm", selfPath], {
+        cwd: join(import.meta.dirname, ".."),
+        env: { ...process.env, AWAITUSER_E_CHILD: "1" },
+        encoding: "utf8",
+        timeout: 90_000,
+      });
+      const probe = `${child.stdout || ""}\n${child.stderr || ""}`;
+      const ranAsserts = probe.includes("E-GREEN") || probe.includes("E-RED") || probe.includes("E①");
+      if (ranAsserts || attempt >= 2) break;
+      console.error(`E 子进程第 ${attempt} 次尝试未跑到断言即退（status=${child.status}，error=${child.error?.message ?? "无"}）——infra 形失败，重试一次`);
+    }
     const childOut = `${child.stdout || ""}\n${child.stderr || ""}`;
-    process.stdout.write(childOut.split("\n").filter((l) => l.trim().startsWith("✓") || l.includes("E-GREEN") || l.includes("E-RED") || l.includes("E 子进程异常")).join("\n") + "\n");
-    assert(child.status === 0 && childOut.includes("E-GREEN") && childOut.includes("E①") && childOut.includes("E②"),
+    process.stdout.write(childOut.split("\n").filter((l) => l.trim().startsWith("✓") || l.includes("E-GREEN") || l.includes("E-RED") || l.includes("E 子进程异常") || l.includes("E 子进程第")).join("\n") + "\n");
+    const eOk = child.status === 0 && childOut.includes("E-GREEN") && childOut.includes("E①") && childOut.includes("E②");
+    if (!eOk) console.error("E 子进程输出尾行（flake 取证用）：\n" + childOut.trim().split("\n").slice(-8).map((l) => "  │ " + l).join("\n")); // [flakefix ⑥] CI 日志拉空时不再盲判
+    assert(eOk,
       "E①+E② 子进程真连接收 SNAPSHOT：pending_user_actions 键在场且与内存清单一致（退出码 " + child.status + "）");
 
 
