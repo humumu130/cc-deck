@@ -9,6 +9,8 @@
 //             · 同账号设备不双列（acct 段已列）
 //   A 发起动作：POST lan-connect-send {dev, op:"request"} · 响应态映射 toast · 发起后强刷
 //   S 快照消费：5s 节流 · 无 token 不发 · 失败静默（段隐藏非报错）
+//   T toast 称谓族（datasrc-F t-bb00bff8）：SRC_TOAST 单源——常量体直 eval 真源码注入（非
+//             手抄替身：产品改词形即红）＋三态/发件消费改线静态锚＋名词短语退役负锚
 // 直跑：env -u CCR_ORG_DIR npx tsx tests/test-lanpeers-web.ts
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -75,6 +77,16 @@ const srcLanRowData = link(blockFrom("function srcLanRowData()"), [], deps) as (
 // datasrc-D（t-89066066）：四态副行单源真源码同链注入（lanPeersRows/lanPeersMobileRows 体内消费）
 const srcLanSubText = link(blockFrom("function srcLanSubText(conn)"), ["conn"], deps) as (c: string) => string;
 (deps as Record<string, unknown>).srcLanSubText = srcLanSubText;
+// datasrc-F（t-bb00bff8）：toast 称谓族单源真源码同链注入（srcLanSubText/lanConnectSend 体内消费）
+// ——常量体直 eval（非手抄替身）：产品改 SRC_TOAST 词形，L2b/M3/A3/T* 即红，锁零漂移。
+const SRC_TOAST_RAW = blockFrom("const SRC_TOAST");
+const SRC_TOAST = new Function("return (" + SRC_TOAST_RAW.slice(SRC_TOAST_RAW.indexOf("{"), SRC_TOAST_RAW.lastIndexOf("}") + 1) + ")")() as unknown as {
+  aggregate: string;
+  switchTo: (n: string) => string;
+  sameSource: (n: string) => string;
+  lanSend: { pending: string; confirmed: string; rejected: string; fallback: string };
+};
+(deps as Record<string, unknown>).SRC_TOAST = SRC_TOAST;
 
 // ---------- L 渲染链 ----------
 {
@@ -131,6 +143,19 @@ const srcLanSubText = link(blockFrom("function srcLanSubText(conn)"), ["conn"], 
   ok(!html.includes("rl-sameacct0000"), "M7 同账号设备不双列（mobile 同源过滤）");
   // 点击委托静态锚（③A P2-1：mobile 面锚全链——钮到委托到单发器）
   ok(sd.includes('closest("[data-lan-connect-m]")'), "M8 mobile 点击委托挂载（data-lan-connect-m → lanConnectSend 单发器）");
+}
+
+// ---------- T toast 称谓族单源（datasrc-F：SRC_TOAST 逐字锁+消费改线静态锚——真源码直 eval 非替身） ----------
+{
+  ok(SRC_TOAST.aggregate === "已切换数据源 · 聚合（全部源）", "T1 聚合行点击=显式动作结果（「多源聚合」名词短语 toast 退役——survey P2-8；括注对齐 trigger 行名「聚合」）");
+  ok(SRC_TOAST.switchTo("公司电脑") === "已切换数据源 · 公司电脑", "T2 切换源句式保持「已切换数据源 · X」（PM 口径①）");
+  ok(SRC_TOAST.sameSource("公司电脑") === "当前源 · 公司电脑（添加新源走下方 ＋ 入口）", "T3 同源点击信息性保留（结构对齐——词形逐字不动）");
+  ok(srcLanSubText("pending") === SRC_TOAST.lanSend.pending && SRC_TOAST.lanSend.pending === "已发起 · 等待对方确认", "T4 LAN pending 副行与发件 toast 同串单源（D 双审 P2-a 折入——两处硬编码收敛一处）");
+  ok(SRC_TOAST.lanSend.confirmed === "对方已同意 · 数据信任待建立" && SRC_TOAST.lanSend.rejected === "对方此前已拒绝——对方解除忽略后可重新发起" && SRC_TOAST.lanSend.fallback === "已发起", "T4b 发件四态其余三态词形逐字保持（收编不改字——toast 变体与副行括注差是历史设计）");
+  ok(!sd.includes('showToast("多源聚合")'), "T5 纯名词短语 toast 退役负锚（聚合行点击不再「多源聚合」开口——modeBtn 兜底句式不受此锚管辖）");
+  ok(sd.includes("showToast(SRC_TOAST.aggregate)"), "T6 聚合行点击消费单源（aggregate 分支改线）");
+  ok(sd.includes("showToast(wasActive ? SRC_TOAST.sameSource(name) : SRC_TOAST.switchTo(name))"), "T7 同源/切换两态消费单源（generic 分支改线）");
+  ok((sd.match(/showToast\(d\.status === "pending" \? SRC_TOAST\.lanSend\.pending/g) ?? []).length === 1, "T8 发件 toast 四态收编单源（lanConnectSend 改线——pending 走同串键）");
 }
 
 // ---------- A 发起动作 ----------

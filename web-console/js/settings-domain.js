@@ -4742,7 +4742,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
           const r = await fetch(acctApiBase() + "/api/lan-connect-send?token=" + encodeURIComponent(acctLanToken()), { method: "POST", body: JSON.stringify({ dev, op: "request" }) }); // 无 content-type=简单请求免预检（acctApiSet 同款）
           const d = await r.json().catch(() => null);
           if (r.ok && d && d.ok) {
-            showToast(d.status === "pending" ? "已发起 · 等待对方确认" : d.status === "confirmed" ? "对方已同意 · 数据信任待建立" : d.status === "rejected" ? "对方此前已拒绝——对方解除忽略后可重新发起" : "已发起");
+            showToast(d.status === "pending" ? SRC_TOAST.lanSend.pending : d.status === "confirmed" ? SRC_TOAST.lanSend.confirmed : d.status === "rejected" ? SRC_TOAST.lanSend.rejected : SRC_TOAST.lanSend.fallback); /* datasrc-F：发件 toast 四态收编单源（pending 与副行同串——D 双审 P2-a 折入） */
           } else {
             showToast("发起失败：" + ((d && d.error) || "网络异常"));
           }
@@ -4811,11 +4811,23 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
         pair: "配对码亲手输入，输码即授权",
         lan: "同意≠身份信任，数据信任需配对码或同账号",
       };
+      // ---------- datasrc-F（t-bb00bff8）：源切换/发件 toast 称谓族单源（survey P2-8 收官＋D 双审 P2-a 折入） ----------
+      // 句式拍板（PM 口径）：切换族=「动作结果显式」——切换源/聚合行点击都以「已切换数据源 · X」
+      // 开口（聚合括注「（全部源）」；trigger 行名「聚合」:782/:866 词形不动——三套称谓收敛一套）；
+      // 同源点击=信息性保留（「当前源 · X（…）」结构对齐）。D 先例同构（SRC_TRUST_TIP 三口单源）
+      // 防词形分岔再发：发件 pending 与 srcLanSubText 同串一处定义两处消费（P2-a）。行为零变更
+      // ——切换逻辑/行集/行序/显隐/交互全冻结（对照表与不动项登记见回执 w-datasrc-f-uxcopy.md）。
+      const SRC_TOAST = {
+        aggregate: "已切换数据源 · 聚合（全部源）", // 聚合行点击（原「多源聚合」名词短语 toast 退役——W-PILL4 ② 简化遗留）
+        switchTo: (name) => "已切换数据源 · " + name,
+        sameSource: (name) => "当前源 · " + name + "（添加新源走下方 ＋ 入口）",
+        lanSend: { pending: "已发起 · 等待对方确认", confirmed: "对方已同意 · 数据信任待建立", rejected: "对方此前已拒绝——对方解除忽略后可重新发起", fallback: "已发起" },
+      };
       function srcAcctTrustSub() { // 账号通道 online 副行单源（桌面/mobile 同词形——信任级进副行）
         return "同账号 · 免配对码";
       }
       function srcLanSubText(conn) { // LAN 四态副行单源（桌面/mobile 同词形——D 批统一 pending 历史分岔：桌面旧词教用户点已不存在的按钮=过期文案，统一到 mobile 词形=与发件 toast 同源）
-        if (conn === "pending") return "已发起 · 等待对方确认";
+        if (conn === "pending") return SRC_TOAST.lanSend.pending; /* datasrc-F：与发件 toast 同串单源（D 双审 P2-a 折入——两处硬编码收敛一处） */
         if (conn === "confirmed") return "对方已同意 · 数据信任待建立（配对码 / 同账号）";
         if (conn === "rejected") return "对方已拒绝 · 对方解除忽略后可重新发起";
         return "同局域网设备 · 点「发起连接」，对方确认后建立";
@@ -5550,7 +5562,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
             if (choice === "aggregate") { // W-WINPAIR-R3：聚合特殊源行（平级平权，与其他源行同语言）
               closeSourceMenu(switcher);
               setSourceView("aggregate");
-              showToast("多源聚合"); /* W-PILL4 ② */
+              showToast(SRC_TOAST.aggregate); /* datasrc-F：显式动作结果句式（survey P2-8——「多源聚合」名词短语 toast 退役；与切换态同「已切换数据源」开口） */
               return;
             }
             const wasActive = option.classList.contains("active");
@@ -5558,7 +5570,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
             const name = option.querySelector("strong")?.textContent || "当前源";
             switcher.querySelectorAll("[data-current-source]").forEach((el) => { el.textContent = name; });
             closeSourceMenu(switcher);
-            showToast(wasActive ? "当前源 · " + name + "（添加新源走下方 ＋ 入口）" : "已切换数据源 · " + name);
+            showToast(wasActive ? SRC_TOAST.sameSource(name) : SRC_TOAST.switchTo(name)); /* datasrc-F：同源/切换两态称谓单源（词形逐字保持——survey P2-8 收官） */
             return;
           }
           // W-WINPAIR：「＋ 添加服务器」恒显入口（client 侧连远程源——壳内云桥/浏览器任意形态）
