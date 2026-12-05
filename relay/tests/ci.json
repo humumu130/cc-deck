@@ -79,6 +79,7 @@
     "test:lan-boot",
     "test:resume-degrade",
     "test:patrol-escalate",
+    "test:plan-queue",
     "test:cloud-hbthrottle",
     "test:cloud-parktimer",
     "test:cloud-parkping",

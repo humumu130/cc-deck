@@ -1,0 +1,229 @@
+// v8-M3-S1 plan-queue（t-b563dc2a）——上游规划队列 Q1 最小版测试锚。
+// 分组：
+//   G 组  三铁律闸（gateCheckBrief）：缺节×2 / 无行号锚 / 全过（brief 走 -stdin 的机器化闸面）
+//   M 组  状态机（QUEUE_TRANSITIONS/canTransition/transitionItem）：全合法路径 + 非法迁移
+//         响亮报错 + draft→queued 隐含重过闸（仍缺节=拦）+ id/slug 双寻址
+//   E 组  入队（enqueueItem）：必填四闸 / 自依赖拒 / 非 draft 覆盖拒 / 同 slug draft 覆盖保 id
+//   R 组  release 三序（releaseOrder）：拓扑序 / 优先级 / 批次字典序+created_at 稳定 /
+//         环检测 blocked / 缺依赖 blocked / batch 过滤 / held·draft·dispatched 不入池
+//   H 组  hold/unhold 往返（queued→held→queued，hold_reason 记/清）
+//   F 组  文件域（loadPlanQueue/savePlanQueue）：tmp+rename 原子（落盘后无 .tmp 残留）/
+//         坏 JSON 容忍空态 / round-trip 字段保真
+//   r-fix 增组（t-9f318b29 三路审查收批修）：
+//   E10  gid 入队落位＋round-trip；R9/R10 分层 Kahn 跨层不重排（B-1）/层内序仍生效；
+//   D 组  依赖复查（unmetDeps，A R1）：上游受理失败（保持 queued）→依赖者判未解锁；
+//   F7/F8 坏 JSON 告警备份（C P2-2：notice+备份文件+二次 load 干净）/逐单落盘中断恢复
+//         语义（C P2-1：部分进度 dispatched 持久、未派单保持 queued）
+// 直跑：env -u CCR_ORG_DIR npx tsx tests/test-plan-queue.ts
+import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  QUEUE_TRANSITIONS, canTransition, gateCheckBrief, enqueueItem, transitionItem, releaseOrder,
+  loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, unmetDeps, type QueueItem, type EnqueueInput,
+} from "../src/plan-queue.js";
+
+let pass = 0, fail = 0;
+function ok(cond: boolean, name: string) {
+  if (cond) { pass++; console.log("  ok " + name); }
+  else { fail++; console.error("  FAIL " + name); }
+}
+function throws(fn: () => unknown, name: string, needle?: string) {
+  try { fn(); ok(false, name + "（未抛）"); }
+  catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    ok(!needle || msg.includes(needle), name + (needle ? `（含「${needle}」）` : `（${msg.slice(0, 50)}）`));
+  }
+}
+const dir = mkdtempSync(join(tmpdir(), "plan-queue-test-"));
+
+// 合格 brief（过闸模板：双必需节+file:line 锚）
+const GOOD_BRIEF = `# 演练单
+
+## 任务步骤
+1. 实读 relay/src/org.ts:1141 邻域后动手。
+
+## 验收点
+- 回执末行格式正确。`;
+// 缺验收点节
+const NO_ACCEPT = `# 单\n## 任务步骤\n1. 见 relay/src/plan-queue.ts:1。`;
+// 无行号锚
+const NO_ANCHOR = `# 单\n## 任务步骤\n做点事\n## 验收点\n做好了`;
+
+// ---------- G 三铁律闸 ----------
+console.log("plan-queue G 闸");
+{
+  const g1 = gateCheckBrief(GOOD_BRIEF);
+  ok(g1.passed && g1.errors.length === 0, "G1 合格 brief 过闸（任务步骤+验收点+file:line 锚）");
+  const g2 = gateCheckBrief(NO_ACCEPT);
+  ok(!g2.passed && g2.errors.some((e) => e.includes("验收点")), "G2 缺「验收点」节拦（" + g2.errors[0].slice(0, 24) + "…）");
+  const g3 = gateCheckBrief("## 任务步骤\nx\n## 验收点\ny");
+  ok(!g3.passed && g3.errors.some((e) => e.includes("行号锚")), "G3 无行号锚拦（夜间派发零盲找）");
+  const g4 = gateCheckBrief(NO_ANCHOR);
+  ok(!g4.passed && g4.errors.length === 1 && g4.errors[0].includes("行号锚"), "G4 双节全但无锚=单错拦");
+}
+
+// ---------- E 入队 ----------
+console.log("plan-queue E 入队");
+const t0 = 1_700_000_000_000;
+const mk = (over: Partial<EnqueueInput>): EnqueueInput => ({
+  slug: "s1", title: "T", anchor: "/tmp/proj", brief: GOOD_BRIEF, ...over,
+});
+{
+  let { items, item } = enqueueItem([], mk({}), t0);
+  ok(item.status === "queued" && item.gate.passed, "E1 闸过=直接 queued（可直接 release）");
+  ok(items.length === 1 && item.id.startsWith("q-") && item.created_at === t0, "E1b id 前缀 q-+created_at 落位");
+  throws(() => enqueueItem([], mk({ slug: "" })), "E2 slug 空拒");
+  throws(() => enqueueItem([], mk({ title: "" })), "E3 title 空拒");
+  throws(() => enqueueItem([], mk({ anchor: "" })), "E4 anchor 空拒");
+  throws(() => enqueueItem([], mk({ brief: "" })), "E5 brief 空拒");
+  throws(() => enqueueItem([], mk({ depends_on: ["s1"] })), "E6 自依赖拒（环防线前置）");
+  const { items: items2, item: d1 } = enqueueItem(items, mk({ slug: "draft1", brief: NO_ACCEPT }), t0 + 1);
+  ok(d1.status === "draft" && !d1.gate.passed, "E7 闸不过=draft 留修改");
+  const { items: items3, item: cov } = enqueueItem(items2, mk({ slug: "draft1", title: "修好了", brief: GOOD_BRIEF }), t0 + 2);
+  ok(cov.status === "queued" && cov.id === d1.id && cov.created_at === d1.created_at, "E8 同 slug 重 write 覆盖 draft（id/created_at 保持）");
+  throws(() => enqueueItem(items3, mk({ slug: "s1" })), "E9 非 draft 态覆盖拒（在途单不可静默改写）", "非 draft");
+  const { item: gItem } = enqueueItem([], mk({ slug: "sg", gid: "pg-test-1" }), t0);
+  ok(gItem.gid === "pg-test-1", "E10 gid 入队落位（r-fix B-2：组派通道字段——release 透传 dispatchWorker）");
+}
+
+// ---------- M 状态机 ----------
+console.log("plan-queue M 状态机");
+{
+  // 全合法路径逐条（表驱动）
+  const legal: Array<[QueueItem["status"], QueueItem["status"]]> = [
+    ["draft", "queued"], ["draft", "ready"], ["ready", "queued"],
+    ["queued", "dispatched"], ["queued", "held"], ["held", "queued"],
+    ["dispatched", "done"], ["dispatched", "failed"],
+  ];
+  let n = 0;
+  for (const [from, to] of legal) { ok(canTransition(from, to), `M1.${++n} 合法 ${from}→${to}`); }
+  const illegal: Array<[QueueItem["status"], QueueItem["status"]]> = [
+    ["done", "queued"], ["failed", "queued"], ["done", "done"],
+    ["draft", "dispatched"], ["queued", "done"], ["held", "dispatched"], ["queued", "failed"], ["ready", "held"],
+  ];
+  let m = 0;
+  for (const [from, to] of illegal) { ok(!canTransition(from, to), `M2.${++m} 非法 ${from}→${to} 拒`); }
+  // transitionItem：非法迁移响亮报错 + draft→queued 隐含重过闸
+  const base = enqueueItem([], mk({ slug: "m1" }), t0).items;
+  throws(() => transitionItem(base, "m1", "done"), "M3 queued→done 非法迁移响亮报错", "非法迁移");
+  throws(() => transitionItem(base, "不存在", "held"), "M4 未知项报错", "不存在");
+  const draftItems = enqueueItem([], mk({ slug: "md", brief: NO_ACCEPT }), t0).items;
+  throws(() => transitionItem(draftItems, "md", "queued"), "M5 draft→queued 隐含重过闸（仍缺节=拦）", "重过闸未过");
+  const readyItems = enqueueItem([], mk({ slug: "mr", brief: NO_ACCEPT }), t0).items;
+  const { items: ready1 } = transitionItem(readyItems, "mr", "ready", t0 + 1);
+  ok(ready1[0].status === "ready", "M6 draft→ready 合法（外部编排器分步入队保留位）");
+  // id/slug 双寻址
+  const { item: byId } = transitionItem(base, base[0].id, "held", t0 + 2);
+  ok(byId.status === "held", "M7 id 寻址迁移");
+  throws(() => transitionItem(transitionItem(base, base[0].id, "held", t0 + 2).items, base[0].slug, "dispatched"), "M8 slug 寻址+held→dispatched 非法拒", "非法迁移");
+}
+
+// ---------- R release 三序 ----------
+console.log("plan-queue R 三序");
+{
+  const mkItem = (slug: string, over: Partial<QueueItem>): QueueItem => ({
+    id: "q-" + slug, slug, title: slug, anchor: "/tmp/p", brief: GOOD_BRIEF,
+    status: "queued", gate: { checked_at: t0, passed: true, errors: [] }, depends_on: [],
+    created_at: t0, updated_at: t0, ...over,
+  });
+  // R1 拓扑序：B depends A → A 先
+  const r1 = releaseOrder([mkItem("a", {}), mkItem("b", { depends_on: ["a"] })]);
+  ok(r1.order.length === 2 && r1.order[0].slug === "a" && r1.order[1].slug === "b", "R1 拓扑序（依赖先行）");
+  // R2 优先级：P0 先于无优先级先于 P2
+  const r2 = releaseOrder([mkItem("p2", { priority: "P2" }), mkItem("none", {}), mkItem("p0", { priority: "P0" })]);
+  ok(r2.order.map((x) => x.slug).join(",") === "p0,p2,none", "R2 优先级序（标注插队 P0→P2，无标注殿后 FIFO——缺省=常规不插队）");
+  // R3 批次字典序+created_at 稳定
+  const r3 = releaseOrder([mkItem("late", { batch: "b2", created_at: t0 + 9 }), mkItem("early", { batch: "b2", created_at: t0 }), mkItem("aa", { batch: "b1" })]);
+  ok(r3.order.map((x) => x.slug).join(",") === "aa,early,late", "R3 批次字典序→created_at FIFO 稳定");
+  // R4 环检测
+  const r4 = releaseOrder([mkItem("x", { depends_on: ["y"] }), mkItem("y", { depends_on: ["x"] })]);
+  ok(r4.order.length === 0 && r4.blocked.length === 2 && r4.blocked.every((b) => b.why.includes("环")), "R4 依赖成环=双双 blocked 不炸整批");
+  // R5 缺依赖（池外）
+  const r5 = releaseOrder([mkItem("z", { depends_on: ["ghost"] })]);
+  ok(r5.order.length === 0 && r5.blocked[0].why.includes("不在队列"), "R5 依赖项不在队列=blocked（" + r5.blocked[0].why.slice(0, 16) + "…）");
+  // R6 已 dispatched 依赖解锁后继
+  const r6 = releaseOrder([mkItem("done-dep", { status: "dispatched" }), mkItem("c", { depends_on: ["done-dep"] })]);
+  ok(r6.order.length === 1 && r6.order[0].slug === "c", "R6 依赖已 dispatched=解锁后继（在途即让路）");
+  // R7 池过滤：held/draft/failed 不入池
+  const r7 = releaseOrder([mkItem("h", { status: "held" }), mkItem("d", { status: "draft" }), mkItem("f", { status: "failed" }), mkItem("ok1", {})]);
+  ok(r7.order.length === 1 && r7.order[0].slug === "ok1", "R7 held/draft/failed 不入 release 池");
+  // R8 batch 过滤
+  const r8 = releaseOrder([mkItem("in", { batch: "夜一" }), mkItem("out", { batch: "夜二" })], { batch: "夜一" });
+  ok(r8.order.length === 1 && r8.order[0].slug === "in", "R8 --batch 过滤（夜一单放）");
+  // R9 跨层不重排（r-fix B-1）：b(P0) depends a(P2)——分层 Kahn 层间恒拓扑先行，
+  // 旧版全域优先级终排会出 [b,a]（B 路 V1 实证），修后 a 恒先
+  const r9 = releaseOrder([mkItem("dep-b", { priority: "P0", depends_on: ["dep-a"] }), mkItem("dep-a", { priority: "P2" })]);
+  ok(r9.order.map((x) => x.slug).join(",") === "dep-a,dep-b", "R9 跨层不重排（拓扑先行＞优先级——depends_on 语义强保证）");
+  // R10 层内序仍生效：L1=[m1(P2), m2(P0)] 层内排 m2 先；m3(dep m1) 落 L2 殿后
+  const r10 = releaseOrder([mkItem("m1", { priority: "P2" }), mkItem("m2", { priority: "P0" }), mkItem("m3", { depends_on: ["m1"] })]);
+  ok(r10.order.map((x) => x.slug).join(",") === "m2,m1,m3", "R10 层内优先级生效+依赖单落次层（分层 Kahn 双保证）");
+}
+
+// ---------- D 依赖复查（r-fix A R1：unmetDeps——release 循环逐单复查用） ----------
+console.log("plan-queue D 依赖复查");
+{
+  const mkQ = (slug: string, status: QueueItem["status"]): QueueItem => ({
+    id: "q-" + slug, slug, title: slug, anchor: "/tmp/p", brief: GOOD_BRIEF,
+    status, gate: { checked_at: t0, passed: true, errors: [] }, depends_on: [],
+    created_at: t0, updated_at: t0,
+  });
+  ok(unmetDeps([mkQ("a", "queued")], ["a"]).length === 1, "D1 上游受理失败保持 queued=未解锁（依赖者跳过的判据）");
+  ok(unmetDeps([mkQ("a", "dispatched")], ["a"]).length === 0, "D2 上游 dispatched=解锁（在途即让路——Kahn 同口径）");
+  ok(unmetDeps([mkQ("a", "done")], ["a"]).length === 0, "D3 上游 done=解锁");
+  ok(unmetDeps([mkQ("a", "dispatched")], []).length === 0, "D4 无依赖恒可派");
+  ok(unmetDeps([mkQ("a", "dispatched"), mkQ("b", "queued")], ["a", "b"]).join(",") === "b", "D5 混合依赖只报未解锁项（b 保持 queued 拦后继）");
+  ok(unmetDeps([mkQ("a", "dispatched")], ["ghost"]).length === 1, "D6 缺项依赖按未解锁计（保守——循环内不可达，pre-pass 已 blocked）");
+}
+
+// ---------- H hold/unhold ----------
+console.log("plan-queue H hold");
+{
+  const items = enqueueItem([], mk({ slug: "h1" }), t0).items;
+  const held = transitionItem(items, "h1", "held", t0 + 1, { hold_reason: "等拍板" });
+  ok(held.item.status === "held" && held.item.hold_reason === "等拍板", "H1 hold 记原因");
+  const back = transitionItem(held.items, "h1", "queued", t0 + 2, { hold_reason: "" });
+  ok(back.item.status === "queued" && back.item.hold_reason === "", "H2 unhold 往返+原因清空");
+  throws(() => transitionItem(held.items, "h1", "dispatched"), "H3 held→dispatched 拒（必须先 unhold）", "非法迁移");
+}
+
+// ---------- F 文件域 ----------
+console.log("plan-queue F 文件域");
+{
+  const items = enqueueItem([], mk({ slug: "f1", gid: "pg-rt", batch: "批一", priority: "P1", token_estimate: 12345, depends_on: ["f0"] }), t0).items;
+  ok(savePlanQueue(items, dir), "F1 原子写成功");
+  ok(!existsSync(join(dir, "plan-queue.json.tmp")), "F2 tmp 不残留（rename 落定）");
+  const back = loadPlanQueue(dir);
+  ok(back.length === 1 && back[0].slug === "f1" && back[0].gid === "pg-rt" && back[0].batch === "批一" && back[0].priority === "P1" && back[0].token_estimate === 12345 && back[0].depends_on[0] === "f0", "F3 round-trip 字段保真（gid/batch/priority/estimate/deps）");
+  ok(loadPlanQueue(mkdtempSync(join(tmpdir(), "pq-empty-"))) .length === 0, "F4 无文件=空态");
+  const badDir = mkdtempSync(join(tmpdir(), "pq-bad-"));
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(join(badDir, "plan-queue.json"), "{ 坏 json", "utf-8");
+  ok(loadPlanQueue(badDir).length === 0, "F5 坏 JSON 容忍空态（读侧防御绝不抛）");
+  const raw = JSON.parse(readFileSync(join(dir, "plan-queue.json"), "utf-8")) as { items: QueueItem[] };
+  ok(Array.isArray(raw.items) && raw.items.length === 1, "F6 文件形状 {items:[...]}（boards 惯例同款）");
+  // F7 坏 JSON 告警备份（r-fix C P2-2）：notice 携带损坏事件+备份文件留原内容+二次 load 干净空态
+  const badDir2 = mkdtempSync(join(tmpdir(), "pq-bad2-"));
+  writeFileSync(join(badDir2, "plan-queue.json"), "{ 半写垃圾", "utf-8");
+  const notice = loadPlanQueueDetailed(badDir2);
+  ok(notice.items.length === 0 && !!notice.corrupted && notice.corrupted.backup.includes(".bad-"), "F7a 坏 JSON=notice 携带损坏事件（backup=.bad-<epoch> 路径）");
+  ok(existsSync(notice.corrupted!.backup) && readFileSync(notice.corrupted!.backup, "utf-8") === "{ 半写垃圾", "F7b 备份文件留原内容（不再被下一笔写穿无声覆盖）");
+  ok(!existsSync(join(badDir2, "plan-queue.json")) && loadPlanQueueDetailed(badDir2).corrupted === undefined, "F7c 原文件已挪走+二次 load 干净空态（无二次告警）");
+  const badShape = mkdtempSync(join(tmpdir(), "pq-shape-"));
+  writeFileSync(join(badShape, "plan-queue.json"), JSON.stringify({ items: "不是数组" }), "utf-8");
+  ok(loadPlanQueueDetailed(badShape).corrupted !== undefined, "F7d 合法 JSON 但形状坏（items 非数组）同走损坏通道");
+  // F8 逐单落盘中断恢复语义（r-fix C P2-1）：a 派发迁移即持久——「中断在 b 之前」重读，
+  // a=dispatched 不回跳、b=queued 待放（stale-queued 重复派发窗口收窄到单笔的域件层根据）
+  const crashDir = mkdtempSync(join(tmpdir(), "pq-crash-"));
+  const two = [...enqueueItem([], mk({ slug: "ca", gid: "pg-rt" }), t0).items, ...enqueueItem([], mk({ slug: "cb", gid: "pg-rt" }), t0 + 1).items];
+  savePlanQueue(two, crashDir); // 循环前全量落盘（基线）
+  const afterA = transitionItem(loadPlanQueue(crashDir), "ca", "dispatched", t0 + 2, { dispatch_id: "d-ca", dispatched_at: t0 + 2 }).items;
+  savePlanQueue(afterA, crashDir); // ← 逐单落盘：a 派发后立即写（循环中断点模拟）
+  const reread = loadPlanQueue(crashDir);
+  ok(reread.find((x) => x.slug === "ca")?.status === "dispatched" && reread.find((x) => x.slug === "ca")?.dispatch_id === "d-ca", "F8a 中断后 a 的 dispatched 态持久（不回跳 queued——重放不重复派发）");
+  ok(reread.find((x) => x.slug === "cb")?.status === "queued", "F8b 未派单 b 保持 queued（重放从断点续派）");
+}
+
+try { rmSync(dir, { recursive: true, force: true }); } catch {}
+console.log(`\nPLAN-QUEUE TESTS: ${pass} pass / ${fail} fail`);
+process.exit(fail ? 1 : 0);

@@ -1561,6 +1561,12 @@ export function startServer(
             // worker 交付时把 PR URL+状态快照写板卡+台账（板面 chip 数据源）。快照值
             // 语义（relay 不查 GitHub），board-hold 同级写面非决议类。
             "pr-report",
+            // v8-M3-S1（t-b563dc2a）：上游规划队列（org queue write/list/hold/unhold/
+            // release 的 HTTP 面）——队列管理写面非决议类（无确认卡语义：入队过闸/查
+            // 视图/暂停恢复都是文件域记账）；release=派发动作 dispatch 同级信任（token
+            // 已鉴权的本机 CLI；下游触顶自动落编制排队=既有链）。非决议类注释惯例同
+            // member-add/exp 族。
+            "plan-queue",
           ]);
           if (!ORG_HTTP_ACTIONS.has(action.trim())) {
             res.writeHead(403, { "content-type": "application/json" }).end(
