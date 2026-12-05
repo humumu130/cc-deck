@@ -137,7 +137,7 @@ function unitTests() {
 //   setTimeout(0)：pid 三源/孤儿/引擎五扫描）赛跑；探针 200 才算自家子进程就绪，
 //   占口者恒 401 不假绿，③五引擎 rollout 扫描根沙盒——env 缺省指真机 ~/.codex/
 //   sessions 等，实测真机 ext-codex 转录漏进子进程（adopt-gate 刷屏+活等待会话
-//   可污染 E② 空清单断言），④SNAPSHOT 窗 3800→15s＋父 spawnSync 帽 30→90s。
+//   可污染 E② 空清单断言），④SNAPSHOT 窗 3800→15s（mechbatch-2 折中 8s——12 轮实测 p95≈2.5s）＋父 spawnSync 帽 30→90s。
 const ENGINE_SCAN_ROOT_KEYS = ["CCR_CODEX_SESSIONS_ROOT", "CCR_TRAE_SESSIONS_ROOT", "CCR_QWEN_SESSIONS_ROOT", "CCR_CODEBUDDY_SESSIONS_ROOT", "CCR_ZCODE_SESSIONS_ROOT"] as const;
 
 // ①带内空闲口预检（随机式不变——约定 1 的 18000+random(2000)；占用即重抽）。
@@ -203,7 +203,7 @@ async function eChild(): Promise<number> {
   try {
     if (!ready) throw new Error("就绪探针 10s 未获 token 握手 200（listen 未就绪或口被他人持有）");
     await opened;
-    const deadline = Date.now() + 15_000; // ④3800→15s：慢机/冷盘余量（绿路径不增时，只有失败路径才触顶）
+    const deadline = Date.now() + 8_000; // ④3800→15s→8s 折中（mechbatch-2：12 轮实测 1837-2656ms/p95≈2.5s，8s 留 3 倍余量；绿路径不增时，只有失败路径才触顶）
     while (Date.now() < deadline && !seen.some((e) => e.type === "SNAPSHOT")) {
       await new Promise<void>((r) => setTimeout(r, 40));
     }
