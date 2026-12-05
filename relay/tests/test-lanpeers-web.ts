@@ -2,6 +2,8 @@
 // 范式：真源码抽取直跑（test-280-conn-page 同款 blockFrom+link），靶子
 // web-console/js/settings-domain.js 的 lanPeersRows/lanConnectSend/fetchLanPeers/sourceListRows
 // （datasrc-B 锚跟改：lanPeersRows 行装配上收 srcLanRowData——同款真源码抽取注入 deps）。
+// testlock-wording（t-67fbfe05）起职责扩为 datasrc 系列源管理面 web 锚件：SRC_TRUST_TIP/SRC_TOAST
+// 常量体直 eval（非手抄替身）＋W 段三口词形直跑锚（下拉/账号副行/sdel 副行——B-1 CI 锚补位）。
 //
 // 断言组：
 //   L 渲染链：LAN 段在五段序段4 位（acct 之后、配对码源之前）· 组播不可用/空邻居/无数据=段隐藏
@@ -48,7 +50,6 @@ console.log("CONNV4 批D 源列表 LAN 段 web 探针");
 const mkDeps = () => ({
   esc: (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c: string) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string),
   srcTagHtml: (kind: string, tip?: string) => '<span class="tag" title="来源：' + kind + (tip ? " · " + tip : "") + '">' + kind + "</span>", // datasrc-D：跟产品签名（可选信任级 tip）
-  SRC_TRUST_TIP: { acct: "同账号即身份信任，免配对码", pair: "配对码亲手输入，输码即授权", lan: "同意≠身份信任，数据信任需配对码或同账号" }, // datasrc-D：替身与产品 SRC_TRUST_TIP 同串（L5/M6 正则锁词形——产品改短语此处即红）
   acctAcctRelays: () => [{ dev: "rl-sameacct0000", name: "同账号机", online: true }],
   acctApiBase: () => "http://127.0.0.1:8787",
   acctLanToken: () => "tok-123",
@@ -87,6 +88,12 @@ const SRC_TOAST = new Function("return (" + SRC_TOAST_RAW.slice(SRC_TOAST_RAW.in
   lanSend: { pending: string; confirmed: string; rejected: string; fallback: string };
 };
 (deps as Record<string, unknown>).SRC_TOAST = SRC_TOAST;
+// testlock-wording（t-67fbfe05）：A-1 幻觉锁收敛——SRC_TRUST_TIP 手抄替身同化为常量体直 eval
+// （SRC_TOAST 同款写法）：产品改任一信任级短语，L5/M6/W* 即红（手抄替身自带同串副本=改产品不红，
+// 锁了个寂寞——datasrc-B 双审突变实验实证）。
+const SRC_TRUST_TIP_RAW = blockFrom("const SRC_TRUST_TIP");
+const SRC_TRUST_TIP = new Function("return (" + SRC_TRUST_TIP_RAW.slice(SRC_TRUST_TIP_RAW.indexOf("{"), SRC_TRUST_TIP_RAW.lastIndexOf("}") + 1) + ")")() as unknown as { acct: string; pair: string; lan: string };
+(deps as Record<string, unknown>).SRC_TRUST_TIP = SRC_TRUST_TIP;
 
 // ---------- L 渲染链 ----------
 {
@@ -237,6 +244,51 @@ const SRC_TOAST = new Function("return (" + SRC_TOAST_RAW.slice(SRC_TOAST_RAW.in
   void fetchLanPeers();
   await new Promise((r) => setTimeout(r, 10));
   ok(deps.fetchCalls.length === 0, "S5 成功节流窗 5s（2s 前的成功不重发——原节流语义保持）");
+}
+
+// ---------- W 三口词形直跑锚（testlock-wording t-67fbfe05：B-1 收敛——下拉/账号/sdel 三口此前仅仓外探针） ----------
+// 落点裁量：并入本件（非新 test-src-wording）——F 批 SRC_TOAST 先例已把本件职责扩为 datasrc 源管理面
+// web 锚件；新文件需同步 package.json+relay.yml matrix 双处=触碰 matrix-guard 红线域，小批收益不成比例。
+{
+  // W1 账号副行单源（srcAcctTrustSub 直 eval 零依赖）＋两壳消费静态锚
+  const srcAcctTrustSub = link(blockFrom("function srcAcctTrustSub()"), [], deps) as () => string;
+  ok(srcAcctTrustSub() === "同账号 · 免配对码", "W1 账号 online 副行单源逐字（srcAcctTrustSub——桌面/mobile 两壳同串）");
+  ok(sd.includes("connLastSeenText(r.ts) : srcAcctTrustSub()"), "W1b 桌面账号行消费单源（offline/online 统一 sub——D 批死代码消除形态保持）");
+  ok(sd.includes('srcAcctTrustSub() + " · 点击连接切到这台电脑的视角"'), "W1c mobile 账号行消费单源（信任级+行动说明拼接形态保持）");
+
+  // W2-W5 sdel 副行（sdelSubLine 直跑——cloudCtx/hostOf 轻替身；末段挂 deps 无后续消费者）
+  (deps as Record<string, unknown>).cloudCtx = { cfg: null, transport: "ws" };
+  (deps as Record<string, unknown>).hostOf = (u: unknown) => String(u).replace(/^wss?:\/\//, "").split("/")[0];
+  const sdelSubLine = link(blockFrom("function sdelSubLine(s, isCur, paired, mobile)"), ["s", "isCur", "paired", "mobile"], deps) as (s: { wsUrl?: string }, isCur: boolean, paired: boolean, mobile?: boolean) => string;
+  const SRV = { wsUrl: "wss://a.example.com/ws" };
+  ok(sdelSubLine(SRV, false, true, true) === "a.example.com · 配对码亲授", "W2 sdel mobile 已配对副行=「host · 配对码亲授」（触摸无 tooltip 位——信任级进可见副行）");
+  ok(sdelSubLine(SRV, false, false, true) === "待配对 · a.example.com", "W3 sdel mobile 待配对副行=「待配对 · host」（与桌面 tag「待配对」同词形）");
+  ok(sdelSubLine(SRV, false, true, false) === "a.example.com", "W4 sdel 桌面副行纯地址（信任级在 tag title——禁双写先例）");
+  ok(sdelSubLine({ wsUrl: "" }, false, false, true) === "未配置", "W5 未配置态两口同词（mobile/桌面分支同串）");
+
+  // W6-W9 下拉（connv4fMenuSources 直跑——真源码链：srcAcctRowData/srcServerFacts 直 eval，显示名/桥夹具替身）
+  (deps as Record<string, unknown>).acctCred = () => ({ user: "u" });
+  (deps as Record<string, unknown>).ctxPool = new Map();
+  (deps as Record<string, unknown>).cloudSharedCloudServers = () => [
+    { id: 7, cloud: { paired: true }, name: "公司中继", wsUrl: "wss://a.example.com/ws" },
+    { id: 8, cloud: { paired: false }, name: "备用机", wsUrl: "wss://b.example.com/ws" },
+  ];
+  (deps as Record<string, unknown>).homeCtx = { other: true }; // ≠cloudCtx → srcServerFacts.isFg=false（非前台分支）
+  (deps as Record<string, unknown>).sdelDisplayName = (e: { name?: string }) => e.name || "云桥";
+  (deps as Record<string, unknown>).connLastSeenText = (ts: unknown) => (Number(ts) > 0 ? "N 前在线" : "之前在线");
+  const srcAcctRowData = link(blockFrom("function srcAcctRowData()"), [], deps) as () => Array<{ dev: string; name: string; offline: boolean; ts?: number }>;
+  (deps as Record<string, unknown>).srcAcctRowData = srcAcctRowData;
+  const srcServerFacts = link(blockFrom("function srcServerFacts(entry)"), ["entry"], deps) as (e: { id: number }) => { id: string; paired: boolean; idMatch: boolean; isFg: boolean };
+  (deps as Record<string, unknown>).srcServerFacts = srcServerFacts;
+  const connv4fMenuSources = link(blockFrom("function connv4fMenuSources()"), [], deps) as () => Array<{ key: string; choice: string; name: string; tag: string; sub: string; tip?: string; offline: boolean }>;
+  const rows = connv4fMenuSources();
+  ok(rows.length === 2 && rows[0]?.key === "acct:rl-sameacct0000" && rows[1]?.key === "srv:7", "W6 下拉行集：acct 在线 1＋已配对 srv 1（待配对不进下拉——paired 过滤不动）");
+  ok(rows[0]?.tag === "账号" && rows[0]?.sub === "同账号 · 点击连接" && rows[0]?.tip === SRC_TRUST_TIP.acct, "W7 下拉账号行：sub=A 批称谓族逐字＋tip=信任级单源同串（直 eval——产品改短语即红）");
+  ok(rows[1]?.tag === "配对" && rows[1]?.sub === "a.example.com" && rows[1]?.tip === SRC_TRUST_TIP.pair, "W8 下拉配对行：sub=host＋tip=信任级单源同串");
+  ok(sd.includes('(d.tip ? " · " + esc(d.tip) : "")'), "W9 下拉 tag title 拼装消费 tip（来源：X · 信任级——渲染面改线保持）");
+  // W10 字面锁（F 批 T1 同款「直 eval+字面双锚」）：W7/W8 的 tip===SRC_TRUST_TIP.* 是消费关系锁
+  //（两边同吃直 eval 源——产品改词形两边同变，恒真）；词形本体必须字面断言锁（突变 M-2 实证）。
+  ok(SRC_TRUST_TIP.acct === "同账号即身份信任，免配对码" && SRC_TRUST_TIP.pair === "配对码亲手输入，输码即授权" && SRC_TRUST_TIP.lan === "同意≠身份信任，数据信任需配对码或同账号", "W10 三通道信任级短语逐字锁（直 eval+字面双锚——产品改任一短语即红；与 L5/M6 正则锁互补）");
 }
 
 console.log(`\nLANPEERS-WEB TESTS: ${pass} pass / ${fail} fail`);
