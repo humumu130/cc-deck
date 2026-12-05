@@ -1494,8 +1494,47 @@ print(json.dumps(d,ensure_ascii=False))
 PY
 )"
         ;;
+      plan)
+        # v8-M3-S2（t-ff4962f5）：计划命令——cron 投影 timer 规则链／额度恢复阈值规则；
+        # fire 后 executor 放行批次并重 arm（服务面）。--window 缺省 22-8（夜间窗纪律）。
+        pcron=""; pquota=""; pbatch=""; pwin=""; pexp=""; pflap=""; pgid=""
+        while [ \$# -ge 1 ]; do
+          case "\$1" in
+            --cron) pcron="\$2"; shift 2 ;;
+            --quota) pquota="\$2"; shift 2 ;;
+            --batch) pbatch="\$2"; shift 2 ;;
+            --window) pwin="\$2"; shift 2 ;;
+            --expires-hours) pexp="\$2"; shift 2 ;;
+            --flap-ms) pflap="\$2"; shift 2 ;;
+            --gid) pgid="\$2"; shift 2 ;;
+            *) echo "queue plan: 未知参数: \$1（可用 flag: --cron/--quota/--batch/--window/--expires-hours/--flap-ms/--gid——--cron 与 --quota 互斥）" >&2; exit 1 ;;
+          esac
+        done
+        body="\$(python3 - "\$pcron" "\$pquota" "\$pbatch" "\$pwin" "\$pexp" "\$pflap" "\$pgid" <<'PY'
+import json, sys
+d={"action":"plan-queue","sub":"plan"}
+if sys.argv[1]: d["cron"]=sys.argv[1]
+if sys.argv[2]:
+    try: d["quota"]=int(float(sys.argv[2]))
+    except Exception:
+        print("quota 必须是数值: "+sys.argv[2], file=sys.stderr); sys.exit(1)
+if sys.argv[3]: d["batch"]=sys.argv[3]
+if sys.argv[4]: d["window"]=sys.argv[4]
+if sys.argv[5]:
+    try: d["expires_hours"]=int(sys.argv[5])
+    except Exception:
+        print("expires-hours 必须是整数: "+sys.argv[5], file=sys.stderr); sys.exit(1)
+if sys.argv[6]:
+    try: d["flap_ms"]=int(sys.argv[6])
+    except Exception:
+        print("flap-ms 必须是整数: "+sys.argv[6], file=sys.stderr); sys.exit(1)
+if sys.argv[7]: d["gid"]=sys.argv[7]
+print(json.dumps(d,ensure_ascii=False))
+PY
+)"
+        ;;
       *)
-        echo "未知 queue 子命令: \$qcmd（write|list|hold|unhold|release）" >&2; exit 1
+        echo "未知 queue 子命令: \$qcmd（write|list|hold|unhold|release|plan）" >&2; exit 1
         ;;
     esac
     ;;

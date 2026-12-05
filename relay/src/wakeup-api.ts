@@ -2,7 +2,7 @@
 // /api/wakeup 消费。WakeupService 实例由 index.ts 在 patrol 同闸内构造（mgr/cfg 在
 // 手边），HTTP 面经此单例取用——不把服务塞进 StartServerOptions（装配序：ws-server
 // 起在 patrol 之前，opts 传递时服务还不存在）。
-import type { ArmWakeupInput, WakeupPredicate, WakeupService, WakeTarget } from "./wakeup.js";
+import type { ArmWakeupInput, HourWindow, WakeupAction, WakeupPredicate, WakeupService, WakeTarget } from "./wakeup.js";
 
 let svc: WakeupService | null = null;
 
@@ -22,6 +22,21 @@ const BOARD_STATUSES = new Set(["planned", "backlog", "claimed", "submitted", "r
 const WAKE_TARGETS = new Set(["pm", "user", "both"]);
 // v8-M3-S3：pr_checks expect 词表（与台账 pr_state 词表对齐子集，三值起步——防幽灵键）
 const PR_CHECKS_EXPECTS = new Set(["ci_red", "merge_conflict", "merged"]);
+
+/** v8-M3-S2：小时窗载荷校验（0-23 整数对、from≠to——半开 [from,to) 下 from===to 为空窗
+ *  拒收防「以为设了窗」的幽灵规则；from>to 跨午夜合法如 22→8）。返回 undefined=载荷缺席、
+ *  对象=合法、string=错误文案（调用方判 typeof）。 */
+function parseHourWindow(v: unknown): HourWindow | undefined | string {
+  if (v === undefined) return undefined;
+  if (!v || typeof v !== "object") return "window 须为 { fromHour, toHour } 对象（0-23，from≠to，跨午夜合法如 22→8）";
+  const o = v as Record<string, unknown>;
+  const f = Number(o.fromHour), t = Number(o.toHour);
+  if (!Number.isInteger(f) || !Number.isInteger(t) || f < 0 || f > 23 || t < 0 || t > 23) {
+    return "window.fromHour/toHour 须为 0-23 整数（小时，本地时区）";
+  }
+  if (f === t) return `window from==to（${f}）为空窗（半开 [from,to)）——恒不满足的幽灵窗，拒`;
+  return { fromHour: f, toHour: t };
+}
 
 /** POST /api/wakeup action=arm 载荷校验。合法返回 {ok:true, rule}，否则 {ok:false, error}。 */
 export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; rule?: ArmWakeupInput; error?: string } {
@@ -82,8 +97,22 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
       ...(prUrl ? { prUrl: prUrl.slice(0, 200) } : {}),
       ...(dispatchId ? { dispatchId: dispatchId.slice(0, 64) } : {}),
     };
+  } else if (o.kind === "timer") {
+    // v8-M3-S2：one-shot 闹钟——at=epoch-ms 绝对时刻（正有限数；与 triggerAfterMs 互斥
+    // 在下方统一闸——词表闸只管形状，互斥属语义）。
+    const at = Number(o.at);
+    if (!Number.isFinite(at) || at <= 0) return { ok: false, error: "timer.at 须为 epoch-ms 毫秒时刻（正有限数）" };
+    predicate = { kind: "timer", at: Math.floor(at) };
+  } else if (o.kind === "quota_recovered") {
+    // v8-M3-S2：额度恢复——maxPct=0..100 恢复阈值；window 可选（本地时区小时窗，缺省
+    // 恒真——窗策略缺省在 plan 命令层，HTTP 高级用法可显式全窗）。
+    const maxPct = Number(o.maxPct);
+    if (!Number.isFinite(maxPct) || maxPct < 0 || maxPct > 100) return { ok: false, error: "quota_recovered.maxPct 须为 0..100 数值（pct5h 回落阈值）" };
+    const w = parseHourWindow(o.window);
+    if (typeof w === "string") return { ok: false, error: `quota_recovered.${w}` };
+    predicate = { kind: "quota_recovered", maxPct, ...(w ? { window: w } : {}) };
   } else {
-    return { ok: false, error: "predicate.kind 必须是 session_status|board_entry_status|children_done|notification_pending|pr_checks" };
+    return { ok: false, error: "predicate.kind 必须是 session_status|board_entry_status|children_done|notification_pending|pr_checks|timer|quota_recovered" };
   }
   const numField = (v: unknown): number | undefined => {
     const n = Number(v);
@@ -92,6 +121,11 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
   const triggerAfterMs = numField(p.triggerAfterMs);
   const expiresInMs = numField(p.expiresInMs);
   const expiresAt = numField(p.expiresAt);
+  // v8-M3-S2：timer 与 triggerAfterMs 互斥（HTTP 面早拒——service.arm 同闸双保险；
+  // at 本身即时刻，误配反压合法触发）。
+  if (predicate.kind === "timer" && triggerAfterMs !== undefined) {
+    return { ok: false, error: "timer 与 triggerAfterMs 互斥（at 本身即时刻——误配反压合法触发）；防抖语义用 quota_recovered" };
+  }
   if (p.wake !== undefined && !WAKE_TARGETS.has(String(p.wake))) {
     return { ok: false, error: `wake 必须是 ${[...WAKE_TARGETS].join("/")}` };
   }
@@ -101,6 +135,22 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
   // 不直读 projects，分层不破）。
   const gid = typeof p.gid === "string" ? p.gid.trim() : "";
   if (p.gid !== undefined && !gid) return { ok: false, error: "gid 须为非空串（规则组籍）" };
+  // v8-M3-S2：执行器动作腿闸——kind 词表起步单值 queue-release；batch/cron 非空串；
+  // window 走 parseHourWindow 同式（0-23 整数对、from≠to）。**HTTP 载荷键=rule_action**
+  //（非 action——POST body 顶层 action 是路由字段 arm|list|cancel，撞名即互踩：修前
+  // 路由串 "arm" 会被本闸当动作对象拒掉合法 arm——Y8a/H1 四断言红的根因）。
+  let action: WakeupAction | undefined;
+  if (p.rule_action !== undefined) {
+    const a = p.rule_action as Record<string, unknown>;
+    if (!a || typeof a !== "object" || a.kind !== "queue-release") return { ok: false, error: "rule_action.kind 必须是 queue-release（词表起步单值——timer/quota fire 后的放行腿）" };
+    const aBatch = typeof a.batch === "string" ? a.batch.trim() : "";
+    if (a.batch !== undefined && !aBatch) return { ok: false, error: "rule_action.batch 须为非空串（放行批次）" };
+    const aCron = typeof a.cron === "string" ? a.cron.trim() : "";
+    if (a.cron !== undefined && !aCron) return { ok: false, error: "rule_action.cron 须为非空 cron 表达式（fire 后重 arm 下一窗）" };
+    const w = parseHourWindow(a.window);
+    if (typeof w === "string") return { ok: false, error: `rule_action.${w}` };
+    action = { kind: "queue-release", ...(aBatch ? { batch: aBatch.slice(0, 64) } : {}), ...(aCron ? { cron: aCron.slice(0, 64) } : {}), ...(w ? { window: w } : {}) };
+  }
   return {
     ok: true,
     rule: {
@@ -114,6 +164,7 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
       ...(expiresAt !== undefined ? { expiresAt } : {}),
       ...(wake ? { wake } : {}),
       ...(gid ? { gid: gid.slice(0, 64) } : {}),
+      ...(action ? { action } : {}),
     },
   };
 }

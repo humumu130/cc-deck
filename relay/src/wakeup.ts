@@ -65,9 +65,39 @@ export type WakeupPredicate =
    *  prDispatchUrl 关联账解析（板卡优先/台账兜底/回执正则第三——pr-truth.ts 采集）。
    *  expect 与台账 pr_state 词表对齐子集（ci_red/merge_conflict/merged 三值起步）；
    *  事实面=fresh prChecks（fail-open：gh 失败/缓存陈旧>2 拍→条目缺席→恒 false）。 */
-  | { kind: "pr_checks"; prUrl?: string; dispatchId?: string; expect: "ci_red" | "merge_conflict" | "merged" };
+  | { kind: "pr_checks"; prUrl?: string; dispatchId?: string; expect: "ci_red" | "merge_conflict" | "merged" }
+  /** v8-M3-S2（t-ff4962f5）：定时谓词（PRD §5b——cron 投影为一条条 one-shot timer，
+   *  fire 后执行器重 arm 下一窗；重复语义不进谓词——cron 是编排属性）。at=绝对时刻
+   *  epoch-ms，now >= at 即真。与 triggerAfterMs 互斥（arm 面拒——at 本身即时刻，
+   *  误配反压合法触发）；expiresAt 允许＝放行窗宽限兜底（缺省 at+2h 由 plan 命令层
+   *  填，服务层不强加）。 */
+  | { kind: "timer"; at: number }
+  /** v8-M3-S2：额度恢复谓词（PRD §5c——探针 pct5h 回落阈值触发）。facts.quota 缺席/
+   *  pct5h=null（探针关/取数失败）恒 false——宁可漏不可错（fail-open 同 prChecks 口径）。
+   *  window=本地时区小时窗（0-23，from>to 跨午夜合法如 22→8；半开 [from,to)）；缺席恒真
+   *  （正交可选——HTTP 高级用法可显式全窗，缺省窗策略在 plan 命令层）。复用
+   *  triggerAfterMs 防自反＋expiresAt 防永挂（语义同既有字段）。 */
+  | { kind: "quota_recovered"; maxPct: number; window?: { fromHour: number; toHour: number } };
 
 export type WakeupRuleState = "armed" | "fired" | "expired";
+
+/** v8-M3-S2：小时窗（本地时区，0-23，from>to 跨午夜合法如 22→8；半开 [from,to)——
+ *  22-8 含 22/23/0..7 时。from===to 为空窗（词表闸拒）。 */
+export interface HourWindow { fromHour: number; toHour: number }
+
+/** v8-M3-S2：执行器动作腿——fire 后要执行的动作（对象非扁平串：kind 词表起步单值
+ *  queue-release；batch/cron/window 是重 arm 与窗闸的载荷位，扁平串装不下）。
+ *  消费挂点=tick 内 dirty 落盘后（P2-1 先落盘再外发）、E4 注入腿之前——E4 三闸
+ *  只辖 wake=pm/both 注入腿，不辖本腿（铁律：E4 块零改动）。 */
+export interface WakeupAction {
+  kind: "queue-release";
+  /** 放行批次（org queue release --batch 载荷）；缺省=全队列 queued */
+  batch?: string;
+  /** cron 表达式（fire 后执行器重 arm 下一窗 timer——计划存续=活规则链） */
+  cron?: string;
+  /** 执行器窗闸（窗外 fire 不放行——revive 补火/时钟漂移场景防白天放行） */
+  window?: HourWindow;
+}
 
 /** E1 wake-session 外发腿（v8-M1，设计 §3.1 M4 分级路由）：规则 fire 的事实该叫醒谁。
  *  user=推手机（缺省＝DEV-43 现状，零变化）；pm=注入 Leader 会话（唤醒卡——本单新腿，
@@ -119,6 +149,9 @@ export interface WakeupRule {
    *  createdAt+frozenAccumMs 计（冻结期不烧最小工期窗）；expiresAt 补偿直接落
    *  字段（UI/API 剩余窗真值）。 */
   frozenAccumMs?: number;
+  /** v8-M3-S2：执行器动作腿——fire 后执行的动作（缺省=纯谓词规则零动作，行为不变；
+   *  消费挂点见 WakeupAction 头注）。 */
+  action?: WakeupAction;
 }
 
 export interface WakeupFacts {
@@ -138,13 +171,18 @@ export interface WakeupFacts {
    *  prDispatchUrl=dispatchId→prUrl 关联账（身份映射非事实，不参与新鲜度过滤）。 */
   prChecks?: Array<{ prUrl: string; merged: boolean; ciRed: boolean; mergeConflict: boolean }>;
   prDispatchUrl?: Record<string, string>;
+  /** v8-M3-S2：额度事实面——QuotaWatchModule payload 的数值切片（可选=旧装配/测试
+   *  缺省→谓词恒 false，fail-open 同 prChecks；token 原文永不出 quota-watch 内存，
+   *  此处只消费 pct5h 数值面——quota-watch :5-9 军规同款）。pct5h=null=探针关/取数
+   *  失败（quota-watch :246 取数失败落 null——谓词侧无需另做陈旧闸）。 */
+  quota?: { pct5h: number | null };
 }
 
 export interface WakeupOutcome {
   action: "fire" | "wait" | "expire" | "noop";
 }
 
-function predicateHolds(p: WakeupPredicate, facts: WakeupFacts): boolean {
+function predicateHolds(p: WakeupPredicate, facts: WakeupFacts, now: number): boolean {
   switch (p.kind) {
     case "session_status":
       return facts.sessions.some(
@@ -180,6 +218,25 @@ function predicateHolds(p: WakeupPredicate, facts: WakeupFacts): boolean {
       if (!e) return false;
       return p.expect === "merged" ? e.merged : p.expect === "ci_red" ? e.ciRed : e.mergeConflict;
     }
+    case "timer":
+      // v8-M3-S2：one-shot 闹钟——绝对时刻到即真（重复语义在编排层：executor 重 arm）。
+      return now >= p.at;
+    case "quota_recovered": {
+      // v8-M3-S2：探针缺席/取数失败（pct5h=null/非有限）恒 false——宁可漏不可错；
+      // 恢复判据=pct5h 回落到 maxPct 及以下。窗=本地时区小时窗（夜间窗语义即本机
+      // 夜间——与 plan 命令层口径一致）；半开 [from,to)，from>to 跨午夜（22→8）合法。
+      const pct = facts.quota?.pct5h;
+      if (pct == null || !Number.isFinite(pct)) return false;
+      if (pct > p.maxPct) return false;
+      if (p.window) {
+        const h = new Date(now).getHours();
+        const inWin = p.window.fromHour <= p.window.toHour
+          ? (h >= p.window.fromHour && h < p.window.toHour)
+          : (h >= p.window.fromHour || h < p.window.toHour);
+        if (!inWin) return false;
+      }
+      return true;
+    }
   }
 }
 
@@ -194,7 +251,7 @@ export function evaluateWakeup(rule: WakeupRule, facts: WakeupFacts, now: number
   // 边直接落在字段上，此处同源不改字段——纯函数纪律）
   const createdEff = rule.createdAt + (rule.frozenAccumMs ?? 0);
   if (rule.triggerAfterMs !== undefined && now < createdEff + rule.triggerAfterMs) return { action: "wait" };
-  return predicateHolds(rule.predicate, facts) ? { action: "fire" } : { action: "wait" };
+  return predicateHolds(rule.predicate, facts, now) ? { action: "fire" } : { action: "wait" };
 }
 
 // ---------- 存储 ----------
@@ -234,6 +291,8 @@ export interface ArmWakeupInput {
   /** S4（v8-M3）：规则组籍（gid）——组挂起/结项冻结键。缺省=自由规则（不冻结，
    *  fail-open）。组冻结态拒收（arm 边边缘防御，见 WakeupService.arm）。 */
   gid?: string;
+  /** v8-M3-S2：执行器动作腿（fire 后执行；见 WakeupAction 头注）。 */
+  action?: WakeupAction;
 }
 
 export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): WakeupRule {
@@ -256,6 +315,7 @@ export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): 
     level: input.level,
     wake: input.wake,
     ...(gid ? { gid } : {}),
+    ...(input.action ? { action: input.action } : {}),
     state: "armed",
     checks: 0,
   };
@@ -426,6 +486,10 @@ export interface WakeupServiceOptions {
   groupStatus?: GroupStatusProbe;
   /** S4：存量无 gid 规则的组籍推导器（重验/冻结边回填落盘——推导一次后续拍直用）。 */
   deriveGid?: RuleGidResolver;
+  /** v8-M3-S2：执行器动作腿——fire 且带 action 的规则在终态落盘后（dirty-save 后、
+   *  E4 注入腿前——P2-1 先落盘再外发）调一次。异常 catch 进 report 不炸 tick；缺席
+   *  ＝零动作（纯谓词规则行为不变）。装配同 wake 腿注入模式（index.ts 闭包）。 */
+  executor?: (rule: WakeupRule) => void;
 }
 
 export class WakeupService {
@@ -464,6 +528,15 @@ export class WakeupService {
       if (gs && isFrozenGroupStatus(gs.status)) {
         throw new Error(`组挂起中，恢复后再设期望（gid=${gidKey}）`);
       }
+    }
+    // v8-M3-S2：timer 与 triggerAfterMs 互斥（arm 面拒——at 本身即时刻，误配反压
+    // 合法触发；防抖语义属 quota_recovered）。at 非有限数同拒（幽灵时刻规则空等）。
+    if (input.predicate.kind === "timer") {
+      if (input.triggerAfterMs !== undefined) throw new Error("timer 谓词与 triggerAfterMs 互斥（at 本身即时刻——误配反压合法触发）；防抖语义用 quota_recovered");
+      if (!Number.isFinite(input.predicate.at)) throw new Error("timer.at 须为有限 epoch-ms 时刻");
+    }
+    if (input.predicate.kind === "quota_recovered" && (!Number.isFinite(input.predicate.maxPct) || input.predicate.maxPct < 0 || input.predicate.maxPct > 100)) {
+      throw new Error("quota_recovered.maxPct 须为 0..100 数值");
     }
     const rules = loadWakeupRules(this.opts.dataDir);
     const rule = newWakeupRule(input, (this.opts.now ?? Date.now)());
@@ -581,6 +654,7 @@ export class WakeupService {
       let facts: WakeupFacts | null = null;
       const outbound: Array<{ id: string; title: string; body: string; level?: string; wake?: WakeTarget }> = [];
       const wakeFired: WakeupRule[] = []; // E1：本拍 predicate-fire 且 wake=pm/both 的规则（聚合注入腿）
+      const actionFired: WakeupRule[] = []; // v8-M3-S2：本拍 predicate-fire 且带 action 的规则（executor 放行腿）
       // ---- S4（v8-M3）冻结重验（幂等对账——重启窗/漏钩兜底）：按组状态（projects.json
       // SSOT）校每条 armed 规则的冻结位：组非 active→补冻结（frozenAt 取组挂起时刻
       // 与规则创建时刻较大者——冻结不先于存在）；组 active→解冻＋墙钟补偿（revive 边
@@ -628,6 +702,7 @@ export class WakeupService {
           this.opts.report?.(`FIRED [${rule.id}] ${rule.title}`);
           outbound.push({ id: rule.id, wake: rule.wake, ...outboundOf(rule) });
           if (rule.wake === "pm" || rule.wake === "both") wakeFired.push(rule);
+          if (rule.action) actionFired.push(rule);
         } else if (out.action === "expire") {
           rule.state = "expired";
           rule.firedAt = now;
@@ -661,6 +736,18 @@ export class WakeupService {
         }
       }
       if (dirty) saveWakeupRules(this.opts.dataDir, rules);
+      // ---- v8-M3-S2：executor 放行腿——fire 且带 action 的规则在终态落盘后执行动作
+      //（P2-1 先落盘再外发：执行器属外发段动作，crash 在执行器内不丢 fired 态；重 arm
+      // 由执行器闭包负责）。异常 catch 进 report 不炸 tick（腿缺席=零动作——纯谓词规则
+      // 行为不变）。E4 三闸不辖本腿（只辖 wake=pm/both 注入腿——块零改动铁律）。----
+      for (const rule of actionFired) {
+        if (!this.opts.executor) break;
+        try {
+          this.opts.executor(rule);
+        } catch (e) {
+          this.opts.report?.(`EXECUTOR-FAILED [${rule.id}] ${rule.title}: ${e instanceof Error ? e.message : String(e)}（规则已 fired 落盘——动作腿失败不回滚不重试，重 arm 由兜底窗/expired 兜底语义接管）`);
+        }
+      }
       // ---- E1 wake-session 注入腿（v8-M1）：本拍 fire 的 wake=pm/both 规则聚合一次注入
       // Leader（同窗多事实 digest 合并）；频控=同目标 ≥wakeGapMs（默认 60s——通知面频控
       // 扩到注入面）。注入成功的 pm 规则从手机 outbound 摘除（注入腿替代手机腿）；
