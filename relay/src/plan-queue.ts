@@ -153,12 +153,14 @@ export function loadPlanQueue(dir?: string): QueueItem[] {
 // →自清。失败话术弃「内存态仍权威」失实注记（本域无内存权威），改披露真态。
 let pqRetry: { attempt: number; timer?: NodeJS.Timeout; dir: string; pending: QueueItem[] } | null = null;
 
-/** R3 merge：挂起快照 × 盘面逐 slug LWW（updated_at 大者赢）＋盘面独有项保留（B 命令新增项不丢）。 */
+/** R3 merge：挂起快照 × 盘面逐 slug LWW（updated_at 大者赢；**同毫秒平局盘面赢**——pq-tie-guard F1：
+ * 腿 merge 落盘路径绕过 transitionItem 状态机闸，pending 平局胜出会把盘面 done 单复活回
+ * dispatched（#275 B 路沙盒探针实锤），盘面已过状态机的版本在平局时更可信）＋盘面独有项保留。 */
 function mergePending(pending: QueueItem[], disk: QueueItem[]): QueueItem[] {
   const diskBySlug = new Map(disk.map((x) => [x.slug, x]));
   const out = pending.map((p) => {
     const d = diskBySlug.get(p.slug);
-    return !d || p.updated_at >= d.updated_at ? p : d;
+    return !d || p.updated_at > d.updated_at ? p : d;
   });
   const pSlugs = new Set(pending.map((x) => x.slug));
   for (const d of disk) if (!pSlugs.has(d.slug)) out.push(d);
@@ -191,8 +193,25 @@ export function savePlanQueue(items: QueueItem[], dir?: string): boolean {
     const why = e instanceof Error ? e.message : String(e);
     const attempt = (pqRetry?.attempt ?? 0) + 1; // R2：timer 直调不置 null——attempt 沿链递增（真退避）
     if (pqRetry?.timer) clearTimeout(pqRetry.timer);
-    // 挂起快照升级：腿已在途时新失败快照与旧快照 merge（两边迁移都保）再挂
-    const pending = pqRetry ? mergePending(pqRetry.pending, items) : items;
+    // 挂起快照升级：腿已在途时新失败快照与旧快照 merge（两边迁移都保）再挂。
+    // F2 跨 dir 换岗守卫（pq-tie-guard）：pqRetry 单槽被异 dir 失败接管时不得直接 merge——
+    // 那会把 dir1 的挂起项劫进 dir2 的腿（dir1 迁移丢失＋dir2 盘面污染，#275 B 路探针实锤）。
+    // 旧腿先尽力直写自家 dir（恢复窗内可救回）；补写失败响亮弃腿（盘面停留最后成功态）。
+    let pending: QueueItem[];
+    if (pqRetry && pqRetry.dir !== d) {
+      const oldDir = pqRetry.dir;
+      try {
+        const oldTarget = planQueuePath(oldDir);
+        writeFileSync(oldTarget + ".tmp", JSON.stringify({ items: mergePending(pqRetry.pending, loadPlanQueueDisk(oldDir)) }, null, 2) + "\n", "utf-8");
+        renameSync(oldTarget + ".tmp", oldTarget);
+        console.warn(`[plan-queue] 跨 dir 失败接管：旧腿（${oldDir}）挂起迁移已补写落盘（新腿接管 ${d}）`);
+      } catch (e2) {
+        console.error(`[plan-queue] 跨 dir 失败接管：旧腿（${oldDir}）补写失败被弃（盘故障持续，盘面停留最后成功态）: ${e2 instanceof Error ? e2.message : String(e2)}`);
+      }
+      pending = items;
+    } else {
+      pending = pqRetry ? mergePending(pqRetry.pending, items) : items;
+    }
     pqRetry = { attempt, dir: d, pending };
     const delay = attempt === 1 ? 1_000 : attempt === 2 ? 4_000 : 16_000;
     const inflight = pending.filter((x) => x.status === "dispatched" && x.dispatch_id).map((x) => x.slug);
