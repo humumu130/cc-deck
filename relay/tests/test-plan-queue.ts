@@ -15,7 +15,7 @@
 //   F7/F8 坏 JSON 告警备份（C P2-2：notice+备份文件+二次 load 干净）/逐单落盘中断恢复
 //         语义（C P2-1：部分进度 dispatched 持久、未派单保持 queued）
 // 直跑：env -u CCR_ORG_DIR npx tsx tests/test-plan-queue.ts
-import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, existsSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -222,6 +222,64 @@ console.log("plan-queue F 文件域");
   const reread = loadPlanQueue(crashDir);
   ok(reread.find((x) => x.slug === "ca")?.status === "dispatched" && reread.find((x) => x.slug === "ca")?.dispatch_id === "d-ca", "F8a 中断后 a 的 dispatched 态持久（不回跳 queued——重放不重复派发）");
   ok(reread.find((x) => x.slug === "cb")?.status === "queued", "F8b 未派单 b 保持 queued（重放从断点续派）");
+}
+
+// ---------- B 组（v8-M3 收口后批 t-a19f7ad1）：失败重试腿 R2/R3——退避真推进＋读合并＋成功写不吞腿 ----------
+console.log("plan-queue B 重试腿");
+{
+  const bDir = mkdtempSync(join(tmpdir(), "pq-backoff-"));
+  const mkQ = (slug: string, status: QueueItem["status"], updated_at: number, over: Partial<QueueItem> = {}): QueueItem => ({
+    id: "q-" + slug, slug, title: slug, anchor: "/tmp/p", brief: GOOD_BRIEF, status,
+    gate: { checked_at: t0, passed: true, errors: [] }, depends_on: [], created_at: t0, updated_at, ...over,
+  });
+  // 假时钟：截 setTimeout 记 delay 序（不自动触发——手动 fireNext 推进腿，防 0ms 风暴）＋记 unref
+  const g = globalThis as unknown as { setTimeout: typeof setTimeout };
+  const origST = g.setTimeout;
+  const fired: Array<{ ms: number; unrefed: boolean }> = [];
+  let unrefCalls = 0;
+  g.setTimeout = ((fn: () => void, ms?: number) => {
+    const rec = { ms: ms ?? 0, unrefed: false };
+    const holder = { fn, rec };
+    pendingTimers.push(holder);
+    return { unref: () => { rec.unrefed = true; unrefCalls++; }, ref: () => {}, hasRef: () => true } as unknown as NodeJS.Timeout;
+  }) as typeof setTimeout;
+  const pendingTimers: Array<{ fn: () => void; rec: { ms: number; unrefed: boolean } }> = [];
+  const fireNext = async () => { const t = pendingTimers.shift(); if (t) { fired.push(t.rec); t.fn(); } await new Promise((r) => origST(r, 3)); };
+  const warns: string[] = []; const errs: string[] = [];
+  const origWarn = console.warn; const origErr = console.error;
+  console.warn = ((m: unknown) => { warns.push(String(m)); }) as typeof console.warn;
+  console.error = ((m: unknown) => { errs.push(String(m)); }) as typeof console.error;
+  try {
+    // B1-B4 R2 退避推进：chmod 0o555 模拟盘满（写 tmp 抛 EACCES）——连败 4 轮 delay 1s→4s→16s→16s
+    chmodSync(bDir, 0o555);
+    const itemsA = [mkQ("a1", "queued", t0), mkQ("a2", "dispatched", t0 + 5, { dispatch_id: "d-a2" })];
+    ok(savePlanQueue(itemsA, bDir) === false && warns.length === 1, "B1 盘故障首写失败（false+warn 一条）");
+    for (let i = 0; i < 3; i++) await fireNext(); // 腿触发→再败→重挂（3 轮）
+    ok(fired.map((r) => r.ms).join(",") + "," + String(pendingTimers[pendingTimers.length - 1]?.rec.ms ?? fired[fired.length - 1]?.ms ?? 0) === "1000,4000,16000,16000", `B2 退避真推进（fire 序 ${fired.map((r) => r.ms).join(",")}＋挂起 ${pendingTimers[pendingTimers.length - 1]?.rec.ms}——R2 修复前恒 1s）`);
+    ok(errs.length >= 1 && errs[errs.length - 1].includes("x4") && errs[errs.length - 1].includes("勿据 org queue list 重放"), "B3 attempt≥3 升 error 高噪＋真态披露（「内存态仍权威」失实话术退役）");
+    ok(errs.some((e) => e.includes("已派发未落盘单：a2")), "B3b 披露在途派发单 ids（a2——重放防线的人话面）");
+    ok(warns.every((w) => w.includes("重试腿合并落盘")) && fired.every((r) => r.unrefed) && unrefCalls >= 4, "B4 timer.unref 逐腿落位＋warn 文案含 merge 语义（挂起腿不阻进程退出）");
+    // B5 R3 读合并：腿挂起期间 load 读到真值（a2 dispatched 可见——后续命令不基于陈旧盘操作）
+    const seen = loadPlanQueue(bDir);
+    ok(seen.some((x) => x.slug === "a2" && x.status === "dispatched") && seen.some((x) => x.slug === "a1"), "B5 读合并（腿挂起期 load 见 a1+a2 真值——「对已派发单 hold」类陈旧前提操作被状态机闸自然拒）");
+    // B6-B7 R3 主断言：盘恢复→B 命令（独立项 b1）成功写→腿不被静默取消→触发后 A 迁移补回
+    chmodSync(bDir, 0o755);
+    const pendingBefore = pendingTimers.length; // 成功写前腿挂起数（≥1）
+    ok(pendingBefore >= 1, "B6a 前置：腿在挂起（timer 未清）");
+    ok(savePlanQueue([mkQ("b1", "queued", t0 + 10)], bDir) === true, "B6b 盘恢复后 B 命令成功写（b1——不含 a2 迁移）");
+    ok(pendingTimers.length === pendingBefore, "B6c 成功写不静默取消在途腿（R3 修复前：clearTimeout 吞 A 的回写）");
+    await fireNext(); // 触发挂起腿：merge 落盘
+    const disk = JSON.parse(readFileSync(join(bDir, "plan-queue.json"), "utf-8")) as { items: QueueItem[] };
+    ok(disk.items.some((x) => x.slug === "a2" && x.status === "dispatched" && x.dispatch_id === "d-a2") && disk.items.some((x) => x.slug === "b1"), "B7 腿 merge 落盘：A 的 dispatched 迁移补回＋B 的新增项不丢（R3 主断言——双向零吞）");
+    ok(pendingTimers.length === 0, "B8 腿自清（merge 落盘成功涵盖挂起迁移——sig 判据）后无残留 timer");
+    const after = loadPlanQueue(bDir);
+    ok(after.some((x) => x.slug === "a2" && x.status === "dispatched"), "B9 腿清后 load 读纯盘（a2 dispatched 已真落盘——非合并虚影）");
+  } finally {
+    g.setTimeout = origST;
+    console.warn = origWarn; console.error = origErr;
+    try { chmodSync(bDir, 0o755); } catch {}
+    try { rmSync(bDir, { recursive: true, force: true }); } catch {}
+  }
 }
 
 // ---------- N 组（v8-M3-S2）：nextRunAt cron 投影纯函数 ----------

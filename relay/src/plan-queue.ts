@@ -94,29 +94,43 @@ export interface PlanQueueLoadNotice {
   corrupted?: { path: string; backup: string };
 }
 
+/** 纯盘面读（重试腿 merge 用——不合并挂起快照，防腿自引用）。损坏通知语义同主口。 */
+function loadPlanQueueDisk(dir: string): QueueItem[] {
+  return loadPlanQueueDetailed(dir, true).items;
+}
+
 /** 读队列＋损坏通知（r-fix 主口）：坏 JSON/items 非数组＝文件域损坏——console.warn 告警
  * ＋rename 备份 .bad-<epoch> 后空态起步（原内容不再被下一笔写穿无声覆盖）。无文件=
- * 干净空态（F4 语义保持，不备份不告警）。 */
-export function loadPlanQueueDetailed(dir?: string): PlanQueueLoadNotice {
-  const target = planQueuePath(dir);
+ * 干净空态（F4 语义保持，不备份不告警）。
+ * R3 读合并：失败重试腿在途时（同 dir）返回 merge(挂起快照, 盘面)——后续命令读到真值
+ *（「已派发未落盘」的 dispatched 迁移可见），陈旧前提操作被状态机闸自然拒；diskOnly
+ * 供重试腿自身取纯盘面（防合并自引用）。 */
+export function loadPlanQueueDetailed(dir?: string, diskOnly = false): PlanQueueLoadNotice {
+  const d = dir ?? orgDir();
+  const target = planQueuePath(d);
   let raw: string;
   try {
     raw = readFileSync(target, "utf-8");
   } catch {
-    return { items: [] }; // 无文件/不可读路径下的「不存在」=干净空态
+    return { items: diskOnly || !pqRetry || pqRetry.dir !== d ? [] : pqRetry.pending }; // 无文件：腿挂起时挂起快照即真值
   }
+  let notice: PlanQueueLoadNotice;
   try {
     const parsed = JSON.parse(raw) as Partial<PlanQueueFile>;
-    if (Array.isArray(parsed.items)) return { items: parsed.items as QueueItem[] };
-    throw new Error("items 非数组（文件形状损坏）");
+    if (Array.isArray(parsed.items)) notice = { items: parsed.items as QueueItem[] };
+    else throw new Error("items 非数组（文件形状损坏）");
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     const backup = `${target}.bad-${Date.now()}`;
     let backed = true;
     try { renameSync(target, backup); } catch { backed = false; }
     console.warn(`[plan-queue] 队列文件损坏（${why}）——${backed ? `已备份 ${backup}` : "备份失败（权限/并发改名？）"}；空态起步（原内容不再被无声覆盖，需人工从备份找回）`);
-    return { items: [], corrupted: { path: target, backup: backed ? backup : "" } };
+    notice = { items: [], corrupted: { path: target, backup: backed ? backup : "" } };
   }
+  if (!diskOnly && pqRetry && pqRetry.dir === d) {
+    return { ...notice, items: mergePending(pqRetry.pending, notice.items) };
+  }
+  return notice;
 }
 
 /** 兼容旧口（测试/纯函数面）：只取 items。 */
@@ -124,36 +138,75 @@ export function loadPlanQueue(dir?: string): QueueItem[] {
   return loadPlanQueueDetailed(dir).items;
 }
 
-let pqRetry: { attempt: number; timer?: NodeJS.Timeout; latest?: () => QueueItem[] } | null = null;
+// ---------- 失败重试腿（R2/R3 收口版——review-v8m3s1-a A 路 P2×2） ----------
+// R2 真退避：timer 直调不置 null（dispatch-queue saveDispatchQueue 原版形态）——attempt
+// 沿链递增、delay 1s→4s→16s 封顶；与原版「三次停手」**有意分叉**：原版有
+// dispatchQueueItems 内存权威兜底（停手只丢盘面投影），plan-queue 无内存权威（每命令从
+// 盘 load）——停手=真丢，故**永不停手**（attempt≥3 只升 error 高噪，腿继续）。timer
+// .unref?.() 挂起腿不阻进程退出（原版有，S1 漏——本批补）。
+// R3 防吞三件：①重试腿不重写失败时的快照原文，改 **merge 落盘**——load 纯盘面逐 slug
+// LWW（updated_at 大者赢）合并挂起快照后写（B 命令成功写的新增项不丢、A 的 dispatched
+// 迁移也补回）；②**读合并**——腿挂起期间 loadPlanQueue 返回 merge(挂起快照, 盘面)（同
+// dir 才合并）：后续命令读到真值，「对已派发单 hold」类陈旧前提操作被状态机闸自然拒；
+// ③**成功写不静默取消腿**——只有本次成功写已涵盖挂起迁移（sig 判据：merge(pending,items)
+// 与 items 逐项同签名）才清腿，否则腿保留下次触发补回；腿自身 merge 落盘成功必然涵盖
+// →自清。失败话术弃「内存态仍权威」失实注记（本域无内存权威），改披露真态。
+let pqRetry: { attempt: number; timer?: NodeJS.Timeout; dir: string; pending: QueueItem[] } | null = null;
 
-/** 原子写（tmp+rename 半写不落）＋指数退避重试（1s/4s/16s）＋三次失败 error 高噪——
- * dispatch-queue.ts W-RESTARTDESIGN ⑥ 同款（磁盘满时静默弱化=重启丢单的前科收编）。 */
+/** R3 merge：挂起快照 × 盘面逐 slug LWW（updated_at 大者赢）＋盘面独有项保留（B 命令新增项不丢）。 */
+function mergePending(pending: QueueItem[], disk: QueueItem[]): QueueItem[] {
+  const diskBySlug = new Map(disk.map((x) => [x.slug, x]));
+  const out = pending.map((p) => {
+    const d = diskBySlug.get(p.slug);
+    return !d || p.updated_at >= d.updated_at ? p : d;
+  });
+  const pSlugs = new Set(pending.map((x) => x.slug));
+  for (const d of disk) if (!pSlugs.has(d.slug)) out.push(d);
+  return out;
+}
+
+/** 涵盖判据签名：slug@updated_at:status 全集一致（merge 产物与本次写同签名＝挂起迁移已全部进盘）。 */
+function itemsSig(xs: QueueItem[]): string {
+  return xs.map((x) => `${x.slug}@${x.updated_at}:${x.status}`).sort().join("|");
+}
+
+/** 原子写（tmp+rename 半写不落）＋指数退避重试腿（1s/4s/16s 封顶、永不停手、merge 落盘）——
+ * dispatch-queue.ts W-RESTARTDESIGN ⑥ 前科收编的同族件（分叉点见 pqRetry 头注）。 */
 export function savePlanQueue(items: QueueItem[], dir?: string): boolean {
-  const target = planQueuePath(dir ?? orgDir());
+  const d = dir ?? orgDir();
+  const target = planQueuePath(d);
   const tmp = target + ".tmp";
   try {
-    const d = dir ?? orgDir();
     if (!existsSync(d)) mkdirSync(d, { recursive: true });
     writeFileSync(tmp, JSON.stringify({ items }, null, 2) + "\n", "utf-8");
     renameSync(tmp, target);
-    if (pqRetry) { if (pqRetry.timer) clearTimeout(pqRetry.timer); pqRetry = null; }
+    if (pqRetry && pqRetry.dir === d && itemsSig(mergePending(pqRetry.pending, items)) === itemsSig(items)) {
+      // R3：仅当本次成功写已涵盖挂起迁移才清腿（含腿自身 merge 落盘成功自清路径）——
+      // 后续命令的成功写若未涵盖（理论上读合并下必涵盖，防御异路），腿保留下次补回。
+      if (pqRetry.timer) clearTimeout(pqRetry.timer);
+      pqRetry = null;
+    }
     return true;
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
-    const attempt = (pqRetry?.attempt ?? 0) + 1;
+    const attempt = (pqRetry?.attempt ?? 0) + 1; // R2：timer 直调不置 null——attempt 沿链递增（真退避）
     if (pqRetry?.timer) clearTimeout(pqRetry.timer);
-    pqRetry = { attempt };
+    // 挂起快照升级：腿已在途时新失败快照与旧快照 merge（两边迁移都保）再挂
+    const pending = pqRetry ? mergePending(pqRetry.pending, items) : items;
+    pqRetry = { attempt, dir: d, pending };
+    const delay = attempt === 1 ? 1_000 : attempt === 2 ? 4_000 : 16_000;
+    const inflight = pending.filter((x) => x.status === "dispatched" && x.dispatch_id).map((x) => x.slug);
     if (attempt >= 3) {
-      console.error(`[plan-queue] 队列落盘失败（第 ${attempt} 次，半写未生效——内存态仍权威，下次写会重试）: ${why}`);
-      return false;
+      console.error(`[plan-queue] 队列落盘失败 x${attempt}（持续盘故障？）——盘面可能陈旧；已派发未落盘单：${inflight.length ? inflight.join(",") : "（本批无在途派发）"}——重试腿在途（merge 落盘），勿据 org queue list 重放: ${why}`);
+    } else {
+      console.warn(`[plan-queue] 队列落盘失败（第 ${attempt} 次，${delay / 1000}s 后重试腿合并落盘）: ${why}`);
     }
-    const delay = [1000, 4000, 16000][attempt - 1] ?? 16000;
-    console.warn(`[plan-queue] 队列落盘失败（第 ${attempt} 次，${delay / 1000}s 后重试）: ${why}`);
     pqRetry.timer = setTimeout(() => {
-      const latest = pqRetry?.latest;
-      if (latest) { pqRetry = null; savePlanQueue(latest(), dir); }
+      if (!pqRetry) return;
+      const disk = loadPlanQueueDisk(pqRetry.dir);
+      void savePlanQueue(mergePending(pqRetry.pending, disk), pqRetry.dir);
     }, delay);
-    pqRetry.latest = () => items;
+    pqRetry.timer.unref?.();
     return false;
   }
 }
