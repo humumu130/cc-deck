@@ -548,16 +548,24 @@
                     cov.forEach((r) => usedRuleIds.add(r.id));
                     const lane = expLaneName(legacyStatuses.get(t.status) || t.status);
                     const armedN = cov.filter((r) => r.state === "armed").length;
+                    const firedN = cov.filter((r) => r.state === "fired" && r.firedReason === "predicate").length; // 真触发（事实已到）
+                    const expiredN = cov.filter((r) => r.firedReason === "expired").length; // rereview P2-F1：expired=等到窗尽·事实未到，≠触发
+                    const expiredOnly = armedN === 0 && firedN === 0 && expiredN > 0; // 仅过期罩——独立词形，不冒充「已触发」
                     const grpCov = groupWatches.length > 0;
                     const miss = armedN === 0 && cov.length === 0 && !grpCov;
-                    // 词形/点色三分：armed 罩=守望中（灰点）；仅 fired 罩/组级守望=期望闭环
-                    //（绿点·终态确认色——「已触发·等收割」是常态非行动，不染橙）；miss=橙（唯一行动位）
-                    const meta = armedN ? ("期望 ×" + armedN + (cov.length > armedN ? "（+" + (cov.length - armedN) + " 已触发）" : ""))
-                      : cov.length ? "已触发 · 等收割" : grpCov ? "组级守望" : "无期望罩着";
+                    // 词形/点色四分（P2-F1 订正）：armed 罩=守望中（灰点）；predicate 触发/组级守望=期望闭环
+                    //（绿点·终态确认色——「已触发·等收割」是常态非行动，不染橙）；仅 expired 罩=灰点 off
+                    //「已过期 · 见审计」（过期未触达，非闭环非行动）；miss=橙（唯一行动位）
+                    const extra = [];
+                    if (firedN) extra.push("+" + firedN + " 已触发");
+                    if (expiredN) extra.push("+" + expiredN + " 已过期");
+                    const meta = armedN ? ("期望 ×" + armedN + (extra.length ? "（" + extra.join("/") + "）" : ""))
+                      : expiredOnly ? "已过期 · 见审计" : cov.length ? "已触发 · 等收割" : grpCov ? "组级守望" : "无期望罩着";
                     const tip = miss ? "缺角：在途单无期望罩着（从未 arm/规则被撤）——请核期望账或重派（I1 覆盖完备）"
                       : armedN ? "期望在账：relay 守望着这张卡的翻面"
-                        : cov.length ? "期望已触发（守望完成）——完工待收割，非缺角" : "组级守望（children_done）罩着全组";
-                    return '<div class="exp-row exp-recon"><span class="exp-dot ' + (miss ? "miss" : armedN ? "ok" : "done") + '" title="' + tip + '"></span><span class="exp-main">在途 · ' + escape(String(t.text || t.id).slice(0, 40)) + '</span><span class="exp-lane">' + escape(lane) + '</span><span class="exp-meta' + (miss ? " miss-t" : "") + '">' + meta + "</span></div>";
+                        : expiredOnly ? "守望已过期（等到窗尽·事实未到）——过期≠触发（P2-F1），请核期望账与审计归因"
+                          : cov.length ? "期望已触发（守望完成）——完工待收割，非缺角" : "组级守望（children_done）罩着全组";
+                    return '<div class="exp-row exp-recon"><span class="exp-dot ' + (miss ? "miss" : armedN ? "ok" : expiredOnly ? "off" : "done") + '" title="' + tip + '"></span><span class="exp-main">在途 · ' + escape(String(t.text || t.id).slice(0, 40)) + '</span><span class="exp-lane">' + escape(lane) + '</span><span class="exp-meta' + (miss ? " miss-t" : "") + '">' + meta + "</span></div>";
                   });
                   const danglingRows = coverRules.filter((r) => r.state === "armed" && !usedRuleIds.has(r.id))
                     .filter((r) => { // 跨组收口（rev-a P2-1）：任何组的在途卡罩住的 armed 规则不标悬挂

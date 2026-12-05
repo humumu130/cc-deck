@@ -5029,6 +5029,14 @@ export class SessionManager {
   // 帧「初始化超时（30s）」即出自这里的旧硬编码；大上下文 Leader 必超时），fail
   // 同时进熔断记账；用户点卡是手动意图，不受熔断压制（本函数无闸）
   private reviveSaved(s: ManagedSession): void {
+    // v8-M2-S2（mechbatch P2-1，S2 rev-a 备案）：拉起＝醒——唤醒边第三口（saved/pinned
+    // 置顶休眠恢复，与 resumeAgent 入口同款同位：codex 短路分支与通用路径共享，无 SDK
+    // 记录 throw 前已落）。不清标的后果：残标压制 schedulePmKeepalive（I2）直至下次
+    // resumeAgent 自愈；UI 消费 sleep_s2 标后本路径复活的会话误显「睡」。
+    if (s.state.sleep_s2) {
+      s.state.sleep_s2 = undefined;
+      this.touchIfChanged(s.state, undefined, false);
+    }
     const reviveAbnormal = this.sdkReviveAbnormal(s); // [W-RESUMEBANNER]：入口捕获（onInit 前的状态才是「拉起前」信号）
     const sdkId = s.state.relay_session_id;
     if (!sdkId) {
