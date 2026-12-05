@@ -25,14 +25,17 @@ const PR_CHECKS_EXPECTS = new Set(["ci_red", "merge_conflict", "merged"]);
 
 /** v8-M3-S2：小时窗载荷校验（0-23 整数对、from≠to——半开 [from,to) 下 from===to 为空窗
  *  拒收防「以为设了窗」的幽灵规则；from>to 跨午夜合法如 22→8）。返回 undefined=载荷缺席、
- *  对象=合法、string=错误文案（调用方判 typeof）。 */
+ *  对象=合法、string=错误文案（调用方判 typeof）。
+ *  F6（r-fix，C P3，t-841671fc）：严格数值面——旧 Number() 强转把 null→0（幽灵窗 0-8
+ *  合法化）/true→1/[22]→22/"22"→22 全收下（coerce-probe 实锤）；typeof number ＋
+ *  Number.isInteger 双闸只认真数（字符串形同拒——HTTP 面载荷形状从严）。 */
 function parseHourWindow(v: unknown): HourWindow | undefined | string {
   if (v === undefined) return undefined;
   if (!v || typeof v !== "object") return "window 须为 { fromHour, toHour } 对象（0-23，from≠to，跨午夜合法如 22→8）";
   const o = v as Record<string, unknown>;
-  const f = Number(o.fromHour), t = Number(o.toHour);
-  if (!Number.isInteger(f) || !Number.isInteger(t) || f < 0 || f > 23 || t < 0 || t > 23) {
-    return "window.fromHour/toHour 须为 0-23 整数（小时，本地时区）";
+  const f = o.fromHour, t = o.toHour;
+  if (typeof f !== "number" || !Number.isInteger(f) || typeof t !== "number" || !Number.isInteger(t) || f < 0 || f > 23 || t < 0 || t > 23) {
+    return "window.fromHour/toHour 须为 0-23 整数（小时，本地时区——数值面严格：null/布尔/数组/字符串强转一律拒）";
   }
   if (f === t) return `window from==to（${f}）为空窗（半开 [from,to)）——恒不满足的幽灵窗，拒`;
   return { fromHour: f, toHour: t };

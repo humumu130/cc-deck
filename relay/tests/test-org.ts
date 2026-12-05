@@ -2,11 +2,13 @@
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import {
   orgDir, ensureOrgDir, ensureOrgClaudeMd, ORG_CLAUDE_MD_SEED, ORG_CLAUDE_MD_M2_MARKER,
   ORG_CLAUDE_MD_M2P1_MARKER, ORG_CLAUDE_MD_M2P1_SECTION,
   readOrgAnchor, writeOrgAnchor, clearOrgAnchor,
   appendDispatch, readDispatchLog, dispatchLogPath, type DispatchEntry, type OrgAnchor,
+  ensureOrgCli,
 } from "../src/org.js";
 
 let pass = 0;
@@ -126,6 +128,30 @@ const log3 = readDispatchLog(dir3);
 assert(allOk && log3.length === 100, "连续 append 100 次全部成功");
 assert(log3.every((e, i, arr) => i === 0 || arr[i - 1].id < e.id), "顺序性：id 按写入序");
 rmSync(dir3, { recursive: true, force: true });
+
+// ---------- F5（v8-M3-S2 r-fix，t-841671fc）：CLI 悬空 flag 响亮报错（queue plan 七 flag） ----------
+// 真物化脚本实跑（CCR_ORG_BIN_DIR 沙盒）：旧裸 `shift 2` 在 set -u 下悬空 flag 死于
+// 「$2: unbound variable」密码学错误（隔离复刻不带 set -u 时=死循环）；修后=具名「缺值」
+// 报错 exit 1。守卫先于 curl——无需活 relay（CCR_TOKEN/CCR_PORT 环境旁路 token/port 闸）。
+console.log("CLI 悬空 flag（queue plan 七 flag 守卫）:");
+{
+  const binDir = mkdtempSync(join(tmpdir(), "ccr-org-bin-"));
+  const prevBin = process.env.CCR_ORG_BIN_DIR;
+  process.env.CCR_ORG_BIN_DIR = join(binDir, "org"); // 落点=文件路径（ensureOrgCli 直写目标文件，非目录）
+  const cli = ensureOrgCli();
+  if (prevBin === undefined) delete process.env.CCR_ORG_BIN_DIR; else process.env.CCR_ORG_BIN_DIR = prevBin;
+  assert(typeof cli === "string" && !!cli, "CLI 物化成功（CCR_ORG_BIN_DIR 沙盒落点）");
+  if (typeof cli === "string" && cli) {
+    for (const f of ["cron", "quota", "batch", "window", "expires-hours", "flap-ms", "gid"]) {
+      const r = spawnSync("bash", [cli, "queue", "plan", "--batch", "b", `--${f}`], {
+        env: { ...process.env, CCR_TOKEN: "t", CCR_PORT: "1", CCR_DATA_DIR: binDir },
+        encoding: "utf8", timeout: 15_000,
+      });
+      assert(r.status === 1 && new RegExp(`--${f} 缺值`).test(r.stderr ?? ""), `--${f} 悬空→具名响亮报错 exit 1（status=${r.status}，err=${(r.stderr ?? "").split("\n")[0]?.slice(0, 48) ?? ""}）`);
+    }
+  }
+  try { rmSync(binDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+}
 
 // ---------- 收尾 ----------
 rmSync(dir, { recursive: true, force: true });

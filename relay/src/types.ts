@@ -1627,6 +1627,7 @@ export const CHAIN_AUDIT_ACTIONS = [
   "continuity-disclose", // C-MODE-B2 模块5：续接断链披露（resume 失败/对准退役/上下文不可用→新会话承接时 prompt 注入连续性声明）
   "plan-queue-release", // v8-M3-S1（t-b563dc2a）：上游规划队列放行审计（released/blocked/受理失败逐单口径——对账 release 与台账派发行）
   "plan-queue-corrupt", // v8-M3-S1 r-fix（t-9f318b29，C P2-2）：队列文件损坏审计（坏 JSON 告警+备份 .bad-<epoch>——空态起步不再无声覆盖，loadPq 统一入口发射）
+  "wakeup-reconcile", // v8-M3-S2 r-fix（t-841671fc，C P2-F1）：启动对账——崩溃窗 fired 残骸 executor 补跑（RECONCILED-* 审计帧先行；armed 态照旧 EXPIRED 兜底不进对账）
   "board-adopt", // boardfix（1103 板面说谎）：重派接卡——题名匹配 backlog 陈卡接续单（note 留痕不另开新卡）
   "board-force-close", // boardfix R3：72h 断链残留强翻（hold/人工重开两道豁免后）——自愈动作入审计流（converge 回调发射）
   "builder-tag-coldstart", // W-ROLE-BUILDER：新建岗 tag 首派无装配观测——探测降级告警不拒收（清熟手走新会话；Builder 策展声明在档）

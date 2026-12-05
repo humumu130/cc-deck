@@ -54,6 +54,7 @@
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { nextRunAt, PLAN_FLAP_DEFAULT_MS } from "./plan-queue.js"; // v8-M3-S2 r-fix：mkPlanExecutor 的 cron 下一窗投影＋F2b 防抖常量——plan-queue 只依赖 org，无环
 
 export type WakeupPredicate =
   | { kind: "session_status"; status: string; sessionId?: string; external?: boolean }
@@ -152,6 +153,16 @@ export interface WakeupRule {
   /** v8-M3-S2：执行器动作腿——fire 后执行的动作（缺省=纯谓词规则零动作，行为不变；
    *  消费挂点见 WakeupAction 头注）。 */
   action?: WakeupAction;
+  /** v8-M3-S2 r-fix（F1 配套，t-841671fc）：计划链键——plan 命令层生成（cron 形=
+   *  plan-cron:<batch>:<cron>／quota 形=plan-quota:<batch>），executor 重 arm 腿透传；
+   *  arm 面同键 armed 去重（REARM-DEDUPED）。防线语义：启动对账补跑在「重 arm 落盘后、
+   *  actionDoneAt 标记前」崩溃窗重放时不双投（否则同链双规则每窗双 fire 双 re-arm＝
+   *  指数复制）；兼防重复 plan 同批同形误开双链。自由规则不带（零辖，行为不变）。 */
+  chainKey?: string;
+  /** v8-M3-S2 r-fix（F1）：动作腿完成标记（epoch-ms）——executor 执行后记（attempted
+   *  即终态：抛错也记，失败语义同 tick 有声不回滚不重试）。undefined=fire 落盘后
+   *  executor 未跑完＝崩溃窗残骸，启动对账腿（reconcileFiredOnBoot）据此补跑一轮。 */
+  actionDoneAt?: number;
 }
 
 export interface WakeupFacts {
@@ -293,6 +304,8 @@ export interface ArmWakeupInput {
   gid?: string;
   /** v8-M3-S2：执行器动作腿（fire 后执行；见 WakeupAction 头注）。 */
   action?: WakeupAction;
+  /** v8-M3-S2 r-fix（F1 配套）：计划链键（见 WakeupRule.chainKey——arm 面同键去重）。 */
+  chainKey?: string;
 }
 
 export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): WakeupRule {
@@ -316,6 +329,7 @@ export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): 
     wake: input.wake,
     ...(gid ? { gid } : {}),
     ...(input.action ? { action: input.action } : {}),
+    ...(input.chainKey ? { chainKey: input.chainKey.slice(0, 160) } : {}),
     state: "armed",
     checks: 0,
   };
@@ -488,8 +502,13 @@ export interface WakeupServiceOptions {
   deriveGid?: RuleGidResolver;
   /** v8-M3-S2：执行器动作腿——fire 且带 action 的规则在终态落盘后（dirty-save 后、
    *  E4 注入腿前——P2-1 先落盘再外发）调一次。异常 catch 进 report 不炸 tick；缺席
-   *  ＝零动作（纯谓词规则行为不变）。装配同 wake 腿注入模式（index.ts 闭包）。 */
+   *  ＝零动作（纯谓词规则行为不变）。装配同 wake 腿注入模式（index.ts 经 mkPlanExecutor）。 */
   executor?: (rule: WakeupRule) => void;
+  /** v8-M3-S2 r-fix（F1，t-841671fc）：启动对账审计钩子——崩溃窗残骸补跑动作有声
+   *  （RECONCILED-* 审计帧先行于补跑——事件流/镜像账可检索归因）。服务层无审计通道，
+   *  回调注入同 executor/wake 腿装配模式（index.ts 接 mgr.emitChainAudit）；缺席=
+   *  仅报告行（测试/独立装配形态）。 */
+  reconcileAudit?: (line: string) => void;
 }
 
 export class WakeupService {
@@ -510,6 +529,7 @@ export class WakeupService {
     if (this.timer) return;
     const ms = this.opts.checkMs ?? envMs("CCR_WAKEUP_CHECK_MS", 30_000);
     if (ms <= 0) return; // 0=显式关（P3-4：负数已回落缺省，不再误当「关」处理）
+    this.reconcileFiredOnBoot(); // F1（r-fix）：启动对账腿——常规 tick 轮开跑前补跑崩溃窗残骸（零残骸=零动作零噪声）
     this.timer = setInterval(() => void this.tick(), ms);
     this.timer.unref?.();
   }
@@ -520,6 +540,17 @@ export class WakeupService {
   }
 
   arm(input: ArmWakeupInput): WakeupRule {
+    const rules = loadWakeupRules(this.opts.dataDir);
+    // F1 配套（r-fix）：同链去重闸——chainKey 在场且盘上已有同键 armed 规则→不重复建链，
+    // 返回既有链头（REARM-DEDUPED 有声）。置顶于冻结/形状闸之前：对账补跑命中时链头
+    // 已在位（哪怕组已冻结——链头冻结续存是真态，不该以 PAUSED 噪声误导「链断」）。
+    if (input.chainKey) {
+      const dup = rules.find((r) => r.state === "armed" && r.chainKey === input.chainKey);
+      if (dup) {
+        this.opts.report?.(`REARM-DEDUPED [${dup.id}] 同链计划已在位（chainKey=${input.chainKey}）——不重复建链（启动对账补跑/重复 plan 的幂等位）`);
+        return dup;
+      }
+    }
     // S4（v8-M3）：组冻结态拒 arm（边缘防御——核心闸是 tick 冻结跳过；阻断防
     // 「挂起期新设期望」即挂即冻的语义歧义）。探针缺席/无 gid＝fail-open 照常。
     if (input.gid && this.opts.groupStatus) {
@@ -538,7 +569,6 @@ export class WakeupService {
     if (input.predicate.kind === "quota_recovered" && (!Number.isFinite(input.predicate.maxPct) || input.predicate.maxPct < 0 || input.predicate.maxPct > 100)) {
       throw new Error("quota_recovered.maxPct 须为 0..100 数值");
     }
-    const rules = loadWakeupRules(this.opts.dataDir);
     const rule = newWakeupRule(input, (this.opts.now ?? Date.now)());
     rules.push(rule);
     saveWakeupRules(this.opts.dataDir, rules);
@@ -739,13 +769,23 @@ export class WakeupService {
       // ---- v8-M3-S2：executor 放行腿——fire 且带 action 的规则在终态落盘后执行动作
       //（P2-1 先落盘再外发：执行器属外发段动作，crash 在执行器内不丢 fired 态；重 arm
       // 由执行器闭包负责）。异常 catch 进 report 不炸 tick（腿缺席=零动作——纯谓词规则
-      // 行为不变）。E4 三闸不辖本腿（只辖 wake=pm/both 注入腿——块零改动铁律）。----
+      // 行为不变）。E4 三闸不辖本腿（只辖 wake=pm/both 注入腿——块零改动铁律）。
+      // F1（r-fix，t-841671fc）：执行后 markActionDone 落标记（finally——attempted 即
+      // 终态）；save 落盘后 executor 未跑完的崩溃残骸由启动对账腿接管（见
+      // reconcileFiredOnBoot——armed 态照旧 EXPIRED 兜底，不进对账）。----
       for (const rule of actionFired) {
         if (!this.opts.executor) break;
         try {
           this.opts.executor(rule);
         } catch (e) {
-          this.opts.report?.(`EXECUTOR-FAILED [${rule.id}] ${rule.title}: ${e instanceof Error ? e.message : String(e)}（规则已 fired 落盘——动作腿失败不回滚不重试，重 arm 由兜底窗/expired 兜底语义接管）`);
+          // F7（r-fix，C P3）：旧文案宣称「重 arm 由兜底窗/expired 兜底语义接管」不实——
+          // EXPIRED 兜底只辖 armed 态，fired 规则无任何接管。实际行为（本批起）＝动作腿
+          // 失败不回滚不重试（attempted 即终态，markActionDone 照记）；链续期看执行器内
+          // 重 arm 腿自身成败（失败=EXECUTOR-PAUSED 有声，链断即计划亡不静默）；进程崩溃
+          // 的未跑完残骸由启动对账腿补跑（F1）。
+          this.opts.report?.(`EXECUTOR-FAILED [${rule.id}] ${rule.title}: ${e instanceof Error ? e.message : String(e)}（规则已 fired 落盘——动作腿失败不回滚不重试，attempted 即终态；链续期看执行器内重 arm 腿成败（PAUSED 有声）；崩溃残骸由启动对账腿接管）`);
+        } finally {
+          this.markActionDone(rule.id, now);
         }
       }
       // ---- E1 wake-session 注入腿（v8-M1）：本拍 fire 的 wake=pm/both 规则聚合一次注入
@@ -874,6 +914,159 @@ export class WakeupService {
     }
     return { fired, expired, delivered, gaveUp };
   }
+
+  /** F1（r-fix）：动作腿完成标记——reload-merge 落盘（外发/重 arm 窗内并发 arm 的写
+   *  不被抹，P2-1 同型竞争面续防）。attempted 即终态：executor 抛错也记（补跑只辖
+   *  「未跑」不辖「跑了但失败」——失败语义同 tick：有声报告不回滚不重试）。标记失败
+   *  尽力而为：代价=下次启动对账多补跑一轮（releasePlanQueue 幂等＋chainKey 去重使
+   *  补跑安全）。 */
+  private markActionDone(id: string, now: number): void {
+    try {
+      const cur = loadWakeupRules(this.opts.dataDir);
+      const hit = cur.find((r) => r.id === id);
+      if (!hit || hit.actionDoneAt !== undefined || hit.action === undefined) return;
+      hit.actionDoneAt = now;
+      saveWakeupRules(this.opts.dataDir, cur);
+    } catch { /* 尽力而为——见头注 */ }
+  }
+
+  /** F1（r-fix，C P2）：启动对账腿——崩溃窗兜底接管。P2-1 序把「fire 态落盘后、
+   *  executor 前」的崩溃窗压到微秒级，但 executor 执行中（releasePlanQueue 长段）的
+   *  崩溃窗是秒级；relay 热重启是常态操作（夜间放行窗恰是高撞率时段），重启后无对账
+   *  ＝计划无声亡（C 演练 B 实锤：零接管零痕迹）。本腿在服务启动、常规 tick 轮开跑前
+   *  扫盘：`fired 且 firedReason=predicate 且带 action 且 actionDoneAt 未记`＝残骸
+   *  （executor 未跑完的崩溃残骸）→ 补跑 executor 一轮（releasePlanQueue 幂等＋
+   *  chainKey 去重防「arm 后标记前」窗重放双投；审计帧 RECONCILED-* 先行于补跑＋
+   *  报告行留痕＝对账有声），补跑后按 executor 正常终态走（标记落盘——幂等一次，
+   *  不跨重启循环重放）。`armed` 态照旧走 EXPIRED 兜底不动（F1 只辖 fired 残骸）。
+   *  返回补跑规则清单（空/无执行器=零动作零噪声；幂等可直调——测试/演练用）。 */
+  reconcileFiredOnBoot(): WakeupRule[] {
+    const debris = loadWakeupRules(this.opts.dataDir).filter(
+      (r) => r.state === "fired" && r.firedReason === "predicate" && r.action !== undefined && r.actionDoneAt === undefined,
+    );
+    if (debris.length === 0 || !this.opts.executor) return debris;
+    const now = (this.opts.now ?? Date.now)();
+    this.opts.report?.(`RECONCILED-START ${debris.length} 条 fired 残骸规则启动对账（崩溃窗=fire 落盘后 executor 未跑完；补跑 executor 一轮——releasePlanQueue 幂等＋chainKey 去重防双投）`);
+    this.opts.reconcileAudit?.(`boot-reconcile ${debris.length} 条残骸补跑（${debris.map((r) => r.id).join(",")}）`);
+    for (const rule of debris) {
+      this.opts.reconcileAudit?.(`rule=${rule.id} 补跑 executor（${rule.predicate.kind}→${rule.action?.kind ?? "?"}${rule.action?.batch ? ` batch=${rule.action.batch}` : ""}）`);
+      try {
+        this.opts.executor(rule);
+        this.opts.report?.(`RECONCILED-EXECUTOR [${rule.id}] ${rule.title}: 补跑完成（executor 正常终态——标记落盘）`);
+      } catch (e) {
+        this.opts.report?.(`RECONCILED-EXECUTOR-FAILED [${rule.id}] ${rule.title}: ${e instanceof Error ? e.message : String(e)}（补跑失败不回滚不重试——attempted 即终态，同 tick 内语义）`);
+      } finally {
+        this.markActionDone(rule.id, now);
+      }
+    }
+    return debris;
+  }
+}
+
+// ---------- v8-M3-S2 r-fix（t-841671fc）：executor 放行腿编排单源 ----------
+// 原 index.ts executor 闭包内联体抽此（行为三分支不变＋F2 三刀落位）：index.ts 装配消费
+// （mkPlanExecutor 薄接线），测试/演练直驱真实现——收口复刻漂移面（B P3-1 证据口径）。
+// 序：①窗闸（窗外不 release——revive 补火/时钟漂移场景防白天放行；拒放行不 return 续走
+// 重 arm＝A-② 裁定合规口径）②releasePlanQueue（编排单点——org CLI case 同链）③重 arm
+// （cron→nextRunAt 投影下一窗 timer，计划存续=活规则链；quota 一次性→批未空同形续期/
+// 批空退役；timer 无 cron＝one-shot 终态退场——F2a）。arm 失败（如 S4 冻结组拒收）catch
+// 进报告「计划暂停」——链断即计划亡（有声不静默），恢复=重新 org queue plan。
+export interface PlanExecutorDeps {
+  /** 放行编排单点（session-manager releasePlanQueue——HTTP/CLI/executor 三入口同链） */
+  releasePlanQueue: (opts: { batch?: string }) => { ok: boolean; data?: unknown; error?: string };
+  /** 批次存活判据（quota 退役用——装配处注入 loadPlanQueue 切片） */
+  batchAlive: (batch?: string) => boolean;
+  /** 报告单口（wakeup-report.md 追加行） */
+  report: (line: string) => void;
+  /** 重 arm 目标服务（装配处滞后绑定——svc 构造中自引用，执行期才解引用） */
+  svc: () => WakeupService;
+}
+
+export function mkPlanExecutor(deps: PlanExecutorDeps): (rule: WakeupRule) => void {
+  return (rule) => {
+    const act = rule.action!;
+    const now = Date.now();
+    // ①窗闸（裁量注记：拒放行不 return——继续走重 arm 腿，否则窗外 fire=计划猝死，
+    // 与「计划存续=活规则链」矛盾；cron 的下一窗天然落窗内（cron 本身即窗），quota
+    // 同形重 arm 后由谓词窗挡到窗内再 fire——窗外拒放行链不亡，自愈到下一窗）。
+    let skippedByWindow = false;
+    if (act.window) {
+      const h = new Date(now).getHours();
+      const inWin = act.window.fromHour <= act.window.toHour
+        ? (h >= act.window.fromHour && h < act.window.toHour)
+        : (h >= act.window.fromHour || h < act.window.toHour);
+      if (!inWin) {
+        skippedByWindow = true;
+        deps.report(`EXECUTOR-SKIPPED [${rule.id}] ${rule.title}: 窗口已过（本地 ${h} 时不在 ${act.window.fromHour}-${act.window.toHour}）——未放行（revive 补火/时钟漂移场景防白天放行；计划链续期到下一窗）`);
+      }
+    }
+    if (!skippedByWindow) {
+      const r = deps.releasePlanQueue(act.batch ? { batch: act.batch } : {});
+      const rd = r.ok ? (r.data as { released?: number; failed?: number; skipped?: number } | undefined) : undefined;
+      deps.report(`EXECUTED [${rule.id}] ${rule.title}: releasePlanQueue ${r.ok ? `released=${rd?.released ?? 0} failed=${rd?.failed ?? 0} skipped=${rd?.skipped ?? 0}${act.batch ? `（batch=${act.batch}）` : ""}` : `失败——${r.error}（下一窗可补——窗闸防白天放行）`}`);
+    }
+    if (act.cron) {
+      try {
+        const at = nextRunAt(act.cron, now);
+        // 宽限沿用 fired 规则的 (expiresAt − at)（首 arm 由 plan 命令填；钳 1h..24h 防
+        // 陈旧规则/手改文件带出离谱窗）
+        const graceMs = rule.predicate.kind === "timer" && rule.expiresAt !== undefined
+          ? Math.min(Math.max(rule.expiresAt - rule.predicate.at, 3_600_000), 24 * 3_600_000)
+          : 2 * 3_600_000;
+        deps.svc().arm({
+          predicate: { kind: "timer", at },
+          action: { kind: "queue-release", ...(act.batch ? { batch: act.batch } : {}), cron: act.cron, ...(act.window ? { window: act.window } : {}) },
+          expiresAt: at + graceMs,
+          ...(rule.chainKey ? { chainKey: rule.chainKey } : {}), // F1 配套：链键透传——arm 面同键去重（对账补跑幂等位）
+          ...(rule.gid ? { gid: rule.gid } : {}),
+          title: rule.title, body: rule.body, createdBy: rule.createdBy,
+        });
+        deps.report(`REARMED [${rule.id}] → 下一窗 ${new Date(at).toLocaleString("zh-CN", { hour12: false })}（cron ${act.cron}——计划存续=活规则链）`);
+      } catch (e) {
+        deps.report(`EXECUTOR-PAUSED [${rule.id}] 计划暂停：重 arm 失败（${e instanceof Error ? e.message : String(e)}）——规则链断即计划亡（有声不静默）；恢复=重新 org queue plan`);
+      }
+    } else if (rule.predicate.kind === "timer") {
+      // F2a（r-fix，C P2）：timer 形无 cron＝one-shot 终态退场。timer 谓词 now>=at 恒真，
+      // 旧版落 quota 同形重 arm 腿＝无上界每拍循环（30s 粒度 fire/报告/规则重写/审计帧
+      // 每拍一发，armed 尾持久化跨重启存续——C 演练 A：3 tick 3 fire）。重复语义只属
+      // cron（编排属性）；one-shot 放行即止，有声退场不静默。
+      deps.report(`EXECUTOR-ONESHOT [${rule.id}] ${rule.title}: timer 无 cron＝one-shot 终态退场（不重 arm——timer 谓词恒真，重 arm=每拍重放风暴）`);
+    } else {
+      // quota 一次性：批未空才重 arm 同形（triggerAfterMs 续用防抖）；批空=退役
+      if (deps.batchAlive(act.batch)) {
+        try {
+          // F2c（r-fix，B P2-1 同族）：action.window 并入重 arm 谓词——原谓词无窗且执行器
+          // 窗在场时挂窗（窗外谓词 false→不 fire→EXECUTOR-SKIPPED/手机推送每拍循环面消）；
+          // 原谓词有窗保留原窗（双层保证其一已在场）。
+          const p = rule.predicate;
+          let rearmPredicate: WakeupPredicate = p;
+          let winMerged = false;
+          if (p.kind === "quota_recovered" && !p.window && act.window) {
+            rearmPredicate = { ...p, window: act.window };
+            winMerged = true;
+          }
+          // F2b（r-fix，C P2-A2）：quota 重 arm 防抖下钳——triggerAfterMs 缺席/≤0（HTTP 面
+          // 可省/显式零）钳到 PLAN_FLAP_DEFAULT_MS（与 plan 命令层 --flap-ms 缺省同源常量
+          // ——单常量不两处魔数）：堵「无 flap＝每拍 fire」构造面。
+          const flap = rule.triggerAfterMs !== undefined && rule.triggerAfterMs > 0 ? rule.triggerAfterMs : PLAN_FLAP_DEFAULT_MS;
+          deps.svc().arm({
+            predicate: rearmPredicate,
+            action: { kind: "queue-release", ...(act.batch ? { batch: act.batch } : {}), ...(act.window ? { window: act.window } : {}) },
+            triggerAfterMs: flap,
+            expiresAt: now + 7 * 24 * 3_600_000,
+            ...(rule.chainKey ? { chainKey: rule.chainKey } : {}), // F1 配套：链键透传（同上）
+            ...(rule.gid ? { gid: rule.gid } : {}),
+            title: rule.title, body: rule.body, createdBy: rule.createdBy,
+          });
+          deps.report(`REARMED [${rule.id}] quota 同形重 arm（批 ${act.batch ?? "*"} 未空——额度计划续期，7d 兜底窗重置；防抖 ${Math.round(flap / 60_000)}min${winMerged ? "＋执行器窗并入谓词" : ""}）`);
+        } catch (e) {
+          deps.report(`EXECUTOR-PAUSED [${rule.id}] 计划暂停：重 arm 失败（${e instanceof Error ? e.message : String(e)}）`);
+        }
+      } else {
+        deps.report(`EXECUTOR-RETIRED [${rule.id}] 额度计划退役（批 ${act.batch ?? "*"} 已空——不再重 arm）`);
+      }
+    }
+  };
 }
 
 // ---------- v8-M1 E3 期望联动参数推导（纯函数——session-manager dispatchWorker 建卡成功边消费） ----------

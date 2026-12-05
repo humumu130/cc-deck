@@ -91,7 +91,7 @@ import { listRouting, rateRouting, recordRoutingResult, routingFor, tagRouting }
 // P0 编制上限配套（2026-10-15）：派单排队底座（触顶全忙排队不扩编；重启不丢）——
 // 内存队列权威（this.dispatchQueueItems），本侧只用 load（boot 回灌）/save（写穿持久化）
 import { loadDispatchQueue, saveDispatchQueue, type QueuedDispatch } from "./dispatch-queue.js";
-import { loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, enqueueItem, transitionItem, releaseOrder, unmetDeps, nextRunAt } from "./plan-queue.js"; // v8-M3-S1 上游规划队列（文件事实源在域件——无环范式同 dispatch-queue）；r-fix 增 loadPlanQueueDetailed（坏 JSON 告警）＋unmetDeps（循环内依赖复查）；S2 增 nextRunAt（cron 下一窗投影）
+import { loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, enqueueItem, transitionItem, releaseOrder, unmetDeps, nextRunAt, PLAN_FLAP_DEFAULT_MS } from "./plan-queue.js"; // v8-M3-S1 上游规划队列（文件事实源在域件——无环范式同 dispatch-queue）；r-fix 增 loadPlanQueueDetailed（坏 JSON 告警）＋unmetDeps（循环内依赖复查）；S2 增 nextRunAt（cron 下一窗投影）；r-fix2 增 PLAN_FLAP_DEFAULT_MS（flap 缺省单常量——与 executor 重 arm 下钳同源，勿两处魔数）
 // M12-6 值守喂活闭环（019 D1/D2 relay 接线半边）：leader-duty 纯函数（D18 三零边界
 // ——该文件零 import 纯函数，落盘与注入面在本侧，不回写它）
 import {
@@ -9405,20 +9405,24 @@ ${lines.join("\n")}
                   const rule = svc.arm({
                     predicate: { kind: "timer", at },
                     action: { kind: "queue-release", batch, cron, window },
+                    chainKey: `plan-cron:${batch}:${cron}`, // F1 配套（r-fix）：计划链键——arm 面同键去重（重复 plan/启动对账补跑的幂等位）
                     expiresAt: at + graceH * 3_600_000,
                     ...(gid ? { gid } : {}),
                     title: `定时放行 ${batch}`,
                     body: `cron ${cron} → 批次 ${batch} 放行（窗 ${window.fromHour}-${window.toHour}；窗口外 fire 不放行——防白天放行）`,
                     createdBy: "v8-plan",
                   });
-                  return { ok: true, data: { rule_id: rule.id, at, expiresAt: rule.expiresAt, gid: rule.gid ?? "", window, hint: `下窗 ${new Date(at).toLocaleString("zh-CN", { hour12: false })}（fire 后自动重 arm 下下窗——计划存续=活规则链）` } };
+                  // 去重态（同批同 cron 链已在位）arm 返回既有链头——响应锚链头真值防「新算 at」误导
+                  const ruleAt = rule.predicate.kind === "timer" ? rule.predicate.at : at;
+                  return { ok: true, data: { rule_id: rule.id, at: ruleAt, expiresAt: rule.expiresAt, gid: rule.gid ?? "", window, hint: ruleAt === at ? `下窗 ${new Date(at).toLocaleString("zh-CN", { hour12: false })}（fire 后自动重 arm 下下窗——计划存续=活规则链）` : `计划已在链上（链头下窗 ${new Date(ruleAt).toLocaleString("zh-CN", { hour12: false })}——同批同 cron 不重复建链）` } };
                 }
                 if (quotaPct === undefined || !Number.isFinite(quotaPct) || quotaPct < 0 || quotaPct > 100) return { ok: false, error: "--quota 须为 0..100 数值（pct5h 回落阈值）" };
-                const flapMs = p.flap_ms !== undefined ? Number(p.flap_ms) : 10 * 60_000;
+                const flapMs = p.flap_ms !== undefined ? Number(p.flap_ms) : PLAN_FLAP_DEFAULT_MS;
                 if (!Number.isFinite(flapMs) || flapMs < 0) return { ok: false, error: "--flap-ms 须为非负毫秒（防抖窗——防「正在恢复途中 arm 即满足」自反噪声）" };
                 const rule = svc.arm({
                   predicate: { kind: "quota_recovered", maxPct: quotaPct, window }, // 双层保证其一：谓词窗
                   action: { kind: "queue-release", batch, window }, // 双层保证其二：执行器窗闸
+                  chainKey: `plan-quota:${batch}`, // F1 配套（r-fix）：计划链键——同上（quota 形按批去重）
                   triggerAfterMs: flapMs,
                   expiresAt: Date.now() + 7 * 24 * 3_600_000,
                   ...(gid ? { gid } : {}),

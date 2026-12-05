@@ -314,6 +314,10 @@ export function releaseOrder(items: QueueItem[], opts: { batch?: string } = {}):
 }
 
 // ---------- S2（v8-M3，t-ff4962f5）：cron 投影纯函数（plan 命令重 arm 腿的下一窗推导） ----------
+/** v8-M3-S2 r-fix（F2b，t-841671fc）：quota 形重 arm 防抖下钳常量（10min）——executor
+ *  重 arm 腿 triggerAfterMs 缺席/≤0 时钳到此值，与 plan 命令层 --flap-ms 缺省同源单常量
+ * （勿两处魔数；抽常量防两缺省漂移分叉）。 */
+export const PLAN_FLAP_DEFAULT_MS = 10 * 60_000;
 // 最小子集口径（PRD §5b 场景=每日/夜间窗）：5 字段（minute hour dom month dow），minute/hour
 // 全支持（`*`／数字／`a-b` 区间（含跨零点回绕，22-8 ≡ 22,23,0..7）／`a,b` 列表／`*/n` 步进
 // ／组合项如 `22-23,0-8`）；dom/month/dow 仅支持 `*`（其余响亮报错并列支持面——全量 cron
@@ -342,9 +346,14 @@ function parseCronField(raw: string, label: string, lo: number, hi: number): Set
       if (a <= b) {
         for (let i = a; i <= b; i += step) out.add(i);
       } else {
-        // 跨零点回绕（22-8 ≡ 22,23,0..7）——等价于两段拼接（与「22-23,0-8」组合同集）
+        // 跨零点回绕（22-8 ≡ 22,23,0..7）——等价于两段拼接（与「22-23,0-7」组合同集）。
+        // F3（r-fix，C P2）：回绕段远端排他——旧 `i <= b` 闭区间（22-8 含 8）与本节头注
+        // 宣称（≡22,23,0..7）及窗闸半开 [from,to)（wakeup.ts）三处口径不一：边界时（8 时
+        // 整段）cron 命中×窗闸拒=逐拍空转，`30 22-8` 的 08:30 拍永久被拒。对齐半开：回绕
+        // 目标端 b 不含（步进两段各起语义不变，仅段端点从含 b 改到 b-1 止；非回绕段
+        // a<=b 仍闭区间——cron 惯例不动）。
         for (let i = a; i <= hi; i += step) out.add(i);
-        for (let i = lo; i <= b; i += step) out.add(i);
+        for (let i = lo; i < b; i += step) out.add(i);
       }
     } else {
       const v = parseInt(base, 10);
