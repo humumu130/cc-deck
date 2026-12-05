@@ -91,7 +91,7 @@ import { listRouting, rateRouting, recordRoutingResult, routingFor, tagRouting }
 // P0 编制上限配套（2026-10-15）：派单排队底座（触顶全忙排队不扩编；重启不丢）——
 // 内存队列权威（this.dispatchQueueItems），本侧只用 load（boot 回灌）/save（写穿持久化）
 import { loadDispatchQueue, saveDispatchQueue, type QueuedDispatch } from "./dispatch-queue.js";
-import { loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, enqueueItem, transitionItem, releaseOrder, unmetDeps } from "./plan-queue.js"; // v8-M3-S1 上游规划队列（文件事实源在域件——无环范式同 dispatch-queue）；r-fix 增 loadPlanQueueDetailed（坏 JSON 告警）＋unmetDeps（循环内依赖复查）
+import { loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, enqueueItem, transitionItem, releaseOrder, unmetDeps, nextRunAt, PLAN_FLAP_DEFAULT_MS } from "./plan-queue.js"; // v8-M3-S1 上游规划队列（文件事实源在域件——无环范式同 dispatch-queue）；r-fix 增 loadPlanQueueDetailed（坏 JSON 告警）＋unmetDeps（循环内依赖复查）；S2 增 nextRunAt（cron 下一窗投影）；r-fix2 增 PLAN_FLAP_DEFAULT_MS（flap 缺省单常量——与 executor 重 arm 下钳同源，勿两处魔数）
 // M12-6 值守喂活闭环（019 D1/D2 relay 接线半边）：leader-duty 纯函数（D18 三零边界
 // ——该文件零 import 纯函数，落盘与注入面在本侧，不回写它）
 import {
@@ -8553,6 +8553,68 @@ ${lines.join("\n")}
   // 都路由到 orgAction。决议与执行分离：decideConfirm 只记决策，副作用统一
   // applyConfirmEffects（可审计）。用户是指挥/验收者——Leader 只提案不决议。
 
+  /** v8-M3-S2：plan-queue 队列文件统一读入口（S1 r-fix ④ 的 case 内 loadPq 闭包升格
+   * 方法——orgAction case 与 releasePlanQueue 两入口共用，防第四写口）。域件已
+   * console.warn＋备份，本侧补链审计帧（无环分工：域件无 this 通道不发审计）。 */
+  private loadPqAudited(): ReturnType<typeof loadPlanQueue> {
+    const n = loadPlanQueueDetailed();
+    if (n.corrupted) this.emitChainAudit("plan-queue-corrupt", `plan-queue 队列文件损坏: ${n.corrupted.path}${n.corrupted.backup ? `（已备份 ${n.corrupted.backup}）` : "（备份失败）"}——空态起步，原内容不再被下一笔写穿无声覆盖（人工从备份找回）`);
+    return n.items;
+  }
+
+  /** v8-M3-S2：plan-queue 放行编排单点（S1 r-fix 终态整体随方法走——orgAction case 与
+   * wakeup executor 闭包（index.ts）两入口一份编排，防第四写口）。gid 透传＋循环内依赖
+   * 复查＋逐单落盘＋审计先行：语义与 r-fix 后 orgAction release sub 逐行等价（纯抽方法，
+   * 零行为变更——list/release 演练对照在 test-wakeup S2 组）。 */
+  releasePlanQueue(opts: { batch?: string } = {}): { ok: true; data?: unknown } | { ok: false; error: string } {
+    const batch = opts.batch ?? "";
+    let items = this.loadPqAudited();
+    const { order, blocked } = releaseOrder(items, batch ? { batch } : {});
+    if (!order.length) return { ok: true, data: { released: 0, blocked, hint: "无可放行项（无 queued/被 hold/draft 未过闸，或依赖阻塞——org queue list 查看）" } };
+    const results: Array<{ slug: string; ok: boolean; skipped?: boolean; dispatch_id?: string; queued?: boolean; error?: string }> = [];
+    for (const it of order) {
+      // r-fix ②（A R1 依赖复查）：对 live items 复查（与 Kahn 判据同口径、无「本轮
+      // 稍后会派」弱满足）——上游受理失败保持 queued 时依赖者当场跳过保 queued，
+      // 不批批照放；成功路径行为零变（上游 dispatched 后继照放）。
+      const unmet = unmetDeps(items, it.depends_on ?? []);
+      if (unmet.length) {
+        results.push({ slug: it.slug, ok: false, skipped: true, error: `上游未解锁（受理失败/未放行）: ${unmet.join(",")}` });
+        continue;
+      }
+      // r-fix ③（A R4 mid-loop 防御）：单条异常视为受理失败入 results——不丢整批
+      // 已派发回写（dispatchWorker 契约不抛，此为防御面——throw 面活跃演进护住）。
+      let r: ReturnType<SessionManager["dispatchWorker"]>;
+      try {
+        // r-fix ①（B-2/C P1-1 gid 透传）：gid 单走组派档（tier/选席/编制/看板全链，
+        // 豁免无 gid 面目录锁——组锚≠worker 真实写面）；旧项无 gid=旧散单通道
+        //（目录锁照拦，回归面保持）。
+        r = this.dispatchWorker({ anchor: it.anchor, prompt: it.brief, title: it.title, slug: it.slug, ...(it.gid ? { gid: it.gid } : {}), ...(it.priority ? { priority: it.priority } : {}) });
+      } catch (e) {
+        results.push({ slug: it.slug, ok: false, error: `dispatchWorker 异常（防御面收编）: ${e instanceof Error ? e.message : String(e)}` });
+        continue;
+      }
+      if (r.ok) {
+        items = transitionItem(items, it.id, "dispatched", Date.now(), { dispatch_id: r.dispatch_id, dispatched_at: Date.now() }).items;
+        results.push({ slug: it.slug, ok: true, dispatch_id: r.dispatch_id, queued: r.queued });
+        // r-fix ③（C P2-1 崩溃安全）：逐单落盘——中断时已派单 dispatched 态即时
+        // 持久，重放只剩未派尾段（stale-queued 重复派发窗口从整批收窄到单笔）。
+        savePlanQueue(items); // 失败=域件内部告警+重试链；循环尾总写再兜底
+      } else {
+        // 受理失败单保持 queued（修复后可重放——状态机 queued→failed 无边，不破坏；
+        // 失败明细随 results 返回给放行者，不静默吞）
+        results.push({ slug: it.slug, ok: false, dispatch_id: r.dispatch_id, error: r.error });
+      }
+    }
+    const okN = results.filter((x) => x.ok).length;
+    const skipN = results.filter((x) => x.skipped).length;
+    const failN = order.length - okN - skipN;
+    // r-fix ③（C P2-1 审计先行）：审计帧发射先于落盘失败返回——派发已发生则审计必在
+    //（events 对账面不缺口）。
+    this.emitChainAudit("plan-queue-release", `plan-queue release 放行 ${okN}/${order.length} 单${batch ? `（batch=${batch}）` : ""}${skipN ? `；依赖跳过 ${skipN}: ${results.filter((x) => x.skipped).map((x) => `${x.slug}(←${x.error})`).join(",")}` : ""}${blocked.length ? `；阻塞 ${blocked.length}: ${blocked.map((b) => b.item.slug).join(",")}` : ""}${failN ? `；受理失败 ${failN}: ${results.filter((x) => !x.ok && !x.skipped).map((x) => `${x.slug}(${x.error})`).join(";")}` : ""}`);
+    if (!savePlanQueue(items)) return { ok: false, error: "放行已派发但队列回写落盘失败（重试中）——org queue list 核对 dispatched 态" };
+    return { ok: true, data: { released: okN, failed: failN, skipped: skipN, results, blocked } };
+  }
+
   // W-EXPP1：exp-* 漏斗审计行（设计 §8 P1「orgAction exp-* + 审计行」）。target=
   // "org-command" 沿 M12-4 自动账口径；agent 申报随收口事件产生 → actor=system（自动
   // 面非命令面），CLI/面板直写 → actor=user。审计失败不阻断主路径（台账面尽力而为）。
@@ -9255,12 +9317,9 @@ ${lines.join("\n")}
         // ④坏 JSON 告警（C P2-2）——loadPq 统一入口，损坏发 plan-queue-corrupt 审计帧。
         case "plan-queue": {
           const sub = str("sub");
-          // r-fix ④：五 sub 统一损坏感知入口——域件已 console.warn+备份，本侧补链审计帧（无环分工）
-          const loadPq = (): ReturnType<typeof loadPlanQueue> => {
-            const n = loadPlanQueueDetailed();
-            if (n.corrupted) this.emitChainAudit("plan-queue-corrupt", `plan-queue 队列文件损坏: ${n.corrupted.path}${n.corrupted.backup ? `（已备份 ${n.corrupted.backup}）` : "（备份失败）"}——空态起步，原内容不再被下一笔写穿无声覆盖（人工从备份找回）`);
-            return n.items;
-          };
+          // r-fix ④：五 sub 统一损坏感知入口（S2 升格 loadPqAudited 方法——case 与
+          // releasePlanQueue 两入口共用，防第四写口）；域件已 console.warn+备份，本侧
+          // 补链审计帧（无环分工）。
           try {
             if (sub === "write") {
               const anchor = str("anchor");
@@ -9275,7 +9334,7 @@ ${lines.join("\n")}
                 if (!g) return { ok: false, error: `anchor ${anchor} 未命中任何项目组且未显式 --gid——散单通道有目录锁逐单拦/无编制/团队页盲，拒收；先立项（组锚覆盖该目录）或显式 --gid <组id>` };
                 gid = g.id;
               }
-              const { items: next, item } = enqueueItem(loadPq(), {
+              const { items: next, item } = enqueueItem(this.loadPqAudited(), {
                 slug: str("slug"), title: str("title"), anchor, brief: str("brief"), gid,
                 batch: str("batch") || undefined,
                 priority: str("priority") === "P0" || str("priority") === "P1" || str("priority") === "P2" ? (str("priority") as "P0" | "P1" | "P2") : undefined,
@@ -9289,64 +9348,94 @@ ${lines.join("\n")}
             if (sub === "list") {
               const status = str("status");
               const batch = str("batch");
-              const items = loadPq().filter((x) => (!status || x.status === status) && (!batch || x.batch === batch));
+              const items = this.loadPqAudited().filter((x) => (!status || x.status === status) && (!batch || x.batch === batch));
               return { ok: true, data: { count: items.length, items: items.map((x) => ({ id: x.id, slug: x.slug, title: x.title, status: x.status, gid: x.gid ?? "", batch: x.batch ?? "", priority: x.priority ?? "", depends_on: x.depends_on, token_estimate: x.token_estimate ?? null, gate: x.gate.passed ? "pass" : "draft", dispatch_id: x.dispatch_id ?? "", updated_at: x.updated_at })) } };
             }
             if (sub === "hold" || sub === "unhold") {
               const to = sub === "hold" ? "held" : "queued";
-              const { items: next, item } = transitionItem(loadPq(), str("id") || str("slug") || "", to, Date.now(), sub === "hold" ? { hold_reason: str("reason") || "" } : { hold_reason: "" });
+              const { items: next, item } = transitionItem(this.loadPqAudited(), str("id") || str("slug") || "", to, Date.now(), sub === "hold" ? { hold_reason: str("reason") || "" } : { hold_reason: "" });
               if (!savePlanQueue(next)) return { ok: false, error: "队列落盘失败（原子写重试中）——请 org queue list 核对" };
               return { ok: true, data: { slug: item.slug, status: item.status } };
             }
             if (sub === "release") {
-              const batch = str("batch");
-              let items = loadPq();
-              const { order, blocked } = releaseOrder(items, batch ? { batch } : {});
-              if (!order.length) return { ok: true, data: { released: 0, blocked, hint: "无可放行项（无 queued/被 hold/draft 未过闸，或依赖阻塞——org queue list 查看）" } };
-              const results: Array<{ slug: string; ok: boolean; skipped?: boolean; dispatch_id?: string; queued?: boolean; error?: string }> = [];
-              for (const it of order) {
-                // r-fix ②（A R1 依赖复查）：对 live items 复查（与 Kahn 判据同口径、无「本轮
-                // 稍后会派」弱满足）——上游受理失败保持 queued 时依赖者当场跳过保 queued，
-                // 不批批照放；成功路径行为零变（上游 dispatched 后继照放）。
-                const unmet = unmetDeps(items, it.depends_on ?? []);
-                if (unmet.length) {
-                  results.push({ slug: it.slug, ok: false, skipped: true, error: `上游未解锁（受理失败/未放行）: ${unmet.join(",")}` });
-                  continue;
-                }
-                // r-fix ③（A R4 mid-loop 防御）：单条异常视为受理失败入 results——不丢整批
-                // 已派发回写（dispatchWorker 契约不抛，此为防御面——throw 面活跃演进护住）。
-                let r: ReturnType<SessionManager["dispatchWorker"]>;
-                try {
-                  // r-fix ①（B-2/C P1-1 gid 透传）：gid 单走组派档（tier/选席/编制/看板全链，
-                  // 豁免无 gid 面目录锁——组锚≠worker 真实写面）；旧项无 gid=旧散单通道
-                  //（目录锁照拦，回归面保持）。
-                  r = this.dispatchWorker({ anchor: it.anchor, prompt: it.brief, title: it.title, slug: it.slug, ...(it.gid ? { gid: it.gid } : {}), ...(it.priority ? { priority: it.priority } : {}) });
-                } catch (e) {
-                  results.push({ slug: it.slug, ok: false, error: `dispatchWorker 异常（防御面收编）: ${e instanceof Error ? e.message : String(e)}` });
-                  continue;
-                }
-                if (r.ok) {
-                  items = transitionItem(items, it.id, "dispatched", Date.now(), { dispatch_id: r.dispatch_id, dispatched_at: Date.now() }).items;
-                  results.push({ slug: it.slug, ok: true, dispatch_id: r.dispatch_id, queued: r.queued });
-                  // r-fix ③（C P2-1 崩溃安全）：逐单落盘——中断时已派单 dispatched 态即时
-                  // 持久，重放只剩未派尾段（stale-queued 重复派发窗口从整批收窄到单笔）。
-                  savePlanQueue(items); // 失败=域件内部告警+重试链；循环尾总写再兜底
-                } else {
-                  // 受理失败单保持 queued（修复后可重放——状态机 queued→failed 无边，不破坏；
-                  // 失败明细随 results 返回给放行者，不静默吞）
-                  results.push({ slug: it.slug, ok: false, dispatch_id: r.dispatch_id, error: r.error });
-                }
-              }
-              const okN = results.filter((x) => x.ok).length;
-              const skipN = results.filter((x) => x.skipped).length;
-              const failN = order.length - okN - skipN;
-              // r-fix ③（C P2-1 审计先行）：审计帧发射先于落盘失败返回——派发已发生则审计必在
-              //（events 对账面不缺口）。
-              this.emitChainAudit("plan-queue-release", `plan-queue release 放行 ${okN}/${order.length} 单${batch ? `（batch=${batch}）` : ""}${skipN ? `；依赖跳过 ${skipN}: ${results.filter((x) => x.skipped).map((x) => `${x.slug}(←${x.error})`).join(",")}` : ""}${blocked.length ? `；阻塞 ${blocked.length}: ${blocked.map((b) => b.item.slug).join(",")}` : ""}${failN ? `；受理失败 ${failN}: ${results.filter((x) => !x.ok && !x.skipped).map((x) => `${x.slug}(${x.error})`).join(";")}` : ""}`);
-              if (!savePlanQueue(items)) return { ok: false, error: "放行已派发但队列回写落盘失败（重试中）——org queue list 核对 dispatched 态" };
-              return { ok: true, data: { released: okN, failed: failN, skipped: skipN, results, blocked } };
+              // v8-M3-S2：编排单点化——case 与 wakeup executor 闭包（index.ts）同调
+              // releasePlanQueue（r-fix 终态整体随方法走，纯抽方法零行为变更）。
+              return this.releasePlanQueue({ batch: str("batch") || undefined });
             }
-            return { ok: false, error: `未知 queue 子命令: ${sub || "(空)"}（write|list|hold|unhold|release）` };
+            if (sub === "plan") {
+              // v8-M3-S2（PRD §5b/§5c）：计划命令——cron 投影为 one-shot timer 规则链／
+              // 额度恢复阈值 arm quota_recovered 规则；fire 后 executor 闭包放行批次并
+              // 重 arm（见 index.ts）。窗口缺省 22-8（本地时区）＝额度纪律的编排层落点：
+              // 白天备料不自动放行（窗不在场不真＋执行器窗闸双层保证）；谓词层 window
+              // 保持可选正交。P81 预授权档位待用户拍板（PRD 开放 #2）——拍板后在此挂
+              // 确认卡（预授权档位注释挂点，本批不实施）。
+              const batch = str("batch");
+              if (!batch) return { ok: false, error: "plan 须给 --batch <B>（放行批次——cron/quota 计划的载荷位）" };
+              const svc = getWakeupService();
+              if (!svc) return { ok: false, error: "条件唤醒服务未装配（CCR_WAKEUP=0）——plan 不可用" };
+              const wRaw = str("window");
+              let window: { fromHour: number; toHour: number } | undefined;
+              if (wRaw) {
+                const m = /^(\d{1,2})-(\d{1,2})$/.exec(wRaw);
+                const a = m ? parseInt(m[1]!, 10) : NaN;
+                const b = m ? parseInt(m[2]!, 10) : NaN;
+                if (!m || a < 0 || a > 23 || b < 0 || b > 23 || a === b) return { ok: false, error: `--window 须为 0-23 小时对（from-to，from≠to——半开窗 from===to 为空窗；跨午夜合法如 22-8）: "${wRaw}"` };
+                window = { fromHour: a, toHour: b };
+              } else {
+                window = { fromHour: 22, toHour: 8 }; // 缺省 22-8（本地时区）——夜间窗纪律
+              }
+              const cron = str("cron");
+              const quotaPct = p.quota !== undefined ? Number(p.quota) : undefined;
+              if ((cron ? 1 : 0) + (quotaPct !== undefined ? 1 : 0) !== 1) return { ok: false, error: "plan 须且仅须 --cron \"<expr>\" 或 --quota <pct> 其一（定时窗／额度恢复两形态互斥）" };
+              // gid 裁量：显式 --gid 校验在册；缺省从 batch 内首个带 gid 的 queued 项取
+              //（冻结语义随组——挂起组计划同冻，S4 衔接；批内无 gid 项=自由规则不冻结）。
+              let gid = str("gid") || "";
+              if (gid) {
+                if (!findGroup(gid)) return { ok: false, error: `--gid 项目组不存在: ${gid}（核对组 id——org project list / 板面组锚）` };
+              } else {
+                const hit = this.loadPqAudited().find((x) => x.status === "queued" && x.batch === batch && x.gid);
+                gid = hit?.gid ?? "";
+              }
+              try {
+                if (cron) {
+                  const now = Date.now();
+                  const at = nextRunAt(cron, now); // 词表闸＝能算（解析+可达性双验）
+                  const graceH = p.expires_hours !== undefined ? Number(p.expires_hours) : 2;
+                  if (!Number.isFinite(graceH) || graceH < 1 || graceH > 24) return { ok: false, error: "--expires-hours 须为 1..24 整数（放行窗宽限兜底帽）" };
+                  const rule = svc.arm({
+                    predicate: { kind: "timer", at },
+                    action: { kind: "queue-release", batch, cron, window },
+                    chainKey: `plan-cron:${batch}:${cron}`, // F1 配套（r-fix）：计划链键——arm 面同键去重（重复 plan/启动对账补跑的幂等位）
+                    expiresAt: at + graceH * 3_600_000,
+                    ...(gid ? { gid } : {}),
+                    title: `定时放行 ${batch}`,
+                    body: `cron ${cron} → 批次 ${batch} 放行（窗 ${window.fromHour}-${window.toHour}；窗口外 fire 不放行——防白天放行）`,
+                    createdBy: "v8-plan",
+                  });
+                  // 去重态（同批同 cron 链已在位）arm 返回既有链头——响应锚链头真值防「新算 at」误导
+                  const ruleAt = rule.predicate.kind === "timer" ? rule.predicate.at : at;
+                  return { ok: true, data: { rule_id: rule.id, at: ruleAt, expiresAt: rule.expiresAt, gid: rule.gid ?? "", window, hint: ruleAt === at ? `下窗 ${new Date(at).toLocaleString("zh-CN", { hour12: false })}（fire 后自动重 arm 下下窗——计划存续=活规则链）` : `计划已在链上（链头下窗 ${new Date(ruleAt).toLocaleString("zh-CN", { hour12: false })}——同批同 cron 不重复建链）` } };
+                }
+                if (quotaPct === undefined || !Number.isFinite(quotaPct) || quotaPct < 0 || quotaPct > 100) return { ok: false, error: "--quota 须为 0..100 数值（pct5h 回落阈值）" };
+                const flapMs = p.flap_ms !== undefined ? Number(p.flap_ms) : PLAN_FLAP_DEFAULT_MS;
+                if (!Number.isFinite(flapMs) || flapMs < 0) return { ok: false, error: "--flap-ms 须为非负毫秒（防抖窗——防「正在恢复途中 arm 即满足」自反噪声）" };
+                const rule = svc.arm({
+                  predicate: { kind: "quota_recovered", maxPct: quotaPct, window }, // 双层保证其一：谓词窗
+                  action: { kind: "queue-release", batch, window }, // 双层保证其二：执行器窗闸
+                  chainKey: `plan-quota:${batch}`, // F1 配套（r-fix）：计划链键——同上（quota 形按批去重）
+                  triggerAfterMs: flapMs,
+                  expiresAt: Date.now() + 7 * 24 * 3_600_000,
+                  ...(gid ? { gid } : {}),
+                  title: `额度放行 ${batch}`,
+                  body: `pct5h ≤ ${quotaPct}%（窗 ${window.fromHour}-${window.toHour}）→ 批次 ${batch} 放行（批空自动退役）`,
+                  createdBy: "v8-plan",
+                });
+                return { ok: true, data: { rule_id: rule.id, gid: rule.gid ?? "", window, hint: `额度恢复触发（triggerAfterMs=${flapMs}ms 防自反；批次放空后计划退役不重 arm）` } };
+              } catch (e) {
+                return { ok: false, error: `plan arm 失败: ${e instanceof Error ? e.message : String(e)}` };
+              }
+            }
+            return { ok: false, error: `未知 queue 子命令: ${sub || "(空)"}（write|list|hold|unhold|release|plan）` };
           } catch (e) {
             return { ok: false, error: e instanceof Error ? e.message : String(e) };
           }

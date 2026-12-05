@@ -19,11 +19,12 @@ import { EventBus } from "./event-bus.js";
 import { SessionManager } from "./session-manager.js";
 import { startServer, startAcceptanceCloudPoll } from "./ws-server.js";
 import { PatrolModule } from "./patrol.js";
-import { WakeupService, envMs } from "./wakeup.js"; // T1 条件唤醒基建（DEV-43）；envMs=P2-2 装配日志真值收口（与 wakeup.ts 服务腿同源，防 Number()|| 口径分叉）
+import { WakeupService, mkPlanExecutor, envMs } from "./wakeup.js"; // T1 条件唤醒基建（DEV-43）；envMs=P2-2 装配日志真值收口（与 wakeup.ts 服务腿同源，防 Number()|| 口径分叉）；mkPlanExecutor=v8-M3-S2 r-fix executor 编排单源（原闭包内联体抽 wakeup.ts——F2 三刀落位，index 只留装配）
 import { setWakeupService } from "./wakeup-api.js"; // T1：/api/wakeup 消费登记
 import { PrTruthModule } from "./pr-truth.js"; // v8-M3-S3（t-b42f7a20）：pr_checks 谓词的 PR 真值采集腿（独立 5min 档，patrol 族挂档纪律）
 import { pushCloudAlertAll } from "./cloud-push.js"; // P0-3/DL-P1-5：云桥直推外发单口
 import { findGroup, listBoards } from "./projects.js"; // T1 facts：板卡状态谓词数据源；findGroup=S4 组状态探针
+import { loadPlanQueue } from "./plan-queue.js"; // v8-M3-S2：executor 重 arm 腿的批次存活判据（loadPlanQueue；cron 下一窗投影 nextRunAt 随 r-fix 编排体抽 wakeup.ts mkPlanExecutor 单源走）——plan-queue 只依赖 org，无环
 import { appendFileSync } from "node:fs";
 // W-WATCHAGENT（1104 用户令）巡查员 Agent 化：喂料模块（巡查域事实定时摘要→在编巡查员
 // 会话）+ patrol overrides 启动预载（确认卡拍板过的阈值重启后持续生效——预载在前，
@@ -855,6 +856,33 @@ if (process.env.CCR_WAKEUP !== "0" && process.env.CCR_PR_TRUTH !== "0") {
   prTruth.start();
   console.log(`[pr-truth] PR 真值采集腿已装配（5min 档＋相位 50s，单拍上限 8，陈旧阈 2 拍；CCR_PR_TRUTH=0 关；gh 代理=CCR_GH_PROXY 单源）`);
 }
+// v8-M3-S2 装配序修正：QuotaWatchModule 实例化前移到 wakeup 块之前（prTruth :845 先例
+// 同款）——quota_recovered 谓词的 facts 面（payload().pct5h）需在 wakeup 块内闭包引用，
+// 原块在 wakeup 之后＝装配序坑。实例化不建定时器（start 才建），前移零行为变化；开关
+// 语义不变（usageQuota 闸拦拍不拦 start、CCR_QUOTA=0 应急停不 start——两判断留原位尾段）。
+// const 非 let-null：实例化无条件（prTruth 有腿闸故 let-null，本件无此形态）。
+const quotaWatch = new QuotaWatchModule(mgr, {
+  dataDir: cfg.dataDir,
+  reportPath: join(cfg.dataDir, "quota-report.md"),
+  bus,
+  enabled: () => process.env.CCR_QUOTA !== "0" && readPluginConfig().usageQuota,
+  warnPct: () => readQuotaThresholds().warn,
+  stopPct: () => readQuotaThresholds().stop,
+  ...(cfg.cloudUrl
+    ? {
+        cloudPush: (title: string, body: string) => {
+          void pushCloudAlertAll({ cloudUrl: cfg.cloudUrl, cloudToken: cfg.cloudToken, dataDir: cfg.dataDir }, title, body, "critical")
+            .then((r) => {
+              if (r.results.some((x) => !x.ok)) {
+                console.log(`[quota] 云推未全达（${r.targets.length} 目标）：${r.results.map((x) => `${x.status}${x.delivered ? "/dlv" : ""}${x.error ? ":" + x.error : ""}`).join(" ")}`);
+              }
+            })
+            .catch(() => { /* 外发尽力而为（报告行已落盘） */ });
+        },
+      }
+    : {}),
+});
+(globalThis as unknown as { __ccQuotaPayload?: () => unknown }).__ccQuotaPayload = () => quotaWatch.payload();
 // T1 条件唤醒基建（DEV-43）：规则表 data/wakeup-rules.json + 谓词器最小集（会话
 // 状态/板卡状态/通知账积压），事实成立才外发（云桥直推通道）、expires 兜底必触达。
 // DEV-54 装配解耦：本块在 patrol 闸外（wakeup 对 PatrolModule 零运行时依赖——
@@ -866,6 +894,12 @@ if (process.env.CCR_WAKEUP !== "0" && process.env.CCR_PR_TRUTH !== "0") {
 //（CCR_WAKEUP_RETRY_MS，缺省 24h）。云桥禁用时外发腿报通道缺席（permanent——
 // 首拍即放弃必达转报告行：规则照评照记账，触达面降级但不静默）。
 if (process.env.CCR_WAKEUP !== "0") {
+  // v8-M3-S2：报告单口（report 选项与 executor 闭包共用——同文件同格式）
+  const wakeupReportAppend = (line: string) => {
+    try {
+      appendFileSync(join(cfg.dataDir, "wakeup-report.md"), `[${new Date().toLocaleString("zh-CN", { hour12: false })}] ${line}\n`);
+    } catch { /* 报告尽力而为 */ }
+  };
   const wakeupSvc = new WakeupService({
     dataDir: cfg.dataDir,
     push: async (title, body, level) => {
@@ -883,6 +917,10 @@ if (process.env.CCR_WAKEUP !== "0") {
       // v8-M3-S3：pr_checks 事实面（采集腿缺席/腿关/数据陈旧=空集→谓词恒 false，
       // fail-open 不炸——wakeup-api 词表照收 pr_checks 规则，等腿恢复自然可触发）
       ...(prTruth ? prTruth.truthFacts() : { prChecks: [], prDispatchUrl: {} as Record<string, string> }),
+      // v8-M3-S2：额度事实面——QuotaWatch payload 数值切片（探针关/未装配/取数失败
+      // →pct5h null→quota_recovered 恒 false，fail-open；token 原文不出 quota-watch
+      // 内存，此处只消费 pct5h 数值面——quota-watch :5-9 军规同款）。
+      quota: (() => { const qp = quotaWatch.payload(); return { pct5h: qp?.pct5h ?? null }; })(),
       sessions: mgr.snapshot().map((s) => ({ sessionId: s.session_id, status: s.status, external: !!s.external })),
       // v8-M2 E2 事实面升格：id 一等字段直传（entry_id 精确键的匹配面）；M1 弱锚
       // 「text｜id」拼接退役（事实文本回纯 text——期望规则已切 entryId 等值锚，不再
@@ -900,6 +938,23 @@ if (process.env.CCR_WAKEUP !== "0") {
         appendFileSync(join(cfg.dataDir, "wakeup-report.md"), `[${new Date().toLocaleString("zh-CN", { hour12: false })}] ${line}\n`);
       } catch { /* 报告尽力而为 */ }
     },
+    // v8-M3-S2（t-ff4962f5）：executor 放行腿——fire 且带 action 的规则执行（tick 内
+    // dirty-save 后、E4 注入腿前——P2-1 对齐；E4 三闸不辖本腿）。r-fix（t-841671fc）：
+    // 编排体抽 wakeup.ts mkPlanExecutor 单源（原闭包内联体——三分支行为不变＋F2 三刀
+    // ＋F1 启动对账补跑复用同腿；index 只留装配，测试/演练直驱真实现零复刻漂移）。
+    // 序：①窗闸（窗外不 release）②releasePlanQueue（编排单点）③重 arm（cron→下一窗
+    // timer；quota 批未空同形续期/批空退役；timer 无 cron＝one-shot 终态退场——F2a）。
+    // arm 失败（如 S4 冻结组拒收）catch 进报告「计划暂停」——链断即计划亡（有声不
+    // 静默），恢复=重新 org queue plan；崩溃窗残骸由启动对账腿接管（F1）。
+    executor: mkPlanExecutor({
+      releasePlanQueue: (o) => mgr.releasePlanQueue(o),
+      batchAlive: (batch) => loadPlanQueue().some((x) => x.status === "queued" && (!batch || x.batch === batch)),
+      report: wakeupReportAppend,
+      svc: () => wakeupSvc,
+    }),
+    // F1（r-fix，C P2）：启动对账审计腿——崩溃窗残骸补跑的 RECONCILED-* 审计帧入
+    // 事件流/镜像账（服务层无审计通道，回调注入——emitChainAudit 尽力而为不阻断）。
+    reconcileAudit: (line) => { try { mgr.emitChainAudit("wakeup-reconcile", line); } catch { /* 审计尽力而为 */ } },
     // v8-M1 E1 wake-session 外发腿：wake=pm/both 规则 fire → 唤醒卡注入 Leader
     //（mgr.injectWakeupCard：external→bridge.extInput／托管→resumeAgent 双路径先例
     // 复用；抛错回落手机腿兜底——双投先到先投）。频控同目标 ≥60s
@@ -971,33 +1026,8 @@ if (process.env.CCR_WATCH_FEED !== "0" && process.env.CCR_PATROL !== "0" && read
 // DEV-126②：usageQuota 闸语义=拦拍不拦定时器（闸开热启/闸关重开即恢复，均无需
 // 重启）；CCR_QUOTA=0 才是「不 start」的应急停。
 {
-  const quotaWatch = new QuotaWatchModule(mgr, {
-    dataDir: cfg.dataDir,
-    reportPath: join(cfg.dataDir, "quota-report.md"),
-    bus,
-    enabled: () => process.env.CCR_QUOTA !== "0" && readPluginConfig().usageQuota,
-    warnPct: () => readQuotaThresholds().warn,
-    stopPct: () => readQuotaThresholds().stop,
-    ...(cfg.cloudUrl
-      ? {
-          cloudPush: (title: string, body: string) => {
-            void pushCloudAlertAll({ cloudUrl: cfg.cloudUrl, cloudToken: cfg.cloudToken, dataDir: cfg.dataDir }, title, body, "critical")
-              .then((r) => {
-                if (r.results.some((x) => !x.ok)) {
-                  console.log(`[quota] 云推未全达（${r.targets.length} 目标）：${r.results.map((x) => `${x.status}${x.delivered ? "/dlv" : ""}${x.error ? ":" + x.error : ""}`).join(" ")}`);
-                }
-              })
-              .catch(() => { /* 外发尽力而为（报告行已落盘） */ });
-          },
-        }
-      : {}),
-  });
-  (globalThis as unknown as { __ccQuotaPayload?: () => unknown }).__ccQuotaPayload = () => quotaWatch.payload();
-  // DEV-126② 开关不对称修复：usageQuota 闸只拦拍不拦 start（cycleOnce 首行 enabled()
-  // 整拍 no-op、payload=null），闸关启动也建定时器——运行时重开即恢复，设置卡「重开
-  // 即恢复，无需重启 relay」的既有承诺对「启动时闸关」形态也成立（旧形态此处不
-  // start，重开无唤醒路径，须重启）。仅 CCR_QUOTA=0 应急停不 start（kill-switch
-  // 语义：连采集拍都不跑）。
+  // v8-M3-S2：实例化已前移到 wakeup 块之前（装配序修正——quota_recovered facts 面）；
+  // 本块只留 start＋闸语义（DEV-126② 拦拍不拦 start；CCR_QUOTA=0 应急停不 start）。
   if (process.env.CCR_QUOTA !== "0") {
     quotaWatch.start();
     if (!readPluginConfig().usageQuota) console.log("[quota] usageQuota 闸关——定时器待命（设置页重开即恢复，无需重启 relay）");

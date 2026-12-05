@@ -1494,8 +1494,50 @@ print(json.dumps(d,ensure_ascii=False))
 PY
 )"
         ;;
+      plan)
+        # v8-M3-S2（t-ff4962f5）：计划命令——cron 投影 timer 规则链／额度恢复阈值规则；
+        # fire 后 executor 放行批次并重 arm（服务面）。--window 缺省 22-8（夜间窗纪律）。
+        # F5（r-fix，C P3，t-841671fc）：七 flag 缺值守卫——悬空 flag（末位无值）旧裸
+        # shift 2 在 set -u 下是「\$2: unbound variable」密码学错误（隔离复刻不带 set -u
+        # 时是死循环）；具名响亮报错退出，勿再犯（write/release/hold case 同病面留排产）。
+        pcron=""; pquota=""; pbatch=""; pwin=""; pexp=""; pflap=""; pgid=""
+        while [ \$# -ge 1 ]; do
+          case "\$1" in
+            --cron) [ \$# -ge 2 ] || { echo "queue plan: --cron 缺值（flag 须带一个 cron 表达式参数）" >&2; exit 1; }; pcron="\$2"; shift 2 ;;
+            --quota) [ \$# -ge 2 ] || { echo "queue plan: --quota 缺值（flag 须带一个 0-100 数值参数）" >&2; exit 1; }; pquota="\$2"; shift 2 ;;
+            --batch) [ \$# -ge 2 ] || { echo "queue plan: --batch 缺值（flag 须带一个批次名参数）" >&2; exit 1; }; pbatch="\$2"; shift 2 ;;
+            --window) [ \$# -ge 2 ] || { echo "queue plan: --window 缺值（flag 须带一个 from-to 小时对参数，如 22-8）" >&2; exit 1; }; pwin="\$2"; shift 2 ;;
+            --expires-hours) [ \$# -ge 2 ] || { echo "queue plan: --expires-hours 缺值（flag 须带一个 1-24 整数参数）" >&2; exit 1; }; pexp="\$2"; shift 2 ;;
+            --flap-ms) [ \$# -ge 2 ] || { echo "queue plan: --flap-ms 缺值（flag 须带一个非负毫秒参数）" >&2; exit 1; }; pflap="\$2"; shift 2 ;;
+            --gid) [ \$# -ge 2 ] || { echo "queue plan: --gid 缺值（flag 须带一个项目组 id 参数）" >&2; exit 1; }; pgid="\$2"; shift 2 ;;
+            *) echo "queue plan: 未知参数: \$1（可用 flag: --cron/--quota/--batch/--window/--expires-hours/--flap-ms/--gid——--cron 与 --quota 互斥）" >&2; exit 1 ;;
+          esac
+        done
+        body="\$(python3 - "\$pcron" "\$pquota" "\$pbatch" "\$pwin" "\$pexp" "\$pflap" "\$pgid" <<'PY'
+import json, sys
+d={"action":"plan-queue","sub":"plan"}
+if sys.argv[1]: d["cron"]=sys.argv[1]
+if sys.argv[2]:
+    try: d["quota"]=int(float(sys.argv[2]))
+    except Exception:
+        print("quota 必须是数值: "+sys.argv[2], file=sys.stderr); sys.exit(1)
+if sys.argv[3]: d["batch"]=sys.argv[3]
+if sys.argv[4]: d["window"]=sys.argv[4]
+if sys.argv[5]:
+    try: d["expires_hours"]=int(sys.argv[5])
+    except Exception:
+        print("expires-hours 必须是整数: "+sys.argv[5], file=sys.stderr); sys.exit(1)
+if sys.argv[6]:
+    try: d["flap_ms"]=int(sys.argv[6])
+    except Exception:
+        print("flap-ms 必须是整数: "+sys.argv[6], file=sys.stderr); sys.exit(1)
+if sys.argv[7]: d["gid"]=sys.argv[7]
+print(json.dumps(d,ensure_ascii=False))
+PY
+)"
+        ;;
       *)
-        echo "未知 queue 子命令: \$qcmd（write|list|hold|unhold|release）" >&2; exit 1
+        echo "未知 queue 子命令: \$qcmd（write|list|hold|unhold|release|plan）" >&2; exit 1
         ;;
     esac
     ;;

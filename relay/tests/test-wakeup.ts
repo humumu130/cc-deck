@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import {
   evaluateWakeup, loadWakeupRules, saveWakeupRules, newWakeupRule, WakeupService,
   evaluateS1Convergence, expectationArmParams, EXPECT_RULE_CREATED_BY, envMs, envCount, partitionWakeBatch,
+  mkPlanExecutor,
   type WakeupFacts, type WakeupRule, type WakeBatchItem, type WakeupPredicate,
 } from "../src/wakeup.js";
 import { armWakeupFromHttp, setWakeupService } from "../src/wakeup-api.js";
@@ -34,6 +35,7 @@ import { SessionManager } from "../src/session-manager.js";
 // listBoards，冻结探针/推导器用）＋S3 的 type DispatchEntry 与 pr-truth 采集腿导入。
 import { createGroup, setGroupStatus, findGroup, listBoards, loadBoard, upsertBoardEntry, setLightConfirmTrusted, listPendingConfirms, decideConfirm } from "../src/projects.js";
 import { readDispatchLog, type DispatchEntry } from "../src/org.js";
+import { enqueueItem, savePlanQueue, loadPlanQueue, nextRunAt, PLAN_FLAP_DEFAULT_MS } from "../src/plan-queue.js"; // v8-M3-S2：plan 命令/抽方法对照组；r-fix 增 PLAN_FLAP_DEFAULT_MS（F2b 下钳常量同源断言）
 // ---- v8-M3-S3（t-b42f7a20）：pr_checks 谓词＋pr-truth 采集腿 ----
 import {
   ciOfRollup, parsePrViewJson, prTruthChecks, collectPrTruthTargets, freshPrTruthChecks,
@@ -1682,6 +1684,284 @@ async function fzMain() {
   }
 }
 await fzMain();
+
+// ===== S2 组（v8-M3，t-ff4962f5）：timer＋quota_recovered 谓词＋executor 放行腿＋plan 命令 =====
+async function s2Main() {
+  const EMPTY_FACTS: WakeupFacts = { sessions: [], boardEntries: [], boardGroups: [], notificationPending: 0 };
+  const quotaFacts = (pct5h: number | null): WakeupFacts => ({ ...EMPTY_FACTS, quota: { pct5h } });
+  const mkRule = (predicate: WakeupPredicate) => newWakeupRule({ predicate, title: "S2", body: "b", createdBy: "s2" });
+  const localMs = (h: number, mi = 0) => new Date(2026, 5, 15, h, mi, 0, 0).getTime();
+
+  console.log("S2 谓词面（timer＋quota_recovered——evaluateWakeup 纯函数）");
+  {
+    const now = Date.now();
+    ok(evaluateWakeup({ ...mkRule({ kind: "timer", at: now - 1_000 }) }, EMPTY_FACTS, now).action === "fire", "S2P-1 timer at 过去→fire");
+    ok(evaluateWakeup({ ...mkRule({ kind: "timer", at: now + 60_000 }) }, EMPTY_FACTS, now).action === "wait", "S2P-2 timer at 未来→wait");
+    ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60 }) }, quotaFacts(null), now).action === "wait", "S2Q-1 quota pct5h=null 恒 false（探针缺席/取数失败——fail-open 宁可漏）");
+    ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60 }) }, quotaFacts(55), now).action === "fire", "S2Q-2 pct5h≤maxPct→fire（有值即真——链路锚②）");
+    ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60 }) }, quotaFacts(61), now).action === "wait", "S2Q-3 pct5h>maxPct→wait");
+    ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60, window: { fromHour: 22, toHour: 8 } }) }, quotaFacts(50), localMs(23, 30)).action === "fire", "S2Q-4 跨午夜窗 22→8：23:30 在窗内→fire");
+    ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60, window: { fromHour: 22, toHour: 8 } }) }, quotaFacts(50), localMs(12)).action === "wait", "S2Q-5 跨午夜窗 22→8：正午 12 点窗外→wait（白天备料不放行）");
+    ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60 }) }, quotaFacts(50), localMs(12)).action === "fire", "S2Q-6 window 缺席恒真（正午也真——窗策略缺省在 plan 命令层，谓词层正交）");
+    ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60, window: { fromHour: 8, toHour: 22 } }) }, quotaFacts(50), localMs(9)).action === "fire", "S2Q-7 顺向窗 8-22：9 点在窗内→fire（含跨午夜外另一形态）");
+  }
+
+  console.log("S2 arm 互斥闸（timer×triggerAfterMs）");
+  {
+    const DATA = mkdtempSync(join(tmpdir(), "ccr-s2-arm-"));
+    const svc = new WakeupService({ dataDir: DATA, push: async () => ({ delivered: true }), facts: () => EMPTY_FACTS });
+    let armErr = "";
+    try { svc.arm({ predicate: { kind: "timer", at: Date.now() + 60_000 }, triggerAfterMs: 5_000, title: "t", body: "b", createdBy: "s2" }); }
+    catch (e) { armErr = e instanceof Error ? e.message : String(e); }
+    ok(armErr.includes("互斥"), `S2P-3 timer+triggerAfterMs arm 拒（at 本身即时刻——误配反压合法触发）（实得「${armErr.slice(0, 30)}」）`);
+    rmSync(DATA, { recursive: true, force: true });
+    // HTTP 面（v8-M3-S2）：rule_action 键（顶层 action=路由字段，撞名教训在闸注释）＋
+    // timer×triggerAfterMs HTTP 早拒。
+    const hOk = armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, rule_action: { kind: "queue-release", batch: "b1", window: { fromHour: 22, toHour: 8 } } });
+    ok(hOk.ok && hOk.rule?.action?.kind === "queue-release" && hOk.rule.action.batch === "b1" && hOk.rule.action.window?.fromHour === 22, "S2H-1 HTTP rule_action 合法透传（路由 action 与规则动作撞名分离）");
+    ok(!armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, triggerAfterMs: 5_000 }).ok, "S2H-2 HTTP timer×triggerAfterMs 早拒（service.arm 同闸双保险）");
+    ok(!armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "quota_recovered", maxPct: 60, window: { fromHour: 9, toHour: 9 } } }).ok, "S2H-3 HTTP quota window from==to 空窗拒");
+  }
+
+  console.log("S2 executor 放行腿（tick 内 dirty-save 后执行——P2-1 序）");
+  {
+    const DATA = mkdtempSync(join(tmpdir(), "ccr-s2-exec-"));
+    let calls = 0;
+    const svc = new WakeupService({
+      dataDir: DATA, push: async () => ({ delivered: true }), facts: () => EMPTY_FACTS,
+      executor: (rule) => { calls++; void rule; },
+    });
+    svc.arm({ predicate: { kind: "timer", at: Date.now() - 1_000 }, action: { kind: "queue-release", batch: "b1" }, title: "t1", body: "b", createdBy: "s2" });
+    await svc.tick();
+    ok(calls === 1, `S2EX-1 action 规则 fire→executor 恰调一次（实得 ${calls}）`);
+    ok(loadWakeupRules(DATA).find((r) => r.action)?.state === "fired", "S2EX-1b action 规则终态 fired 落盘");
+    svc.arm({ predicate: { kind: "timer", at: Date.now() - 1_000 }, title: "t2", body: "b", createdBy: "s2" }); // 无 action
+    await svc.tick();
+    ok(calls === 1, `S2EX-2 无 action 规则 fire→executor 不调（计数仍 1，实得 ${calls}）`);
+    // EX-3：executor 抛错→tick 不炸＋执行时刻规则已 fired 落盘（P2-1：executor 在 save 后）
+    const DATA2 = mkdtempSync(join(tmpdir(), "ccr-s2-exec2-"));
+    let sawState = "";
+    const svc2 = new WakeupService({
+      dataDir: DATA2, push: async () => ({ delivered: true }), facts: () => EMPTY_FACTS,
+      executor: () => { sawState = String(loadWakeupRules(DATA2).find((r) => r.action)?.state ?? "?"); throw new Error("executor 炸了（演练）"); },
+    });
+    svc2.arm({ predicate: { kind: "timer", at: Date.now() - 1_000 }, action: { kind: "queue-release" }, title: "t3", body: "b", createdBy: "s2" });
+    const t3 = await svc2.tick(); // 不炸即过
+    ok(sawState === "fired", `S2EX-3a executor 被调时规则已 fired 落盘（P2-1 序——实得 ${sawState}）`);
+    ok(t3.fired === 1 && loadWakeupRules(DATA2).find((r) => r.action)?.state === "fired", "S2EX-3b executor 抛错→tick 不炸＋fired 态保持");
+    rmSync(DATA, { recursive: true, force: true });
+    rmSync(DATA2, { recursive: true, force: true });
+  }
+
+  console.log("S2 plan 命令面（orgAction plan-queue plan sub——真 SessionManager 装配链）");
+  {
+    const fx = mkG();
+    try {
+      const svc = new WakeupService({
+        dataDir: fx.DATA, push: async () => ({ delivered: true }),
+        facts: () => EMPTY_FACTS, report: () => {},
+        groupStatus: (gid) => { const g = findGroup(gid); return g ? { status: g.status, frozenSince: g.status === "parked" ? g.parked_at : g.archived_at } : undefined; },
+        deriveGid: () => undefined,
+      });
+      setWakeupService(svc);
+      // PC-1：--cron 形状（at=nextRunAt＋action.cron/batch/window＋expiresAt=at+2h 缺省宽限）
+      const r1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 0 * * *", batch: "夜测" }) as { ok: boolean; data?: { rule_id: string; at: number }; error?: string };
+      ok(r1.ok, `S2PC-1a plan --cron 过（${r1.ok ? "" : r1.error}）`);
+      const rule1 = loadWakeupRules(fx.DATA).find((r) => r.id === (r1 as { data: { rule_id: string } }).data?.rule_id);
+      const expAt = nextRunAt("30 0 * * *", Date.now());
+      // A-P3（r-fix）：orgAction 内部与断言处两次 Date.now() 各自取时——跨分钟边界时 at 差
+      // 60s 偶发红；放宽 ±60s 容差（1d 锚 rule 自身 at 精确断言——宽限是 at 的确定函数）。
+      const rule1At = rule1?.predicate.kind === "timer" ? rule1.predicate.at : NaN;
+      ok(!!rule1 && rule1.predicate.kind === "timer" && Math.abs(rule1At - expAt) <= 60_000, `S2PC-1b predicate=timer(at=nextRunAt 下一窗；±60s 取时容差——实得 Δ=${Math.abs(rule1At - expAt)}ms)`);
+      ok(!!rule1?.action && rule1.action.kind === "queue-release" && rule1.action.cron === "30 0 * * *" && rule1.action.batch === "夜测", "S2PC-1c action 载荷落位（cron/batch）");
+      ok(!!rule1?.action?.window && rule1.action.window.fromHour === 22 && rule1.action.window.toHour === 8, "S2PC-3 --window 缺省 22-8 落位（夜间窗纪律——编排层缺省）");
+      ok(!!rule1 && rule1.predicate.kind === "timer" && rule1.expiresAt === rule1.predicate.at + 2 * 3_600_000, `S2PC-1d expiresAt=at+2h 缺省宽限（锚 rule 自身 at——取时容差随 1b）`);
+      // PC-2：--quota 形状（谓词窗+执行器窗双层＋triggerAfterMs 防抖缺省 10min）
+      const r2 = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: 60, batch: "额度批" }) as { ok: boolean; data?: { rule_id: string }; error?: string };
+      ok(r2.ok, `S2PC-2a plan --quota 过（${r2.ok ? "" : r2.error}）`);
+      const rule2 = loadWakeupRules(fx.DATA).find((r) => r.id === r2.data?.rule_id);
+      ok(rule2?.predicate.kind === "quota_recovered" && rule2.predicate.maxPct === 60 && rule2.predicate.window?.fromHour === 22 && rule2.predicate.window?.toHour === 8, "S2PC-2b predicate=quota_recovered(60, 窗 22-8)——双层保证其一");
+      ok(rule2?.action?.window?.fromHour === 22 && rule2?.action?.window?.toHour === 8, "S2PC-2c action.window 同窗——双层保证其二（执行器窗闸）");
+      ok(rule2?.triggerAfterMs === 10 * 60_000, `S2PC-2d triggerAfterMs 防抖缺省 10min（实得 ${rule2?.triggerAfterMs}）`);
+      ok(!!rule2?.expiresAt && rule2.expiresAt > Date.now() + 6 * 24 * 3_600_000, "S2PC-2e expiresAt 缺省 7 天兜底");
+      // PC-4：cron+quota 双给拒
+      const r3 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 0 * * *", quota: 60, batch: "x" }) as { ok: boolean; error?: string };
+      ok(!r3.ok && !!r3.error?.includes("其一"), `S2PC-4 cron+quota 双给拒（${r3.error?.slice(0, 30)}）`);
+      const r4 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 0 * * *", batch: "x", window: "9-9" }) as { ok: boolean; error?: string };
+      ok(!r4.ok && !!r4.error?.includes("window"), `S2PC-5 窗 from==to 空窗拒（${r4.error?.slice(0, 36)}）`);
+      // W1：抽方法对照——case release sub 走 releasePlanQueue 全链（S1 五 sub 行为零变面）
+      savePlanQueue([
+        ...enqueueItem([], { slug: "s2-w1a", title: "W1a", anchor: fx.ANCHOR, brief: "## 任务步骤\n1. 见 relay/src/org.ts:1。\n## 验收点\n- ok", gid: fx.gid, batch: "夜测" }, Date.now()).items,
+        ...enqueueItem([], { slug: "s2-w1b", title: "W1b", anchor: fx.ANCHOR, brief: "## 任务步骤\n1. 见 relay/src/org.ts:1。\n## 验收点\n- ok", gid: fx.gid, batch: "夜测" }, Date.now()).items,
+      ]);
+      const rel = fx.mgr.orgAction("plan-queue", { sub: "release", batch: "夜测" }) as { ok: boolean; data?: { released: number; skipped: number; failed: number } };
+      const after = loadPlanQueue();
+      ok(rel.ok && rel.data?.released === 2 && rel.data?.skipped === 0 && rel.data?.failed === 0, `S2W-1 orgAction release sub→releasePlanQueue 全链（released=${rel.data?.released}——抽方法纯重构零行为变更）`);
+      ok(after.find((x) => x.slug === "s2-w1a")?.status === "dispatched" && after.find((x) => x.slug === "s2-w1b")?.status === "dispatched", "S2W-2 双单 dispatched 落队列（同锚双 gid 单批放行——r-fix 终态随方法走）");
+    } finally {
+      setWakeupService(null as unknown as WakeupService);
+      fx.cleanup();
+    }
+  }
+
+  // ---------- S2R（r-fix，t-841671fc）：F1 启动对账＋F2 风暴收口＋chainKey 去重＋F6 强转拒 ----------
+  // executor 走 wakeup.ts mkPlanExecutor 真实现（单源直驱——非复刻，B P3-1 证据口径收口）；
+  // releasePlanQueue/batchAlive 注入桩（放行编排链由 drill 与 S2W 组覆盖）。
+  console.log("S2R r-fix（F1 启动对账＋F2 风暴收口＋chainKey 去重＋F6 强转拒）");
+  {
+    const mkExecSvc = (D: string, rep: string[], opts: { facts?: () => WakeupFacts; now?: () => number } = {}) => {
+      const holder: { svc?: WakeupService } = {};
+      const rel: { calls: number; lastBatch: string } = { calls: 0, lastBatch: "" };
+      const alive: { flag: boolean } = { flag: true };
+      const svc = new WakeupService({
+        dataDir: D, push: async () => ({ delivered: true }), facts: opts.facts ?? (() => EMPTY_FACTS),
+        ...(opts.now ? { now: opts.now } : {}),
+        report: (l) => rep.push(l),
+        executor: mkPlanExecutor({
+          releasePlanQueue: (o) => { rel.calls++; rel.lastBatch = o.batch ?? "*"; return { ok: true, data: { released: 0, failed: 0, skipped: 0 } }; },
+          batchAlive: () => alive.flag,
+          report: (l) => rep.push(l),
+          svc: () => holder.svc!,
+        }),
+      });
+      holder.svc = svc;
+      return { svc, rel, alive };
+    };
+
+    console.log("  F2a timer 无 cron＝one-shot 收口");
+    {
+      const D = mkdtempSync(join(tmpdir(), "ccr-s2r-f2a-"));
+      const rep: string[] = [];
+      const { svc } = mkExecSvc(D, rep);
+      svc.arm({ predicate: { kind: "timer", at: Date.now() - 1_000 }, action: { kind: "queue-release", batch: "f2a" }, title: "R-f2a", body: "b", createdBy: "s2r" });
+      await svc.tick();
+      await svc.tick();
+      await svc.tick();
+      const rules = loadWakeupRules(D);
+      ok(rules.filter((r) => r.title === "R-f2a" && r.state === "fired").length === 1, `S2R-F2a-1 timer 无 cron 3 tick 只 1 fire（旧=每拍 1 fire 滚雪球——C 演练 A：3 tick 3 fire，实得 ${rules.filter((r) => r.title === "R-f2a" && r.state === "fired").length}）`);
+      ok(rules.filter((r) => r.title === "R-f2a" && r.state === "armed").length === 0, "S2R-F2a-2 无 armed 尾（one-shot 终态退场——旧恒余 1 尾跨重启存续）");
+      ok(rep.some((l) => l.startsWith("EXECUTOR-ONESHOT")), "S2R-F2a-3 EXECUTOR-ONESHOT 有声退场（不静默）");
+      ok(rules.find((r) => r.title === "R-f2a")?.actionDoneAt !== undefined, "S2R-F2a-4 动作腿完成标记落盘（actionDoneAt——F1 对账判据位）");
+      rmSync(D, { recursive: true, force: true });
+    }
+
+    console.log("  F2b quota 重 arm 防抖下钳（缺席/≤0→600_000）");
+    {
+      const D = mkdtempSync(join(tmpdir(), "ccr-s2r-f2b-"));
+      const rep: string[] = [];
+      const quotaFacts = (): WakeupFacts => ({ ...EMPTY_FACTS, quota: { pct5h: 50 } });
+      const { svc, alive } = mkExecSvc(D, rep, { facts: quotaFacts });
+      alive.flag = true;
+      // 缺席形（HTTP 面可省——C 演练 A2 构造）
+      svc.arm({ predicate: { kind: "quota_recovered", maxPct: 80 }, action: { kind: "queue-release", batch: "f2b" }, title: "R-f2b", body: "b", createdBy: "s2r" });
+      await svc.tick();
+      let succ = loadWakeupRules(D).find((r) => r.title === "R-f2b" && r.state === "armed");
+      ok(succ?.triggerAfterMs === PLAN_FLAP_DEFAULT_MS, `S2R-F2b-1 triggerAfterMs 缺席→重 arm 钳 ${PLAN_FLAP_DEFAULT_MS}ms（旧=undefined 每拍 fire，实得 ${succ?.triggerAfterMs}）`);
+      // ≤0 形（显式零）
+      svc.arm({ predicate: { kind: "quota_recovered", maxPct: 80 }, action: { kind: "queue-release", batch: "f2b0" }, triggerAfterMs: 0, title: "R-f2b0", body: "b", createdBy: "s2r" });
+      await svc.tick();
+      succ = loadWakeupRules(D).find((r) => r.title === "R-f2b0" && r.state === "armed");
+      ok(succ?.triggerAfterMs === PLAN_FLAP_DEFAULT_MS, `S2R-F2b-2 triggerAfterMs=0→重 arm 同钳（防抖下钳含显式零，实得 ${succ?.triggerAfterMs}）`);
+      rmSync(D, { recursive: true, force: true });
+    }
+
+    console.log("  F2c action.window 并入重 arm 谓词（窗外不再 fire）");
+    {
+      const D = mkdtempSync(join(tmpdir(), "ccr-s2r-f2c-"));
+      const rep: string[] = [];
+      // 钉死正午 12 点（22-8 窗外）——谓词走 opts.now、执行器窗闸走 Date.now（F8 测试缝），
+      // 两处同钉（drill C 先例）
+      const noon = new Date(2026, 5, 15, 12, 0, 0).getTime();
+      const realNow = Date.now;
+      Date.now = () => noon;
+      const quotaFacts = (): WakeupFacts => ({ ...EMPTY_FACTS, quota: { pct5h: 50 } });
+      const { svc, alive } = mkExecSvc(D, rep, { facts: quotaFacts, now: () => noon });
+      alive.flag = true;
+      svc.arm({ predicate: { kind: "quota_recovered", maxPct: 80 }, action: { kind: "queue-release", batch: "f2c", window: { fromHour: 22, toHour: 8 } }, title: "R-f2c", body: "b", createdBy: "s2r" });
+      await svc.tick(); // 谓词无窗→fire；执行器窗闸拒（12 时不在 22-8）→SKIPPED＋重 arm（窗并入）
+      const succ = loadWakeupRules(D).find((r) => r.title === "R-f2c" && r.state === "armed");
+      ok(!!succ && succ.predicate.kind === "quota_recovered" && succ.predicate.window?.fromHour === 22 && succ.predicate.window.toHour === 8, "S2R-F2c-1 重 arm 谓词带窗（原谓词无窗＋action.window 在场→并入——B P2-1 通知循环面收口）");
+      ok(rep.some((l) => l.startsWith("EXECUTOR-SKIPPED")), "S2R-F2c-2 窗外首 fire 被 SKIPPED（不 release）");
+      await svc.tick(); // 后继谓词窗外恒 false→不 fire 不 SKIPPED（循环面消）
+      ok(rep.filter((l) => l.startsWith("EXECUTOR-SKIPPED")).length === 1 && loadWakeupRules(D).filter((r) => r.title === "R-f2c" && r.state === "fired").length === 1, "S2R-F2c-3 第二拍零 fire 零 SKIPPED（旧=窗外每拍 fire→SKIPPED→手机推送循环）");
+      ok(succ?.state === "armed", "S2R-F2c-4 后继保持 armed（链不死——窗内自愈再放行）");
+      Date.now = realNow;
+      rmSync(D, { recursive: true, force: true });
+    }
+
+    console.log("  F1 启动对账腿（崩溃窗残骸接管）");
+    {
+      const D = mkdtempSync(join(tmpdir(), "ccr-s2r-f1-"));
+      // svc1 无 executor：tick 落盘 fired＝「save 后 executor 前崩溃」的盘态精确等价（C 演练 B）
+      const rep1: string[] = [];
+      const svc1 = new WakeupService({ dataDir: D, push: async () => ({ delivered: true }), facts: () => EMPTY_FACTS, report: (l) => rep1.push(l) });
+      svc1.arm({ predicate: { kind: "timer", at: Date.now() - 1_000 }, action: { kind: "queue-release", batch: "f1", cron: "*/5 * * * *" }, expiresAt: Date.now() + 3_600_000, title: "R-f1", body: "b", createdBy: "s2r" });
+      await svc1.tick();
+      ok(loadWakeupRules(D).find((r) => r.title === "R-f1")?.state === "fired", "S2R-F1-0 前置：svc1 落盘 fired、executor 未跑（崩溃残骸盘态）");
+      // svc2「重启」：带 executor＋审计钩子，启动对账接管
+      const rep2: string[] = [];
+      const audit: string[] = [];
+      const holder: { svc?: WakeupService } = {};
+      const svc2 = new WakeupService({
+        dataDir: D, push: async () => ({ delivered: true }), facts: () => EMPTY_FACTS, report: (l) => rep2.push(l),
+        reconcileAudit: (l) => audit.push(l),
+        executor: mkPlanExecutor({
+          releasePlanQueue: () => ({ ok: true, data: { released: 0, failed: 0, skipped: 0 } }),
+          batchAlive: () => true,
+          report: (l) => rep2.push(l),
+          svc: () => holder.svc!,
+        }),
+      });
+      holder.svc = svc2;
+      const recon = svc2.reconcileFiredOnBoot();
+      ok(recon.length === 1, `S2R-F1-1 残骸识别（fired＋predicate＋action＋无标记——实得 ${recon.length}）`);
+      ok(rep2.some((l) => l.startsWith("RECONCILED-START")) && rep2.some((l) => l.startsWith("RECONCILED-EXECUTOR")), "S2R-F1-2 补跑有声（RECONCILED-START/EXECUTOR 报告行——旧=零接管零痕迹计划静默亡）");
+      ok(audit.length >= 2, `S2R-F1-3 审计帧先行（reconcileAudit 钩子 RECONCILED-* ≥2 帧——实得 ${audit.length}）`);
+      ok(loadWakeupRules(D).find((r) => r.title === "R-f1")?.actionDoneAt !== undefined, "S2R-F1-4 补跑后标记落盘（幂等位闭合）");
+      ok(loadWakeupRules(D).some((r) => r.state === "armed" && r.predicate.kind === "timer" && r.chainKey === undefined), "S2R-F1-5 补跑含重 arm（cron 形链接管续期——armed timer 后继在位）");
+      ok(svc2.reconcileFiredOnBoot().length === 0, "S2R-F1-6 二次对账零残骸（幂等不循环重放）");
+      // armed 态不进对账（照旧 EXPIRED 兜底）
+      svc2.arm({ predicate: { kind: "timer", at: Date.now() + 3_600_000 }, title: "R-f1-armed", body: "b", createdBy: "s2r" });
+      ok(svc2.reconcileFiredOnBoot().length === 0, "S2R-F1-7 armed 态不进对账（F1 只辖 fired 残骸——armed 照旧 EXPIRED 兜底）");
+      rmSync(D, { recursive: true, force: true });
+    }
+
+    console.log("  chainKey 同链去重（F1 配套防双投）");
+    {
+      const D = mkdtempSync(join(tmpdir(), "ccr-s2r-ck-"));
+      const rep: string[] = [];
+      const svc = new WakeupService({ dataDir: D, push: async () => ({ delivered: true }), facts: () => EMPTY_FACTS, report: (l) => rep.push(l) });
+      const key = "plan-cron:ckb:*/5 * * * *";
+      const r1 = svc.arm({ predicate: { kind: "timer", at: Date.now() + 300_000 }, action: { kind: "queue-release", batch: "ckb", cron: "*/5 * * * *" }, chainKey: key, title: "R-ck", body: "b", createdBy: "s2r" });
+      const r2 = svc.arm({ predicate: { kind: "timer", at: Date.now() + 400_000 }, action: { kind: "queue-release", batch: "ckb", cron: "*/5 * * * *" }, chainKey: key, title: "R-ck-dup", body: "b", createdBy: "s2r" });
+      ok(r1.id === r2.id, "S2R-CK-1 同键 arm 返回既有链头（不新建）");
+      ok(loadWakeupRules(D).length === 1, `S2R-CK-2 盘上仍 1 规则（实得 ${loadWakeupRules(D).length}——对账补跑「arm 后标记前」崩溃窗重放不双投，防链指数复制）`);
+      ok(rep.some((l) => l.startsWith("REARM-DEDUPED")), "S2R-CK-3 REARM-DEDUPED 有声");
+      svc.arm({ predicate: { kind: "timer", at: Date.now() + 500_000 }, title: "R-free", body: "b", createdBy: "s2r" });
+      ok(loadWakeupRules(D).length === 2, "S2R-CK-4 自由规则（无 chainKey）不受辖——行为零变化");
+      // 链透传：fire 后重 arm 后继带同键（真 executor 单源）
+      const repE: string[] = [];
+      const { svc: svcE } = mkExecSvc(D, repE);
+      svcE.arm({ predicate: { kind: "timer", at: Date.now() - 1_000 }, action: { kind: "queue-release", batch: "ckt", cron: "*/5 * * * *" }, chainKey: "plan-cron:ckt:*/5 * * * *", expiresAt: Date.now() + 3_600_000, title: "R-ckt", body: "b", createdBy: "s2r" });
+      await svcE.tick();
+      const succ = loadWakeupRules(D).find((r) => r.state === "armed" && r.chainKey === "plan-cron:ckt:*/5 * * * *");
+      ok(!!succ && succ.predicate.kind === "timer", "S2R-CK-5 重 arm 后继透传链键（对账补跑去重位成立——F1 幂等链闭合）");
+      rmSync(D, { recursive: true, force: true });
+    }
+
+    console.log("  F6 parseHourWindow 严格数值面（HTTP 闸拒强转）");
+    {
+      const q = (window: unknown) => armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "quota_recovered", maxPct: 60, window } as unknown as Record<string, unknown> });
+      ok(!q({ fromHour: null, toHour: 8 }).ok, "S2R-F6-1 null→0 强转拒（幽灵窗 0-8 不再合法化）");
+      ok(!q({ fromHour: true, toHour: 8 }).ok, "S2R-F6-2 true→1 强转拒");
+      ok(!q({ fromHour: [22], toHour: 8 }).ok, "S2R-F6-3 [22]→22 强转拒（数组单元素收下单值面）");
+      ok(!q({ fromHour: "22", toHour: "8" }).ok, "S2R-F6-4 字符串数值拒（数值面严格——JSON 字符串形同拒）");
+      ok(q({ fromHour: 22, toHour: 8 }).ok, "S2R-F6-5 合法数值对照仍过（回归锚）");
+      ok(!armWakeupFromHttp({ action: "arm", title: "t", body: "b", predicate: { kind: "quota_recovered", maxPct: 60 }, rule_action: { kind: "queue-release", batch: "b", window: { fromHour: null, toHour: 8 } } as unknown as Record<string, unknown> }).ok, "S2R-F6-6 rule_action.window 同闸拒（parseHourWindow 单口双面）");
+    }
+  }
+}
+await s2Main();
 for (const d of [...gDirs, ...zDirs]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
 
 console.log(`\nwakeup: ${pass} ok / ${fail} FAIL`);

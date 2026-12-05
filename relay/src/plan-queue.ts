@@ -312,3 +312,73 @@ export function releaseOrder(items: QueueItem[], opts: { batch?: string } = {}):
   for (const x of pending.values()) blocked.push({ item: x, why: "依赖成环或池内互锁（检查 depends_on）" });
   return { order: layers.flat(), blocked };
 }
+
+// ---------- S2（v8-M3，t-ff4962f5）：cron 投影纯函数（plan 命令重 arm 腿的下一窗推导） ----------
+/** v8-M3-S2 r-fix（F2b，t-841671fc）：quota 形重 arm 防抖下钳常量（10min）——executor
+ *  重 arm 腿 triggerAfterMs 缺席/≤0 时钳到此值，与 plan 命令层 --flap-ms 缺省同源单常量
+ * （勿两处魔数；抽常量防两缺省漂移分叉）。 */
+export const PLAN_FLAP_DEFAULT_MS = 10 * 60_000;
+// 最小子集口径（PRD §5b 场景=每日/夜间窗）：5 字段（minute hour dom month dow），minute/hour
+// 全支持（`*`／数字／`a-b` 区间（含跨零点回绕，22-8 ≡ 22,23,0..7）／`a,b` 列表／`*/n` 步进
+// ／组合项如 `22-23,0-8`）；dom/month/dow 仅支持 `*`（其余响亮报错并列支持面——全量 cron
+// 的 DST/周历复杂度不值）。本地时区（relay 本机——夜间窗语义即本机夜间）。返回严格晚于
+// from 的下一可达时刻（分钟粒度）；dom/mon/dow=* 下 (minute,hour) 对必在 24h 内可达——
+// 扫描上界 48h 纯防御。timer 精度=CCR_WAKEUP_CHECK_MS 拍粒度（缺省 30s，PRD 场景足够）。
+
+function parseCronField(raw: string, label: string, lo: number, hi: number): Set<number> {
+  const out = new Set<number>();
+  if (raw === "*") {
+    for (let i = lo; i <= hi; i++) out.add(i);
+    return out;
+  }
+  for (const item of raw.split(",")) {
+    const m = /^(\*|[0-9]+-[0-9]+|[0-9]+)(?:\/([0-9]+))?$/.exec(item);
+    if (!m) throw new Error(`cron ${label} 字段项不可解析: "${item}"（支持 * / 数字 / a-b 区间（跨零点回绕）/ a,b 列表 / */n 步进）`);
+    const base = m[1]!;
+    const step = m[2] !== undefined ? parseInt(m[2], 10) : 1;
+    if (step < 1) throw new Error(`cron ${label} 步进须 ≥1: "${item}"`);
+    if (base === "*") {
+      for (let i = lo; i <= hi; i += step) out.add(i);
+    } else if (base.includes("-")) {
+      const [as, bs] = base.split("-");
+      const a = parseInt(as!, 10), b = parseInt(bs!, 10);
+      if (a < lo || a > hi || b < lo || b > hi) throw new Error(`cron ${label} 区间越界（${lo}-${hi}）: "${item}"`);
+      if (a <= b) {
+        for (let i = a; i <= b; i += step) out.add(i);
+      } else {
+        // 跨零点回绕（22-8 ≡ 22,23,0..7）——等价于两段拼接（与「22-23,0-7」组合同集）。
+        // F3（r-fix，C P2）：回绕段远端排他——旧 `i <= b` 闭区间（22-8 含 8）与本节头注
+        // 宣称（≡22,23,0..7）及窗闸半开 [from,to)（wakeup.ts）三处口径不一：边界时（8 时
+        // 整段）cron 命中×窗闸拒=逐拍空转，`30 22-8` 的 08:30 拍永久被拒。对齐半开：回绕
+        // 目标端 b 不含（步进两段各起语义不变，仅段端点从含 b 改到 b-1 止；非回绕段
+        // a<=b 仍闭区间——cron 惯例不动）。
+        for (let i = a; i <= hi; i += step) out.add(i);
+        for (let i = lo; i < b; i += step) out.add(i);
+      }
+    } else {
+      const v = parseInt(base, 10);
+      if (v < lo || v > hi) throw new Error(`cron ${label} 值越界（${lo}-${hi}）: "${item}"`);
+      if (step !== 1) throw new Error(`cron ${label} 单值步进无意义: "${item}"（步进只配 * 或区间）`);
+      out.add(v);
+    }
+  }
+  if (!out.size) throw new Error(`cron ${label} 字段解析为空集: "${raw}"`);
+  return out;
+}
+
+export function nextRunAt(cron: string, from: number): number {
+  const parts = cron.trim().split(/\s+/);
+  if (parts.length !== 5) throw new Error(`cron 须为 5 字段（minute hour dom month dow），实得 ${parts.length} 字段: "${cron}"`);
+  const [mf, hf, domf, monf, dowf] = parts;
+  for (const [label, v] of [["dom", domf], ["month", monf], ["dow", dowf]] as const) {
+    if (v !== "*") throw new Error(`cron ${label} 字段仅支持 *（最小子集——PRD 场景=每日/夜间窗，全量 cron 的 DST/周历复杂度不值）: "${v}"`);
+  }
+  const minutes = parseCronField(mf, "minute", 0, 59);
+  const hours = parseCronField(hf, "hour", 0, 23);
+  const start = Math.floor(from / 60_000) * 60_000 + 60_000; // 严格晚于 from 的下一分钟边界
+  for (let t = start; t <= start + 48 * 3_600_000; t += 60_000) {
+    const d = new Date(t);
+    if (minutes.has(d.getMinutes()) && hours.has(d.getHours())) return t;
+  }
+  throw new Error(`cron 无可达时刻（检查字段组合）: "${cron}"`);
+}

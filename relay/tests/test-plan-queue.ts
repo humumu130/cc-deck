@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   QUEUE_TRANSITIONS, canTransition, gateCheckBrief, enqueueItem, transitionItem, releaseOrder,
-  loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, unmetDeps, type QueueItem, type EnqueueInput,
+  loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, unmetDeps, nextRunAt, type QueueItem, type EnqueueInput,
 } from "../src/plan-queue.js";
 
 let pass = 0, fail = 0;
@@ -222,6 +222,46 @@ console.log("plan-queue F 文件域");
   const reread = loadPlanQueue(crashDir);
   ok(reread.find((x) => x.slug === "ca")?.status === "dispatched" && reread.find((x) => x.slug === "ca")?.dispatch_id === "d-ca", "F8a 中断后 a 的 dispatched 态持久（不回跳 queued——重放不重复派发）");
   ok(reread.find((x) => x.slug === "cb")?.status === "queued", "F8b 未派单 b 保持 queued（重放从断点续派）");
+}
+
+// ---------- N 组（v8-M3-S2）：nextRunAt cron 投影纯函数 ----------
+console.log("plan-queue N cron 投影");
+{
+  const at = (y: number, mo: number, d: number, h: number, mi: number) => new Date(y, mo, d, h, mi, 0, 0).getTime();
+  // N1 每日 00:30：从任一时刻算下一窗
+  ok(nextRunAt("30 0 * * *", at(2026, 5, 15, 9, 0)) === at(2026, 5, 16, 0, 30), "N1a 每日 00:30——日间起点算到次日首窗");
+  ok(nextRunAt("30 0 * * *", at(2026, 5, 15, 0, 0)) === at(2026, 5, 15, 0, 30), "N1b 当日窗前起点算到当日窗");
+  ok(nextRunAt("30 0 * * *", at(2026, 5, 15, 0, 30)) === at(2026, 5, 16, 0, 30), "N1c 恰在窗上=严格晚于 from（下一窗）");
+  // N2 跨午夜窗（组合段 0-8 闭区间语义不变；回绕 22-8 r-fix F3 后半开≡22-23,0-7——见 N5d）
+  ok(nextRunAt("* 22-23,0-8 * * *", at(2026, 5, 15, 9, 0)) === at(2026, 5, 15, 22, 0), "N2a 跨午夜组合——日间 9 点起点→当日 22:00 开窗");
+  ok(nextRunAt("* 22-23,0-8 * * *", at(2026, 5, 15, 23, 59)) === at(2026, 5, 16, 0, 0), "N2b 跨午夜组合——23:59 起点→次日 00:00（窗内续接过午夜）");
+  ok(nextRunAt("* 22-8 * * *", at(2026, 5, 15, 9, 0)) === at(2026, 5, 15, 22, 0), "N2c 回绕区间 22-8（a>b 跨零点回绕，半开远端排他——≡22-23,0-7，见 N5d）");
+  ok(nextRunAt("* 22-8 * * *", at(2026, 5, 15, 3, 0)) === at(2026, 5, 15, 3, 1), "N2d 窗内起点=下一分钟（窗内连拍）");
+  // N3 非法域响亮拒
+  throws(() => nextRunAt("* * 5 * *", 0), "N3a dom 非 * 拒（最小子集并列支持面）", "仅支持 *");
+  throws(() => nextRunAt("* * * 3 *", 0), "N3b month 非 * 拒", "仅支持 *");
+  throws(() => nextRunAt("* * * * 1", 0), "N3c dow 非 * 拒", "仅支持 *");
+  throws(() => nextRunAt("30 0", 0), "N3d 字段数≠5 拒", "5 字段");
+  throws(() => nextRunAt("61 0 * * *", 0), "N3e minute 越界拒", "越界");
+  // N4 步进
+  ok(nextRunAt("*/15 * * * *", at(2026, 5, 15, 9, 7)) === at(2026, 5, 15, 9, 15), "N4a 步进 */15——:07→:15");
+  ok(nextRunAt("*/15 9-17 * * *", at(2026, 5, 15, 18, 0)) === at(2026, 5, 16, 9, 0), "N4b 小时区间+步进——17 点后起点→次日 9 点开窗");
+  // N5（r-fix F3，t-841671fc）：回绕段远端排他——22-8 ≡ {22,23,0..7}（不含 8），与头注
+  // 宣称及窗闸半开 [from,to)（wakeup.ts 谓词窗/执行器窗闸）三处对齐。旧闭区间：08:00
+  // 起点投影 08:01（8 时整段 cron 命中×窗闸拒=逐拍空转）＋`30 22-8` 的 08:30 拍永久被拒。
+  ok(nextRunAt("* 22-8 * * *", at(2026, 5, 15, 8, 0)) === at(2026, 5, 15, 22, 0), "N5a 主反例：08:00 起点→当日 22:00（旧闭区间=08:01——8 时不再命中，边界拍不丢不空转）");
+  ok(nextRunAt("* 22-8 * * *", at(2026, 5, 15, 7, 59)) === at(2026, 5, 15, 22, 0), "N5b 07:59 起点→22:00（8 时整段跳过——端点 8 不含，与窗闸 [22,8) 同集）");
+  ok(nextRunAt("30 22-8 * * *", at(2026, 5, 15, 8, 0)) === at(2026, 5, 15, 22, 30), "N5c `30 22-8`：08:30 拍不再存在→22:30（旧=08:30 cron 命中而被半开窗闸永久拒）");
+  {
+    let eq = true;
+    for (const [h, mi] of [[8, 0], [7, 59], [3, 30], [9, 15], [21, 59], [23, 59], [0, 0], [22, 0]] as const) {
+      const t = at(2026, 5, 15, h, mi);
+      if (nextRunAt("* 22-8 * * *", t) !== nextRunAt("* 22-23,0-7 * * *", t)) { eq = false; break; }
+    }
+    ok(eq, "N5d 端点等价探针：* 22-8 ≡ * 22-23,0-7（八采样点投影一致——回绕半开与组合段同集）");
+  }
+  ok(nextRunAt("50-10/5 * * * *", at(2026, 5, 15, 12, 7)) === at(2026, 5, 15, 12, 50), "N5e 步进回绕两段各起＋远端排他：50-10/5={50,55,0,5}（不含 10）——:07→:50（旧闭区间含 10→:10）");
+  ok(nextRunAt("* 22-0 * * *", at(2026, 5, 15, 0, 30)) === at(2026, 5, 15, 22, 0), "N5f 回绕 b==lo（22-0）＝{22,23} 第二段空——00:30→22:00（与窗闸 [22,0) 同集；旧闭区间=00:31）");
 }
 
 try { rmSync(dir, { recursive: true, force: true }); } catch {}
