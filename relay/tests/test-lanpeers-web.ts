@@ -45,7 +45,8 @@ console.log("CONNV4 批D 源列表 LAN 段 web 探针");
 // ---------- 公共依赖替身 ----------
 const mkDeps = () => ({
   esc: (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c: string) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string),
-  srcTagHtml: (kind: string) => '<span class="tag" title="来源：' + kind + '">' + kind + "</span>",
+  srcTagHtml: (kind: string, tip?: string) => '<span class="tag" title="来源：' + kind + (tip ? " · " + tip : "") + '">' + kind + "</span>", // datasrc-D：跟产品签名（可选信任级 tip）
+  SRC_TRUST_TIP: { acct: "同账号即身份信任，免配对码", pair: "配对码亲手输入，输码即授权", lan: "同意≠身份信任，数据信任需配对码或同账号" }, // datasrc-D：替身与产品 SRC_TRUST_TIP 同串（L5/M6 正则锁词形——产品改短语此处即红）
   acctAcctRelays: () => [{ dev: "rl-sameacct0000", name: "同账号机", online: true }],
   acctApiBase: () => "http://127.0.0.1:8787",
   acctLanToken: () => "tok-123",
@@ -53,7 +54,7 @@ const mkDeps = () => ({
   fetchLanPeers: () => { deps.refetch++; },
   window: {},
   Date,
-  LAN_PEERS: { data: null, at: 0, busy: false },
+  LAN_PEERS: { data: null, at: 0, busy: false, retry: false, ok: true } as { data: unknown; at: number; busy: boolean; retry: boolean; ok: boolean },
   toasts: [] as string[],
   refetch: 0,
   fetchCalls: [] as Array<{ url: string; body?: string }>,
@@ -71,6 +72,9 @@ const fetchLanPeers = link(blockFrom("async function fetchLanPeers(force)"), ["f
 // datasrc-B（t-7595391d）：共享行装配真源码同链注入（lanPeersRows 体内消费——保行为级而非 mock）
 const srcLanRowData = link(blockFrom("function srcLanRowData()"), [], deps) as () => Array<{ dev: string; name: string; conn: string }>;
 (deps as Record<string, unknown>).srcLanRowData = srcLanRowData;
+// datasrc-D（t-89066066）：四态副行单源真源码同链注入（lanPeersRows/lanPeersMobileRows 体内消费）
+const srcLanSubText = link(blockFrom("function srcLanSubText(conn)"), ["conn"], deps) as (c: string) => string;
+(deps as Record<string, unknown>).srcLanSubText = srcLanSubText;
 
 // ---------- L 渲染链 ----------
 {
@@ -86,9 +90,11 @@ const srcLanRowData = link(blockFrom("function srcLanRowData()"), [], deps) as (
   ok(html.includes("邻居甲") && html.includes("发起连接"), "L1 待连行：名字+发起连接钮（data-lan-connect）");
   ok(/data-lan-connect="rl-aaaa1111"/.test(html), "L1b 发起钮锚 dev（data-lan-connect=dev）");
   ok(html.includes("等待对方确认"), "L2 pending 行：等待对方确认 tag");
+  ok((html.match(/已发起 · 等待对方确认/g) ?? []).length === 1, "L2b pending 副行=统一词形（datasrc-D：桌面旧教学词退役——B 遗留分岔收敛，与发件 toast 同源）");
+  ok((html.match(/同局域网设备 · 点「发起连接」，对方确认后建立/g) ?? []).length === 1, "L2c none 态教学副行仅 1 处（不再污染 pending 态）");
   ok(html.includes("已同意") && html.includes("未验证"), "L3 confirmed 行：已同意+未验证灰标（同意≠身份信任）");
   ok(html.includes("对方已拒绝"), "L4 rejected 行：对方已拒绝（拒绝记忆发起端可见）");
-  ok((html.match(/<span class="tag" title="来源：局域网">局域网<\/span>/g) ?? []).length === 4, "L5 「局域网」小标逐行（≤3 字，中性灰 tag）");
+  ok((html.match(/<span class="tag" title="来源：局域网 · 同意≠身份信任，数据信任需配对码或同账号">局域网<\/span>/g) ?? []).length === 4, "L5 「局域网」小标逐行带信任级 title（≤3 字，中性灰 tag——datasrc-D）");
   ok(!html.includes("rl-sameacct0000"), "L6 同账号设备不双列（acct 段已列——LAN 段过滤）");
   ok((html.match(/data-lan-connect/g) ?? []).length === 1, "L7 仅待连态给发起钮（其余三态无钮——防重复发起骚扰）");
   // 段隐藏三态
@@ -102,6 +108,29 @@ const srcLanRowData = link(blockFrom("function srcLanRowData()"), [], deps) as (
   const slr = blockFrom("function sourceListRows()");
   ok(slr.includes("acctHtml + lanHtml + serversHtml"), "L11 五段序：本机+acct（在线→离线）+LAN+配对码（1117 排序口径——段4 位）");
   ok(slr.includes("!acctHtml && !lanHtml && !serversHtml"), "L11b 空态判定含 LAN 段（三段全空才空态）");
+}
+
+// ---------- M mobile 形态（datasrc-D ③A P2-1：mobile LAN 面仓内锚补位——真源码抽取直跑） ----------
+{
+  const lanPeersMobileRows = link(blockFrom("function lanPeersMobileRows()"), [], deps) as () => string;
+  const PEERS = [
+    { dev: "rl-aaaa1111", name: "邻居甲", pk: "pkA", ip: "192.168.1.10", port: 8787, ts: 1, conn: "none" },
+    { dev: "rl-bbbb2222", name: "邻居乙", pk: "pkB", ip: "192.168.1.11", port: 8787, ts: 1, conn: "pending" },
+    { dev: "rl-cccc3333", name: "邻居丙", pk: "pkC", ip: "192.168.1.12", port: 8787, ts: 1, conn: "confirmed" },
+    { dev: "rl-dddd4444", name: "邻居丁", pk: "pkD", ip: "192.168.1.13", port: 8787, ts: 1, conn: "rejected" },
+    { dev: "rl-sameacct0000", name: "同账号机", pk: "pkS", ip: "192.168.1.14", port: 8787, ts: 1, conn: "none" },
+  ];
+  (deps.LAN_PEERS as { data: unknown }).data = { ok: true, mdns: true, peers: PEERS, self: "rl-self000000" };
+  const html = lanPeersMobileRows();
+  ok(/data-lan-connect-m="rl-aaaa1111"/.test(html), "M1 mobile 发起钮锚（data-lan-connect-m=dev——③A P2-1 兑现）");
+  ok((html.match(/data-lan-connect-m/g) ?? []).length === 1, "M2 仅待连态给发起钮（mobile 与桌面 L7 同口径）");
+  ok((html.match(/已发起 · 等待对方确认/g) ?? []).length === 1 && (html.match(/同局域网设备 · 点「发起连接」，对方确认后建立/g) ?? []).length === 1, "M3 四态副行与桌面同词（srcLanSubText 单源——pending 分岔收敛后零漂移）");
+  ok(html.includes("对方已同意 · 数据信任待建立（配对码 / 同账号）"), "M4 confirmed 副行（先例口径不动）");
+  ok(html.includes("对方已拒绝"), "M5 rejected tag");
+  ok((html.match(/<span class="tag" title="来源：局域网 · 同意≠身份信任，数据信任需配对码或同账号">局域网<\/span>/g) ?? []).length === 4, "M6 「局域网」tag 逐行带信任级 title（mobile 与桌面 L5 同串）");
+  ok(!html.includes("rl-sameacct0000"), "M7 同账号设备不双列（mobile 同源过滤）");
+  // 点击委托静态锚（③A P2-1：mobile 面锚全链——钮到委托到单发器）
+  ok(sd.includes('closest("[data-lan-connect-m]")'), "M8 mobile 点击委托挂载（data-lan-connect-m → lanConnectSend 单发器）");
 }
 
 // ---------- A 发起动作 ----------
@@ -143,6 +172,46 @@ const srcLanRowData = link(blockFrom("function srcLanRowData()"), [], deps) as (
   void fetchLanPeers();
   await new Promise((r) => setTimeout(r, 10));
   ok(deps.fetchCalls.length === 0, "S3 无 LAN token 不发（壳探测未命中形态——段隐藏）");
+}
+
+// ---------- A8/S4/S5 datasrc-D 加固（③B P2-2：busy 短路补拍+失败毒化窗分档） ----------
+{
+  (deps.acctLanToken as unknown as () => string) = () => "tok-123"; // 还原 S3 的空 token 替身
+  Object.assign(deps.LAN_PEERS, { data: null, at: 0, busy: false, retry: false, ok: false });
+  deps.fetchCalls.length = 0;
+  deps.fetchReply = { status: 502, json: { ok: false, error: "gate" } };
+  const origFetch = deps.fetch;
+  let gateResolve: (() => void) | null = null;
+  deps.fetch = (async (url: unknown) => {
+    (deps.fetchCalls as Array<{ url: string }>).push({ url: String(url) });
+    await new Promise<void>((r) => { gateResolve = r; });
+    return { ok: false, status: 502, json: async () => ({ ok: false }) };
+  }) as typeof origFetch;
+  const realFetchLanPeers = fetchLanPeers;
+  (deps as Record<string, unknown>).fetchLanPeers = realFetchLanPeers; // finally 递归补拍走真函数（覆盖计数替身）
+  const p1 = realFetchLanPeers(true); // 第一发（卡在 gate——busy 窗在位）
+  await new Promise((r) => setTimeout(r, 10));
+  ok((deps.LAN_PEERS as { busy: boolean }).busy === true, "A8a in-flight busy 窗在位（gate 挂起中）");
+  void realFetchLanPeers(true); // 强拉被 busy 短路
+  await new Promise((r) => setTimeout(r, 10));
+  ok(deps.fetchCalls.length === 1 && (deps.LAN_PEERS as { retry: boolean }).retry === true, "A8b busy 短路不强发但记账 retry（强拉不被静默吞）");
+  gateResolve!();
+  await p1;
+  await new Promise((r) => setTimeout(r, 20));
+  ok(deps.fetchCalls.length === 2 && (deps.LAN_PEERS as { retry: boolean }).retry === false, "A8c 释放后补拍（retry 记账兑现——发起后状态不缺席至下次渲染）");
+  // 失败毒化窗分档：失败 1.5s（短）vs 成功 5s（长）
+  deps.fetch = origFetch; // 还原立即落定 fetch（S4/S5 用 fetchReply 分档）
+  (deps as Record<string, unknown>).fetchLanPeers = () => { deps.refetch++; }; // 还原计数替身
+  Object.assign(deps.LAN_PEERS, { at: Date.now() - 2000, busy: false, retry: false, ok: false }); // 2s 前失败
+  deps.fetchCalls.length = 0;
+  void fetchLanPeers();
+  await new Promise((r) => setTimeout(r, 10));
+  ok(deps.fetchCalls.length === 1, "S4 失败毒化窗 1.5s（2s 前的失败可重试——mobile lane 补拍不被 5s 长窗跳段缺席）");
+  Object.assign(deps.LAN_PEERS, { at: Date.now() - 2000, busy: false, retry: false, ok: true }); // 2s 前成功
+  deps.fetchCalls.length = 0;
+  void fetchLanPeers();
+  await new Promise((r) => setTimeout(r, 10));
+  ok(deps.fetchCalls.length === 0, "S5 成功节流窗 5s（2s 前的成功不重发——原节流语义保持）");
 }
 
 console.log(`\nLANPEERS-WEB TESTS: ${pass} pass / ${fail} fail`);

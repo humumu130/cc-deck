@@ -749,7 +749,7 @@ function connectLan(ctx) {
             : pc && pc.status === "online" && pc.hasSnapshot ? String(pc.sessions.size) + " 会话"
             : pc && pc.status === "connecting" ? "连接中…"
             : "同账号 · 点击连接";
-          rows.push({ key: "acct:" + r.dev, choice: "acct", dev: r.dev, name: r.name, tag: "账号",
+          rows.push({ key: "acct:" + r.dev, choice: "acct", dev: r.dev, name: r.name, tag: "账号", tip: SRC_TRUST_TIP.acct, // datasrc-D：下拉 tag title 带通道信任级
             sub, dot: offline ? "offline" : (pc && pc.status === "connecting" ? "connecting" : "online"), offline });
         }
         const servers = cloudSharedCloudServers().filter((s) => s && s.cloud && s.cloud.paired); // 共享库已配对源（未配对条目走设置页输码流，不进下拉）
@@ -757,7 +757,7 @@ function connectLan(ctx) {
           const isFg = srcServerFacts(s).isFg; // datasrc-B：逐条事实单源（idMatch/isFg/paired 与 sdelServerRows 同源；池化指针语义分岔保留在事实层）
           const disp = sdelDisplayName(s, isFg); // 在线 fg 显对端 relay 名（改名映射同源），否则条目名/地址
           const sub = isFg ? (cloudCtx.status === "connecting" ? "连接中…" : cloudCtx.failKind === "unpaired" ? "未配对 · 输码" : (s.wsUrl ? hostOf(s.wsUrl) : "云桥")) : (s.wsUrl ? hostOf(s.wsUrl) : "未配置");
-          rows.push({ key: "srv:" + s.id, choice: "server", id: String(s.id), name: disp, tag: "配对",
+          rows.push({ key: "srv:" + s.id, choice: "server", id: String(s.id), name: disp, tag: "配对", tip: SRC_TRUST_TIP.pair, // datasrc-D：下拉 tag title 带通道信任级
             sub, dot: isFg ? (cloudCtx.status === "online" ? "online" : cloudCtx.status === "connecting" ? "connecting" : "offline") : "offline", offline: false });
         }
         return rows;
@@ -844,7 +844,7 @@ function connectLan(ctx) {
                 menu.insertBefore(el, anchor);
                 el.innerHTML = '<span class="source-dot ' + sourceDotClass(d.dot) + '"></span><strong>' + esc(d.name) + '</strong>'
                   + (d.offline ? '<span class="tag" title="' + esc(d.sub) + '">离线</span>' : "")
-                  + '<span class="tag" title="来源：' + esc(d.tag) + '">' + esc(d.tag) + '</span>'
+                  + '<span class="tag" title="来源：' + esc(d.tag) + (d.tip ? " · " + esc(d.tip) : "") + '">' + esc(d.tag) + '</span>' // datasrc-D：tag title 带通道信任级（acct/pair）
                   + "<small>" + esc(d.sub) + "</small>";
                 el.classList.toggle("src-off", !!d.offline); // 离线灰显仍可点（点击走冷连 ≤3s 现行语义）
                 el.classList.toggle("active", v === "cloud" && d.key === fgSrcKey); // 行 active 态随视角（fg 源行亮）
@@ -4619,11 +4619,17 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
         const n = String((entry && entry.name) || "");
         return n && n !== "云桥" ? n : (hostOf(entry && entry.wsUrl) || "云桥");
       }
-      function sdelSubLine(s, isCur, paired) {
+      function sdelSubLine(s, isCur, paired, mobile) {
         if (isCur) {
           // CONNV3：状态词升格进 cloudTagOf（含半连接「重连中」分支）——副行纯 meta（host+轮询标记），
           // 一行一个状态位（三路视觉审查裁决：tag>副行，禁双写）
           return (cloudCtx.cfg && cloudCtx.cfg.wsUrl ? hostOf(cloudCtx.cfg.wsUrl) : "") + (cloudCtx.transport === "poll" ? " · HTTP 轮询" : "");
+        }
+        // datasrc-D：mobile 形态无 tag/tooltip 位（触摸设备 title 失效）——信任级与配对状态进可见副行
+        //（词形与桌面 tag 同源：亲授短语/「待配对」）；桌面副行维持纯地址（信任级在 tag title，禁双写先例不动）
+        if (mobile) {
+          if (!s.wsUrl) return "未配置";
+          return paired ? hostOf(s.wsUrl) + " · 配对码亲授" : "待配对 · " + hostOf(s.wsUrl);
         }
         return s.wsUrl ? hostOf(s.wsUrl) : "未配置"; // 视觉审查①：副行只留地址，配对状态统一交给右侧 tag（不做双份）
       }
@@ -4634,7 +4640,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
           const isCur = f.idMatch;
           const paired = f.paired;
           const disp = sdelDisplayName(s, isCur);
-          const sub = sdelSubLine(s, isCur, paired);
+          const sub = sdelSubLine(s, isCur, paired, mobile); // datasrc-D：mobile 参——信任级/配对状态进 mobile 可见副行
           if (mobile) {
             return '<div class="mobile-task"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:var(--fs-B)">' + escapeHtml(disp) + '</strong>'
               + (isCur ? "" : '<button class="primary-btn" data-srv-connect="' + s.id + '" type="button" style="font-size:var(--fs-A)">连接</button>')
@@ -4649,7 +4655,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
             + (isCur ? cloudRetryBtn() : "")
             + '<button class="row-edit" data-srv-edit="' + s.id + '" type="button" title="编辑此电脑（名称 / 地址 / 令牌）">✎</button>'
             + '<button class="row-del" data-srv-delete="' + s.id + '" type="button" title="删除此电脑">✕</button>'
-            + '<span class="tag" title="来源：配对码添加">' + "配对" + '</span>'
+            + '<span class="tag" title="来源：配对码添加 · ' + SRC_TRUST_TIP.pair + '">' + "配对" + '</span>'
             + '<span class="tag ' + cls + '">' + label + '</span></div>';
         }).join("");
       }
@@ -4687,44 +4693,48 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
       // TXT 自报（不可信展示层——真身份键=公钥派生 dev）；「发起连接」走本机 relay 密封
       // 出站（sealed box 持钥证明+ts 防重放，构造全在 relay 侧）；同意≠身份信任——对端
       // 已同意但本端未配对/非同账号的行灰标「未验证」（评审 R5 红线，验收点6）。
-      const LAN_PEERS = { data: null, at: 0, busy: false };
+      // datasrc-D 加固（③B P2-2）：retry=busy 短路记账（in-flight 期强制拉取被吞→释放后补拍，发起
+      // 后状态不缺席）；ok=上次拉取成败（失败毒化窗 5s→1.5s——mobile lane 补拍不被长窗跳段缺席）。
+      const LAN_PEERS = { data: null, at: 0, busy: false, retry: false, ok: false };
       async function fetchLanPeers(force) {
-        if (LAN_PEERS.busy) return;
-        if (!force && Date.now() - LAN_PEERS.at < 5000) return;
+        if (LAN_PEERS.busy) { if (force) LAN_PEERS.retry = true; return; } // in-flight 强拉被短路→记账延迟补拍（非静默吞）
+        if (!force && Date.now() - LAN_PEERS.at < (LAN_PEERS.ok ? 5000 : 1500)) return;
         const token = acctLanToken();
         if (!token) return; // 壳探测未命中/无 token：fetch 到不了本机 relay——段隐藏
         LAN_PEERS.busy = true;
         try {
           const r = await fetch(acctApiBase() + "/api/lan-peers?token=" + encodeURIComponent(token));
-          if (!r.ok) { LAN_PEERS.at = Date.now(); return; }
+          if (!r.ok) { LAN_PEERS.at = Date.now(); LAN_PEERS.ok = false; return; }
           const d = await r.json();
           if (d && d.ok) {
             LAN_PEERS.data = d;
             LAN_PEERS.at = Date.now();
+            LAN_PEERS.ok = true;
             try { window.__ccDeck005RefreshSettingsLive && window.__ccDeck005RefreshSettingsLive(); } catch (_) {}
           }
-        } catch (_) { LAN_PEERS.at = Date.now(); } // https 云形态等网络不可达：静默——段隐藏（非报错）
-        finally { LAN_PEERS.busy = false; }
+        } catch (_) { LAN_PEERS.at = Date.now(); LAN_PEERS.ok = false; } // https 云形态等网络不可达：静默——段隐藏（非报错）
+        finally {
+          LAN_PEERS.busy = false;
+          if (LAN_PEERS.retry) { LAN_PEERS.retry = false; void fetchLanPeers(true); } // busy 期被短路的强制拉取：释放即补拍
+        }
       }
-      function lanPeersRows() { // LAN 待连段桌面形态——行装配单源 srcLanRowData（datasrc-B），四态词形与锚留壳
+      function lanPeersRows() { // LAN 待连段桌面形态——行装配单源 srcLanRowData（datasrc-B），四态词形与锚留壳；副行单源 srcLanSubText＋tag 信任级（datasrc-D）
         return srcLanRowData().map((p) => {
           const name = esc(p.name);
           let right = "";
-          let sub = "同局域网设备 · 点「发起连接」，对方确认后建立";
+          const sub = srcLanSubText(p.conn); // datasrc-D：四态副行单源（pending 副行历史分岔随此统一）
           if (p.conn === "none") {
             right = '<button class="row-share" data-lan-connect="' + esc(p.dev) + '" type="button" title="向对方发起连接请求（对方确认后才建立）">发起连接</button>';
           } else if (p.conn === "pending") {
             right = '<span class="tag action">等待对方确认</span>';
           } else if (p.conn === "confirmed") {
             right = '<span class="tag done" title="对方已同意连接请求——传输层准入已开放；数据信任仍需配对码或同账号（同意≠身份信任）">已同意</span><span class="tag" title="身份信任未建立：会话数据读写与配对码/账号源同构，不因 LAN 加宽">未验证</span>';
-            sub = "对方已同意 · 数据信任待建立（配对码 / 同账号）";
           } else {
             right = '<span class="tag" title="对方已拒绝连接请求——对方在「连进来的设备」里解除忽略后可重新发起">对方已拒绝</span>';
-            sub = "对方已拒绝 · 对方解除忽略后可重新发起";
           }
           return '<div class="v8-swrow lan-peer-row"><span class="v8-swico dev-ico desktop"><svg class="icon-inline" aria-hidden="true"><use href="#icon-desktop"></use></svg></span>'
             + '<div class="v8-swtxt">' + name + '<div class="v8-swd">' + sub + '</div></div>'
-            + right + srcTagHtml("局域网") + '</div>';
+            + right + srcTagHtml("局域网", SRC_TRUST_TIP.lan) + '</div>';
         }).join("");
       }
       async function lanConnectSend(dev) { // datasrc-B：LAN 发起单发器（桌面/mobile 两委托同归——词形逐字同款，批E 独立 mobile 版已退役）
@@ -4789,8 +4799,26 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
         if (m < 1440) return Math.round(m / 60) + " 小时前在线";
         return Math.round(m / 1440) + " 天前在线";
       }
-      function srcTagHtml(kind) { // 来源小标签（中性灰）
-        return '<span class="tag" title="来源：' + kind + '">' + kind + '</span>';
+      function srcTagHtml(kind, tip) { // 来源小标签（中性灰）——datasrc-D：可选第二参=通道信任级短语（title 追加，不占视觉宽）
+        return '<span class="tag" title="来源：' + kind + (tip ? " · " + tip : "") + '">' + kind + "</span>";
+      }
+      // ---------- datasrc-D（t-89066066）：三通道信任级短语单源（词形面补全 B 的三口归一） ----------
+      // 信任级一句话不发明新语义：账号「免配对码」（A 批既有句族）/配对码「输码=亲授」（survey
+      // P0-3「8 位码信任」）/LAN「同意≠身份信任」（:4719 双标签先例口径推广）。一处定义三口
+      // 消费（tag title/副行），防批E 式词形分岔再发。
+      const SRC_TRUST_TIP = {
+        acct: "同账号即身份信任，免配对码",
+        pair: "配对码亲手输入，输码即授权",
+        lan: "同意≠身份信任，数据信任需配对码或同账号",
+      };
+      function srcAcctTrustSub() { // 账号通道 online 副行单源（桌面/mobile 同词形——信任级进副行）
+        return "同账号 · 免配对码";
+      }
+      function srcLanSubText(conn) { // LAN 四态副行单源（桌面/mobile 同词形——D 批统一 pending 历史分岔：桌面旧词教用户点已不存在的按钮=过期文案，统一到 mobile 词形=与发件 toast 同源）
+        if (conn === "pending") return "已发起 · 等待对方确认";
+        if (conn === "confirmed") return "对方已同意 · 数据信任待建立（配对码 / 同账号）";
+        if (conn === "rejected") return "对方已拒绝 · 对方解除忽略后可重新发起";
+        return "同局域网设备 · 点「发起连接」，对方确认后建立";
       }
       // ---------- datasrc-B（t-7595391d）：源行共享装配层（三口归一·批E 双缓存债兑现） ----------
       // 三口=胶囊下拉 connv4fMenuSources / 桌面源列表卡 sourceListRows / mobile lane
@@ -4826,13 +4854,13 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
           + '<div class="v8-swtxt">' + f.name + '<div class="v8-swd">本机 · 会话与派单主源</div></div>'
           + (f.cur ? '<span class="tag done">当前</span>' : srcTagHtml("本机")) + '</div>';
       }
-      function acctSourceRowsHtml() { // 段2+3 同账号（在线名字序 → 离线灰显+上次在线）——行装配单源 srcAcctRowData，本函数只留桌面词形与 DOM
+      function acctSourceRowsHtml() { // 段2+3 同账号（在线名字序 → 离线灰显+上次在线）——行装配单源 srcAcctRowData，本函数只留桌面词形与 DOM；online 副行单源 srcAcctTrustSub（datasrc-D：信任级进副行+消除旧 sub online 值死代码——offline/online 统一消费 sub）
         const row = (r) => {
-          const sub = r.offline ? connLastSeenText(r.ts) : "同账号 · 点击连接切到这台电脑的视角";
+          const sub = r.offline ? connLastSeenText(r.ts) : srcAcctTrustSub();
           return '<div class="v8-swrow acct-relay-row' + (r.offline ? " src-offline" : "") + '"><span class="v8-swico dev-ico ' + (r.offline ? "browser" : "desktop") + '"><svg class="icon-inline" aria-hidden="true"><use href="#icon-desktop"></use></svg></span>'
-            + '<div class="v8-swtxt">' + esc(r.name) + '<div class="v8-swd">' + (r.offline ? sub + ' · <span class="conn-dev-id">' + esc(r.dev) + "</span>" : "同账号设备") + "</div></div>"
+            + '<div class="v8-swtxt">' + esc(r.name) + '<div class="v8-swd">' + (r.offline ? sub + ' · <span class="conn-dev-id">' + esc(r.dev) + "</span>" : sub) + "</div></div>"
             + (r.offline ? '<span class="tag" title="' + esc(sub) + '">离线</span>' : '<button class="row-share" data-acct-relay-connect="' + esc(r.dev) + '" type="button" title="切换到这台电脑的视角">连接</button>')
-            + srcTagHtml("账号") + "</div>";
+            + srcTagHtml("账号", SRC_TRUST_TIP.acct) + "</div>";
         };
         return srcAcctRowData().map(row).join("");
       }
@@ -4985,16 +5013,16 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
       // lanConnectSendMobile 三件退役，mobile 侧改吃批D 桌面单源（LAN_PEERS 缓存/fetchLanPeers
       // 拉取/lanConnectSend 发起：同端点同节流同词形，失效/刷新路径单源）。钮锚仍双轨
       // （data-lan-connect-m=mobile 形态）——DOM 锚属四冻结不并，两委托同归单发器。
-      function lanPeersMobileRows() { // LAN 待连段 mobile 形态——行装配单源 srcLanRowData（datasrc-B），四态词形与 mobile 锚留壳（pending 副行词形与桌面有意分岔：批E 原状冻结）
+      function lanPeersMobileRows() { // LAN 待连段 mobile 形态——行装配单源 srcLanRowData（datasrc-B），四态词形与 mobile 锚留壳；副行单源 srcLanSubText（datasrc-D：pending 副行与桌面统一——批E「有意分岔」注释随裁量收敛）
         return srcLanRowData().map((p) => {
           const name = esc(p.name);
           let right = "";
-          let sub = "同局域网设备 · 点「发起连接」，对方确认后建立";
+          const sub = srcLanSubText(p.conn); // datasrc-D：四态副行单源（与桌面同词形）
           if (p.conn === "none") right = '<button class="primary-btn" data-lan-connect-m="' + esc(p.dev) + '" type="button" style="font-size:var(--fs-A)">发起连接</button>';
-          else if (p.conn === "pending") { right = '<span class="tag action">等待对方确认</span>'; sub = "已发起 · 等待对方确认"; }
-          else if (p.conn === "confirmed") { right = '<span class="tag done" title="对方已同意连接请求——传输层准入已开放；数据信任仍需配对码或同账号（同意≠身份信任）">已同意</span><span class="tag" title="身份信任未建立：会话数据读写与配对码/账号源同构，不因 LAN 加宽">未验证</span>'; sub = "对方已同意 · 数据信任待建立（配对码 / 同账号）"; }
-          else { right = '<span class="tag" title="对方已拒绝连接请求——对方在「连进来的设备」里解除忽略后可重新发起">对方已拒绝</span>'; sub = "对方已拒绝 · 对方解除忽略后可重新发起"; }
-          return '<div class="mobile-task"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:var(--fs-B)">' + name + '</strong><span class="tag" title="来源：局域网">局域网</span>' + right + '</div><p style="margin:4px 0 0;color:var(--dim)">' + sub + '</p></div>';
+          else if (p.conn === "pending") { right = '<span class="tag action">等待对方确认</span>'; }
+          else if (p.conn === "confirmed") { right = '<span class="tag done" title="对方已同意连接请求——传输层准入已开放；数据信任仍需配对码或同账号（同意≠身份信任）">已同意</span><span class="tag" title="身份信任未建立：会话数据读写与配对码/账号源同构，不因 LAN 加宽">未验证</span>'; }
+          else { right = '<span class="tag" title="对方已拒绝连接请求——对方在「连进来的设备」里解除忽略后可重新发起">对方已拒绝</span>'; }
+          return '<div class="mobile-task"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:var(--fs-B)">' + name + '</strong>' + srcTagHtml("局域网", SRC_TRUST_TIP.lan) + right + '</div><p style="margin:4px 0 0;color:var(--dim)">' + sub + '</p></div>';
         }).join("");
       }
       if (!window.__ccDeck005LanMobileWired) { // mobile 发起连接委托（一次挂载，渲染多拍不叠监听）——datasrc-B：同归桌面单发器 lanConnectSend（toast 词形逐字同款）；mobile lane 补拍由 laneSig 1.6s 链承接不变
@@ -5008,10 +5036,10 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
         const f = srcLocalFacts();
         return '<div class="mobile-task" data-src-goto-local role="button" tabindex="0" title="本机 · 点击切回本机视角"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:var(--fs-B)">' + f.name + '</strong>' + (f.cur ? '<span class="tag done">当前</span>' : '<span class="tag">本机</span>') + '</div><p style="margin:4px 0 0;color:var(--dim)">本机 · 会话与派单主源 · 点击切回本机视角</p></div>';
       }
-      function acctSourceRowsMobileHtml() { // 段2+3 同账号（在线名字序 → 离线灰显+上次在线）——行装配单源 srcAcctRowData（datasrc-B），锚/文案留 mobile 壳
+      function acctSourceRowsMobileHtml() { // 段2+3 同账号（在线名字序 → 离线灰显+上次在线）——行装配单源 srcAcctRowData（datasrc-B），锚/文案留 mobile 壳；online 副行单源 srcAcctTrustSub＋tag 信任级（datasrc-D——触摸设备 title 失效，行动说明保留在副行）
         const row = (r) => '<div class="mobile-task' + (r.offline ? " src-offline" : "") + '"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:var(--fs-B)">' + esc(r.name) + '</strong>'
-          + (r.offline ? '<span class="tag" title="' + esc(connLastSeenText(r.ts)) + '">离线</span>' : '<button class="primary-btn" data-acct-relay-connect="' + esc(r.dev) + '" type="button" style="font-size:var(--fs-A)">连接</button>') + '<span class="tag" title="来源：账号">账号</span></div>'
-          + '<p style="margin:4px 0 0;color:var(--dim)">' + (r.offline ? connLastSeenText(r.ts) + ' · ' + esc(r.dev) : "同账号设备 · 点击连接切到这台电脑的视角") + '</p></div>';
+          + (r.offline ? '<span class="tag" title="' + esc(connLastSeenText(r.ts)) + '">离线</span>' : '<button class="primary-btn" data-acct-relay-connect="' + esc(r.dev) + '" type="button" style="font-size:var(--fs-A)">连接</button>') + srcTagHtml("账号", SRC_TRUST_TIP.acct) + '</div>'
+          + '<p style="margin:4px 0 0;color:var(--dim)">' + (r.offline ? connLastSeenText(r.ts) + ' · ' + esc(r.dev) : srcAcctTrustSub() + " · 点击连接切到这台电脑的视角") + '</p></div>';
         return srcAcctRowData().map(row).join("");
       }
       function mobileSourceLaneRows() { // mobile 源列表 lane 内容唯一渲染口（cloudMobileLane 与 mobile.js 非 cloud 分支同源消费）

@@ -457,7 +457,7 @@
                 // ×armed 互查=I1 覆盖完备的可视面（M2 验收「同屏对账零缺角」）。checks 计数=「谓词活着
                 // 但一直不满足」可观测（设计风险②）。数据链=本机 relay POST /api/wakeup {action:"list"}
                 //（规则无总线帧——15s 节流轮询＋每 render 补拍；token 同 /api/notify LAN 面＝
-                // window.__ccDeck005Token 壳探测全局，fetchMobileLanPeers 同款先例）。无 token/桥断：
+                // window.__ccDeck005Token 壳探测全局，fetchLanPeers 同款先例——③A P2-2 注记：原名 fetchMobileLanPeers 已随 datasrc-B 双缓存归一退役）。无 token/桥断：
                 // 段隐藏或沿用末次数据，不谎报。睡眠 glyph ☾=正常态中性灰（词表 S2 standby 同相，
                 // 与「等你」橙区分——status-vocabulary.md 派生复合态登记）。
                 const EXPS = { data: null, at: 0, busy: false, sig: "" };
@@ -514,7 +514,7 @@
                 }
                 function expectationsSection(project) {
                   const token = String(window.__ccDeck005Token || "");
-                  if (!token) return ""; // 壳探测未命中/无 token：fetch 不可达——段隐藏（fetchMobileLanPeers 同口径）
+                  if (!token) return ""; // 壳探测未命中/无 token：fetch 不可达——段隐藏（fetchLanPeers 同口径——③A P2-2：旧名 fetchMobileLanPeers 已随 datasrc-B 退役）
                   const rules = EXPS.data;
                   if (!Array.isArray(rules)) return '<section class="exp-sec" data-exp-section><div class="exp-head"><span class="exp-title">期望账</span><span class="exp-sub">本机 relay 替谁守夜</span></div><p class="exp-empty">期望账载入中…</p></section>';
                   const armed = rules.filter((r) => r && r.state === "armed");
