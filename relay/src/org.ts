@@ -1406,11 +1406,11 @@ PY
         qgid=""; qbatch=""; qprio=""; qdeps=""; qest=""
         while [ \$# -ge 1 ]; do
           case "\$1" in
-            --gid) qgid="\$2"; shift 2 ;;
-            --batch) qbatch="\$2"; shift 2 ;;
-            --priority) qprio="\$2"; shift 2 ;;
-            --deps) qdeps="\$2"; shift 2 ;;
-            --estimate) qest="\$2"; shift 2 ;;
+            --gid) [ \$# -ge 2 ] || { echo "queue write: --gid 缺值（flag 须带一个项目组 id 参数）" >&2; exit 1; }; qgid="\$2"; shift 2 ;;
+            --batch) [ \$# -ge 2 ] || { echo "queue write: --batch 缺值（flag 须带一个批次名参数）" >&2; exit 1; }; qbatch="\$2"; shift 2 ;;
+            --priority) [ \$# -ge 2 ] || { echo "queue write: --priority 缺值（flag 须带一个 P0|P1|P2 参数）" >&2; exit 1; }; qprio="\$2"; shift 2 ;;
+            --deps) [ \$# -ge 2 ] || { echo "queue write: --deps 缺值（flag 须带一个逗号分隔 slug 列表参数）" >&2; exit 1; }; qdeps="\$2"; shift 2 ;;
+            --estimate) [ \$# -ge 2 ] || { echo "queue write: --estimate 缺值（flag 须带一个数字参数）" >&2; exit 1; }; qest="\$2"; shift 2 ;;
             *) echo "queue write: 未知参数: \$1（可用 flag: --gid/--batch/--priority/--deps/--estimate——手滑参数不再静默吞，r-fix B-2c）" >&2; exit 1 ;;
           esac
         done
@@ -1437,8 +1437,8 @@ PY
         qstatus=""; qbatch=""
         while [ \$# -ge 1 ]; do
           case "\$1" in
-            --status) qstatus="\$2"; shift 2 ;;
-            --batch) qbatch="\$2"; shift 2 ;;
+            --status) [ \$# -ge 2 ] || { echo "queue list: --status 缺值（flag 须带一个状态名参数）" >&2; exit 1; }; qstatus="\$2"; shift 2 ;;
+            --batch) [ \$# -ge 2 ] || { echo "queue list: --batch 缺值（flag 须带一个批次名参数）" >&2; exit 1; }; qbatch="\$2"; shift 2 ;;
             *) echo "queue list: 未知参数: \$1（可用 flag: --status/--batch）" >&2; exit 1 ;;
           esac
         done
@@ -1457,7 +1457,7 @@ PY
         qreason=""
         while [ \$# -ge 1 ]; do
           case "\$1" in
-            --reason) qreason="\$2"; shift 2 ;;
+            --reason) [ \$# -ge 2 ] || { echo "queue hold: --reason 缺值（flag 须带一个原因文本参数）" >&2; exit 1; }; qreason="\$2"; shift 2 ;;
             *) echo "queue hold: 未知参数: \$1（可用 flag: --reason）" >&2; exit 1 ;;
           esac
         done
@@ -1482,7 +1482,7 @@ PY
         qbatch=""
         while [ \$# -ge 1 ]; do
           case "\$1" in
-            --batch) qbatch="\$2"; shift 2 ;;
+            --batch) [ \$# -ge 2 ] || { echo "queue release: --batch 缺值（flag 须带一个批次名参数）" >&2; exit 1; }; qbatch="\$2"; shift 2 ;;
             *) echo "queue release: 未知参数: \$1（可用 flag: --batch）" >&2; exit 1 ;;
           esac
         done

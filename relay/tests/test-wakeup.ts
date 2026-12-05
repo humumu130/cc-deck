@@ -1784,6 +1784,14 @@ async function s2Main() {
       ok(rule2?.action?.window?.fromHour === 22 && rule2?.action?.window?.toHour === 8, "S2PC-2c action.window 同窗——双层保证其二（执行器窗闸）");
       ok(rule2?.triggerAfterMs === 10 * 60_000, `S2PC-2d triggerAfterMs 防抖缺省 10min（实得 ${rule2?.triggerAfterMs}）`);
       ok(!!rule2?.expiresAt && rule2.expiresAt > Date.now() + 6 * 24 * 3_600_000, "S2PC-2e expiresAt 缺省 7 天兜底");
+      // RR-1（CLI 卫生二批 t-e68257f0）：quota 形去重态响应披露——并链阈值不一致形 hint 明示
+      // 「计划已在链上（现行阈值 X/防抖 Yms…改阈值先撤旧链再重建）」（对照链头真值——cron 形
+      // :9417 同款口径）；一致形维持原 hint 零变化（对照断言）。
+      const r2b = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: 50, batch: "额度批" }) as { ok: boolean; data?: { hint?: string } };
+      ok(r2b.ok && !!r2b.data?.hint?.includes("计划已在链上（现行阈值 60/防抖 600000ms——与本次请求 50/600000ms 不一致，并链按旧值执行；改阈值先撤旧链再重建"), `S2PC-2f 并链阈值不一致形 hint 披露链头真值（${(r2b.data?.hint ?? "").slice(0, 44)}…）`);
+      const r2c = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: 60, batch: "额度批" }) as { ok: boolean; data?: { hint?: string } };
+      ok(r2c.ok && !!r2c.data?.hint?.includes("额度恢复触发（triggerAfterMs=600000ms 防自反"), `S2PC-2g 并链一致形 hint 零变化（${(r2c.data?.hint ?? "").slice(0, 36)}…）`);
+      ok(loadWakeupRules(fx.DATA).filter((r) => r.chainKey === "plan-quota:额度批").length === 1, "S2PC-2h 并链不重复建规则（盘上仍 1 条——披露面只改 hint 不改 arm 语义）");
       // PC-4：cron+quota 双给拒
       const r3 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 0 * * *", quota: 60, batch: "x" }) as { ok: boolean; error?: string };
       ok(!r3.ok && !!r3.error?.includes("其一"), `S2PC-4 cron+quota 双给拒（${r3.error?.slice(0, 30)}）`);

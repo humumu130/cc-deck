@@ -130,6 +130,8 @@ assert(log3.every((e, i, arr) => i === 0 || arr[i - 1].id < e.id), "顺序性：
 rmSync(dir3, { recursive: true, force: true });
 
 // ---------- F5（v8-M3-S2 r-fix，t-841671fc）：CLI 悬空 flag 响亮报错（queue plan 七 flag） ----------
+// H2（CLI 卫生二批，t-e68257f0）：同病面扩全——queue write/list/hold/release 四 case 九 flag
+// 同款守卫（S2 r-fix 回执「不入本批」节 F5 同病面收敛；write 含 S2 新增 --gid 共 5 flag）。
 // 真物化脚本实跑（CCR_ORG_BIN_DIR 沙盒）：旧裸 `shift 2` 在 set -u 下悬空 flag 死于
 // 「$2: unbound variable」密码学错误（隔离复刻不带 set -u 时=死循环）；修后=具名「缺值」
 // 报错 exit 1。守卫先于 curl——无需活 relay（CCR_TOKEN/CCR_PORT 环境旁路 token/port 闸）。
@@ -148,6 +150,25 @@ console.log("CLI 悬空 flag（queue plan 七 flag 守卫）:");
         encoding: "utf8", timeout: 15_000,
       });
       assert(r.status === 1 && new RegExp(`--${f} 缺值`).test(r.stderr ?? ""), `--${f} 悬空→具名响亮报错 exit 1（status=${r.status}，err=${(r.stderr ?? "").split("\n")[0]?.slice(0, 48) ?? ""}）`);
+    }
+    // H2：write/list/hold/release 九 flag 同款（悬空=末位无值；write/hold 前置位置参走通入口闸）
+    const h2Cases: Array<[string[], string]> = [
+      [["queue", "write", "s", "t", "/tmp", "-", "--gid"], "--gid"],
+      [["queue", "write", "s", "t", "/tmp", "-", "--batch"], "--batch"],
+      [["queue", "write", "s", "t", "/tmp", "-", "--priority"], "--priority"],
+      [["queue", "write", "s", "t", "/tmp", "-", "--deps"], "--deps"],
+      [["queue", "write", "s", "t", "/tmp", "-", "--estimate"], "--estimate"],
+      [["queue", "list", "--status"], "--status"],
+      [["queue", "list", "--batch"], "--batch"],
+      [["queue", "hold", "some-id", "--reason"], "--reason"],
+      [["queue", "release", "--batch"], "--batch"],
+    ];
+    for (const [args, flag] of h2Cases) {
+      const r = spawnSync("bash", [cli, ...args], {
+        env: { ...process.env, CCR_TOKEN: "t", CCR_PORT: "1", CCR_DATA_DIR: binDir },
+        encoding: "utf8", timeout: 15_000,
+      });
+      assert(r.status === 1 && new RegExp(`${flag} 缺值`).test(r.stderr ?? ""), `${args.slice(0, 2).join(" ")} ${flag} 悬空→具名响亮报错 exit 1（status=${r.status}，err=${(r.stderr ?? "").split("\n")[0]?.slice(0, 48) ?? ""}）`);
     }
   }
   try { rmSync(binDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
