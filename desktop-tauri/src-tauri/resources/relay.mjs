@@ -1959,29 +1959,29 @@ var require_nacl_fast = __commonJS({
         return smlen;
       }
       function unpackneg(r, p) {
-        var t = gf2(), chk = gf2(), num4 = gf2(), den = gf2(), den2 = gf2(), den4 = gf2(), den6 = gf2();
+        var t = gf2(), chk = gf2(), num5 = gf2(), den = gf2(), den2 = gf2(), den4 = gf2(), den6 = gf2();
         set25519(r[2], gf1);
         unpack25519(r[1], p);
-        S(num4, r[1]);
-        M(den, num4, D3);
-        Z2(num4, num4, r[2]);
+        S(num5, r[1]);
+        M(den, num5, D3);
+        Z2(num5, num5, r[2]);
         A2(den, r[2], den);
         S(den2, den);
         S(den4, den2);
         M(den6, den4, den2);
-        M(t, den6, num4);
+        M(t, den6, num5);
         M(t, t, den);
         pow2523(t, t);
-        M(t, t, num4);
+        M(t, t, num5);
         M(t, t, den);
         M(t, t, den);
         M(r[0], t, den);
         S(chk, r[0]);
         M(chk, chk, den);
-        if (neq25519(chk, num4)) M(r[0], r[0], I2);
+        if (neq25519(chk, num5)) M(r[0], r[0], I2);
         S(chk, r[0]);
         M(chk, chk, den);
-        if (neq25519(chk, num4)) return -1;
+        if (neq25519(chk, num5)) return -1;
         if (par25519(r[0]) === p[31] >> 7) Z2(r[0], gf0, r[0]);
         M(r[3], r[0], r[1]);
         return 0;
@@ -2268,6 +2268,67 @@ var require_nacl_fast = __commonJS({
         }
       })();
     })(typeof module !== "undefined" && module.exports ? module.exports : self.nacl = self.nacl || {});
+  }
+});
+
+// src/test-data-guard.ts
+import { existsSync as existsSync3 } from "node:fs";
+import { homedir as homedir3 } from "node:os";
+import { join as join3 } from "node:path";
+function looksLikeTestRunner() {
+  const entry = process.argv[1] ?? "";
+  const base = entry.replace(/\\/g, "/").split("/").pop() ?? "";
+  return /^test-[^/]+\.(ts|tsx|mjs|cjs|js)$/i.test(base);
+}
+function productionHome() {
+  return join3(homedir3(), ".cc-deck");
+}
+function productionDataPresent(home = productionHome()) {
+  try {
+    if (existsSync3(join3(home, "data", "cc-deck.sqlite3"))) return true;
+    if (existsSync3(join3(home, "data", "events.ndjson"))) return true;
+    for (const m of ORG_DATA_MARKERS) {
+      if (existsSync3(join3(home, "org", m))) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+function insideProduction(dir) {
+  const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+  const home = norm(productionHome());
+  return (norm(dir) + "/").startsWith(home + "/") || norm(dir) === home;
+}
+function assertTestNotTouchingProd(what, resolved) {
+  if (process.env.CCR_TEST_PROD_DATA_OK === "1") return;
+  if (!looksLikeTestRunner()) return;
+  if (!productionDataPresent()) return;
+  if (!insideProduction(resolved)) return;
+  throw new Error(
+    `[test-data-guard] \u6D4B\u8BD5\u8FDB\u7A0B\u89E3\u6790${what}\u5230\u751F\u4EA7\u6570\u636E\u9762\uFF1A${resolved}\u2014\u20141122 \u751F\u4EA7\u5E93\u6C61\u67D3\u4E8B\u6545\u7684\u590D\u53D1\u901A\u9053\uFF0C\u62D2\u8DD1\u3002\u6D4B\u8BD5\u8BF7\u9489 CCR_DATA_DIR/CCR_ORG_DIR \u5230\u6C99\u76D2\uFF08mkdtemp \u6216 tests/test-lib.ts \u7684 pinSandbox\uFF09\uFF1B\u786E\u9700\u8BFB\u751F\u4EA7\u6570\u636E\u7684\u8BCA\u65AD\u5DE5\u5177\u8BF7\u6539\u540D\u975E test-* \u524D\u7F00\u6216\u663E\u5F0F CCR_TEST_PROD_DATA_OK=1\u3002`
+  );
+}
+var ORG_DATA_MARKERS;
+var init_test_data_guard = __esm({
+  "src/test-data-guard.ts"() {
+    "use strict";
+    ORG_DATA_MARKERS = [
+      "dispatch-log.ndjson",
+      // 派单台账（1122 污染面之一）
+      "org.json",
+      // Leader 锚
+      "projects.json",
+      // 项目/编制表
+      "boards",
+      // 板文件目录
+      "duty.json",
+      // 值守任命
+      "confirms.json",
+      // 确认单
+      "chain-audit.jsonl"
+      // 审计镜像
+    ];
   }
 });
 
@@ -4298,8 +4359,8 @@ var init_import_dispatch_lesson = __esm({
     init_loss_report();
     DISPATCH_LESSON_IMPORT_SCHEMA_VERSION = 1;
     DEFAULT_BATCH_SIZE2 = 500;
-    DISPATCH_STATUS = /* @__PURE__ */ new Set(["dispatched", "running", "done", "failed"]);
-    TERMINAL_STATUS = /* @__PURE__ */ new Set(["done", "failed"]);
+    DISPATCH_STATUS = /* @__PURE__ */ new Set(["dispatched", "running", "done", "failed", "blocked", "question"]);
+    TERMINAL_STATUS = /* @__PURE__ */ new Set(["done", "failed", "blocked", "question"]);
   }
 });
 
@@ -4952,6 +5013,41 @@ CREATE TABLE task_v10 (
   ignored_at INTEGER,
   note TEXT
 )`)
+      },
+      {
+        // [v8-M2 E5] dispatch.status CHECK 扩 blocked/question（收口 outcome 四值——回执
+        // 「结果：」行头前缀携带的两出口：「等外部」「要人」不再伪装 failed）。与
+        // in_review/queued 的 loss 先例不同：两值是**终态**，sqlite 档丢行=收敛视图
+        // （readDispatchFromDbCached）永停 running——锚锁/重投终态判据/对账全断，故
+        // CHECK 必须重建扩值（importer 词表 import-dispatch-lesson.ts 同步）。SQLite
+        // CHECK 不可 ALTER，v10 planlane 同款 M 序重建（defer → TEMP 快照 → 建新表 →
+        // **先 DELETE 旧表行**（违例记账 COMMIT 按现值复查可解）→ DROP 空表 → RENAME →
+        // 回灌 → 重建索引）。列集与 v1 基线+v4/v5/#G3/#G5/S3/run_ref/v11 累积列逐字同构
+        // （ALTER ADD 列恒尾插，行内展开同序），仅 CHECK 词表 +blocked/question；
+        // idx_dispatch_open 随表俱灭须重建（索引 DDL 同 v1）。
+        version: 13,
+        name: "v8-m2-e5 dispatch.status CHECK \u6269 blocked/question\uFF08outcome \u56DB\u503C\u7EC8\u6001\u51FA\u53E3\xB7defer+TEMP \u5FEB\u7167\u91CD\u5EFA\u8868\uFF09",
+        up: (p) => {
+          p.exec("PRAGMA defer_foreign_keys = ON");
+          p.exec("CREATE TEMP TABLE dispatch_m13 AS SELECT * FROM dispatch");
+          p.exec(`
+CREATE TABLE dispatch_v13 (
+  id TEXT PRIMARY KEY, task_id TEXT REFERENCES task(id), group_id TEXT REFERENCES "group"(id),
+  tier TEXT NOT NULL, target_member_id TEXT REFERENCES member(id),
+  source_session_id TEXT REFERENCES session(id), actor TEXT NOT NULL, command_id TEXT,
+  status TEXT NOT NULL CHECK(status IN ('dispatched','running','done','failed','blocked','question')),
+  receipt TEXT, attempt_no INTEGER NOT NULL DEFAULT 1,
+  parent_dispatch_id TEXT REFERENCES dispatch(id), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  receipt_missing INTEGER, failure_reason TEXT, retry_of TEXT, priority TEXT,
+  generation INTEGER, task_snapshot_json TEXT, run_ref TEXT, pr_url TEXT, pr_state TEXT
+)`);
+          p.exec("DELETE FROM dispatch");
+          p.exec("DROP TABLE dispatch");
+          p.exec("ALTER TABLE dispatch_v13 RENAME TO dispatch");
+          p.exec("INSERT INTO dispatch SELECT * FROM dispatch_m13");
+          p.exec("DROP TABLE dispatch_m13");
+          p.exec("CREATE INDEX idx_dispatch_open ON dispatch(group_id,status)");
+        }
       }
     ];
   }
@@ -5040,7 +5136,13 @@ function isSqliteDegradationNotifiedForTest() {
 function resetSqliteDegradationFlagForTest() {
   degradationNotified = false;
 }
+function assertDirsNotTouchingProd(dirs) {
+  assertTestNotTouchingProd("dataDir", dirs.dataDir);
+  assertTestNotTouchingProd("orgDir", dirs.orgDir);
+  assertTestNotTouchingProd("tasksDir", dirs.tasksDir);
+}
 function ensureStore(dirs) {
+  assertDirsNotTouchingProd(dirs);
   const cached2 = portCache.get(dirs.dataDir);
   if (cached2) {
     const sig = shadowSourcesSig(dirs);
@@ -5147,6 +5249,7 @@ function shadowSourcesSig(dirs) {
   return parts.join("|");
 }
 function ensureStoreQuiet(dirs) {
+  assertDirsNotTouchingProd(dirs);
   const cached2 = portCache.get(dirs.dataDir);
   if (cached2) return cached2;
   const port = createSqlitePort({ dataDir: dirs.dataDir });
@@ -5690,6 +5793,7 @@ var READ_MODE_ENV, READ_MODES, SHADOW_DIFF_FILE, SHADOW_DIFF_COOLDOWN_MS, MAX_DI
 var init_read_mode = __esm({
   "src/storage/read-mode.ts"() {
     "use strict";
+    init_test_data_guard();
     init_sqlite();
     init_migrator();
     init_checkpoint();
@@ -5737,6 +5841,7 @@ __export(session_write_exports, {
   bootFromMode: () => bootFromMode,
   bootReconcile: () => bootReconcile,
   dbRowsToReplayed: () => dbRowsToReplayed,
+  mergeDbOverReplayed: () => mergeDbOverReplayed,
   resetSessionWriteWarnForTest: () => resetSessionWriteWarnForTest,
   sessionWriteMode: () => sessionWriteMode,
   shadowSessionDiff: () => shadowSessionDiff,
@@ -5771,7 +5876,8 @@ function rowOf(s, gidSafe) {
     }),
     s.started_at ?? s.updated_at ?? Date.now(),
     s.updated_at ?? Date.now(),
-    null
+    null,
+    s.session_id
   ];
 }
 function tombstoneSession(dataDir3, sessionId) {
@@ -5910,6 +6016,39 @@ function dbRowsToReplayed(port) {
   }
   return out;
 }
+function mergeDbOverReplayed(port, replayed2) {
+  const fromDb = dbRowsToReplayed(port);
+  let merged = 0;
+  let fieldFallback = 0;
+  for (const [id2, rs2] of fromDb) {
+    if (!replayed2.has(id2)) {
+      replayed2.set(id2, rs2);
+      merged++;
+    } else {
+      const prev = replayed2.get(id2);
+      if (prev?.state) {
+        const ns2 = rs2.state;
+        const dbTitle = typeof ns2.title === "string" ? ns2.title : "";
+        const dbSummary = typeof ns2.action_summary === "string" ? ns2.action_summary : "";
+        const dbTitleMissing = !dbTitle || dbTitle === id2.slice(0, 8);
+        const dbSummaryMissing = !dbSummary || dbSummary === "\uFF08\u5E93\u6062\u590D\uFF09";
+        const statsZero = ns2.stats?.files_changed === 0 && ns2.stats?.lines_added === 0;
+        if (dbTitleMissing && typeof prev.state.title === "string" && prev.state.title) {
+          ns2.title = prev.state.title;
+          fieldFallback++;
+        }
+        if (dbSummaryMissing && typeof prev.state.action_summary === "string" && prev.state.action_summary) ns2.action_summary = prev.state.action_summary;
+        if (statsZero && prev.state.stats && typeof prev.state.stats === "object") ns2.stats = prev.state.stats;
+        if (Array.isArray(prev.logs) && prev.logs.length > 0) {
+          rs2.logs = prev.logs;
+          fieldFallback++;
+        }
+      }
+      replayed2.set(id2, rs2);
+    }
+  }
+  return { dbRows: fromDb.size, merged, fieldFallback };
+}
 var SESSION_UPSERT, warned, tombstoneWarned;
 var init_session_write = __esm({
   "src/storage/session-write.ts"() {
@@ -5918,7 +6057,8 @@ var init_session_write = __esm({
     init_read_mode();
     SESSION_UPSERT = `INSERT OR REPLACE INTO session
   (id, relay_session_id, group_id, member_id, external_sid, engine, provider, model, cwd, status, runtime_state_json, started_at, updated_at, deleted_at)
-  VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)`;
+  SELECT ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?
+  WHERE NOT EXISTS (SELECT 1 FROM session WHERE id = ? AND deleted_at IS NOT NULL)`;
     warned = false;
     tombstoneWarned = false;
   }
@@ -5938,8 +6078,8 @@ __export(dir_origin_exports, {
   probeDirOrigin: () => probeDirOrigin
 });
 import { execFile as execFile4 } from "node:child_process";
-import { existsSync as existsSync39, mkdirSync as mkdirSync27, readFileSync as readFileSync50, renameSync as renameSync16, writeFileSync as writeFileSync28 } from "node:fs";
-import { join as join61 } from "node:path";
+import { existsSync as existsSync41, mkdirSync as mkdirSync29, readFileSync as readFileSync52, renameSync as renameSync18, writeFileSync as writeFileSync30 } from "node:fs";
+import { join as join63 } from "node:path";
 function normalizeRemoteUrl(raw) {
   let u = String(raw || "").trim();
   if (!u) return "";
@@ -5958,22 +6098,22 @@ function normDirKey(dir) {
   return String(dir || "").replace(/[\\/]/g, "/").replace(/\/+$/, "");
 }
 function storePath() {
-  return join61(dataDirPath, "dir-origins.json");
+  return join63(dataDirPath, "dir-origins.json");
 }
 function initDirOriginStore(dataDir3) {
   dataDirPath = dataDir3;
   try {
-    if (existsSync39(storePath())) cache = JSON.parse(readFileSync50(storePath(), "utf-8"));
+    if (existsSync41(storePath())) cache = JSON.parse(readFileSync52(storePath(), "utf-8"));
   } catch {
     cache = {};
   }
 }
 function persist() {
   try {
-    mkdirSync27(dataDirPath, { recursive: true });
+    mkdirSync29(dataDirPath, { recursive: true });
     const tmp = storePath() + ".tmp";
-    writeFileSync28(tmp, JSON.stringify(cache), "utf-8");
-    renameSync16(tmp, storePath());
+    writeFileSync30(tmp, JSON.stringify(cache), "utf-8");
+    renameSync18(tmp, storePath());
   } catch {
   }
 }
@@ -9675,26 +9815,26 @@ var require_permessage_deflate = __commonJS({
             value = value[0];
             if (key === "client_max_window_bits") {
               if (value !== true) {
-                const num4 = +value;
-                if (!Number.isInteger(num4) || num4 < 8 || num4 > 15) {
+                const num5 = +value;
+                if (!Number.isInteger(num5) || num5 < 8 || num5 > 15) {
                   throw new TypeError(
                     `Invalid value for parameter "${key}": ${value}`
                   );
                 }
-                value = num4;
+                value = num5;
               } else if (!this._isServer) {
                 throw new TypeError(
                   `Invalid value for parameter "${key}": ${value}`
                 );
               }
             } else if (key === "server_max_window_bits") {
-              const num4 = +value;
-              if (!Number.isInteger(num4) || num4 < 8 || num4 > 15) {
+              const num5 = +value;
+              if (!Number.isInteger(num5) || num5 < 8 || num5 > 15) {
                 throw new TypeError(
                   `Invalid value for parameter "${key}": ${value}`
                 );
               }
-              value = num4;
+              value = num5;
             } else if (key === "client_no_context_takeover" || key === "server_no_context_takeover") {
               if (value !== true) {
                 throw new TypeError(
@@ -10408,8 +10548,8 @@ var require_receiver = __commonJS({
           return;
         }
         const buf = this.consume(8);
-        const num4 = buf.readUInt32BE(0);
-        if (num4 > Math.pow(2, 53 - 32) - 1) {
+        const num5 = buf.readUInt32BE(0);
+        if (num5 > Math.pow(2, 53 - 32) - 1) {
           const error = this.createError(
             RangeError,
             "Unsupported WebSocket frame: payload length > 2^53 - 1",
@@ -10420,7 +10560,7 @@ var require_receiver = __commonJS({
           cb2(error);
           return;
         }
-        this._payloadLength = num4 * Math.pow(2, 32) + buf.readUInt32BE(4);
+        this._payloadLength = num5 * Math.pow(2, 32) + buf.readUInt32BE(4);
         this.haveLength(cb2);
       }
       /**
@@ -11573,7 +11713,7 @@ var require_websocket = __commonJS({
     var http = __require("http");
     var net = __require("net");
     var tls = __require("tls");
-    var { randomBytes: randomBytes3, createHash: createHash7 } = __require("crypto");
+    var { randomBytes: randomBytes3, createHash: createHash8 } = __require("crypto");
     var { Duplex, Readable } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -12241,7 +12381,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash7("sha1").update(key + GUID).digest("base64");
+        const digest = createHash8("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -12610,7 +12750,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter = __require("events");
     var http = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash7 } = __require("crypto");
+    var { createHash: createHash8 } = __require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -12917,7 +13057,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash7("sha1").update(key + GUID).digest("base64");
+        const digest = createHash8("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -13080,17 +13220,17 @@ var require_QRMath = __commonJS({
 var require_QRPolynomial = __commonJS({
   "node_modules/qrcode-terminal/vendor/QRCode/QRPolynomial.js"(exports, module) {
     var QRMath = require_QRMath();
-    function QRPolynomial(num4, shift) {
-      if (num4.length === void 0) {
-        throw new Error(num4.length + "/" + shift);
+    function QRPolynomial(num5, shift) {
+      if (num5.length === void 0) {
+        throw new Error(num5.length + "/" + shift);
       }
       var offset = 0;
-      while (offset < num4.length && num4[offset] === 0) {
+      while (offset < num5.length && num5[offset] === 0) {
         offset++;
       }
-      this.num = new Array(num4.length - offset + shift);
-      for (var i = 0; i < num4.length - offset; i++) {
-        this.num[i] = num4[i + offset];
+      this.num = new Array(num5.length - offset + shift);
+      for (var i = 0; i < num5.length - offset; i++) {
+        this.num[i] = num5[i + offset];
       }
     }
     QRPolynomial.prototype = {
@@ -13101,27 +13241,27 @@ var require_QRPolynomial = __commonJS({
         return this.num.length;
       },
       multiply: function(e) {
-        var num4 = new Array(this.getLength() + e.getLength() - 1);
+        var num5 = new Array(this.getLength() + e.getLength() - 1);
         for (var i = 0; i < this.getLength(); i++) {
           for (var j2 = 0; j2 < e.getLength(); j2++) {
-            num4[i + j2] ^= QRMath.gexp(QRMath.glog(this.get(i)) + QRMath.glog(e.get(j2)));
+            num5[i + j2] ^= QRMath.gexp(QRMath.glog(this.get(i)) + QRMath.glog(e.get(j2)));
           }
         }
-        return new QRPolynomial(num4, 0);
+        return new QRPolynomial(num5, 0);
       },
       mod: function(e) {
         if (this.getLength() - e.getLength() < 0) {
           return this;
         }
         var ratio = QRMath.glog(this.get(0)) - QRMath.glog(e.get(0));
-        var num4 = new Array(this.getLength());
+        var num5 = new Array(this.getLength());
         for (var i = 0; i < this.getLength(); i++) {
-          num4[i] = this.get(i);
+          num5[i] = this.get(i);
         }
         for (var x = 0; x < e.getLength(); x++) {
-          num4[x] ^= QRMath.gexp(QRMath.glog(e.get(x)) + ratio);
+          num5[x] ^= QRMath.gexp(QRMath.glog(e.get(x)) + ratio);
         }
-        return new QRPolynomial(num4, 0).mod(e);
+        return new QRPolynomial(num5, 0).mod(e);
       }
     };
     module.exports = QRPolynomial;
@@ -13641,9 +13781,9 @@ var require_QRBitBuffer = __commonJS({
         var bufIndex = Math.floor(index / 8);
         return (this.buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
       },
-      put: function(num4, length) {
+      put: function(num5, length) {
         for (var i = 0; i < length; i++) {
-          this.putBit((num4 >>> length - i - 1 & 1) == 1);
+          this.putBit((num5 >>> length - i - 1 & 1) == 1);
         }
       },
       getLengthInBits: function() {
@@ -14214,11 +14354,11 @@ function unseal(box, theirPublicKeyB64, mySecretKeyB64) {
 }
 
 // src/index.ts
-import { networkInterfaces as networkInterfaces3, homedir as homedir30, hostname as hostname2, tmpdir as tmpdir6 } from "node:os";
-import { join as join78, sep as sep9 } from "node:path";
-import { writeFileSync as writeFileSync41, openSync as openSync9, readFileSync as readFileSync66, rmSync as rmSync13, existsSync as existsSync53, readdirSync as readdirSync25, statSync as statSync26 } from "node:fs";
+import { networkInterfaces as networkInterfaces3, homedir as homedir31, hostname as hostname2, tmpdir as tmpdir6 } from "node:os";
+import { join as join82, sep as sep9 } from "node:path";
+import { writeFileSync as writeFileSync44, openSync as openSync10, readFileSync as readFileSync70, rmSync as rmSync13, existsSync as existsSync54, readdirSync as readdirSync26, statSync as statSync27 } from "node:fs";
 import { execSync as execSync2 } from "node:child_process";
-import { spawn as spawn9, execFileSync as execFileSync8 } from "node:child_process";
+import { spawn as spawn9, execFileSync as execFileSync9 } from "node:child_process";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/agent-activator.ts
@@ -14400,7 +14540,8 @@ function readSettingsFile(dataDir3) {
   try {
     const raw = JSON.parse(readFileSync2(p, "utf-8"));
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not an object");
-    return { employeeHome: raw.employeeHome === true };
+    const theme = raw.theme === "dark" || raw.theme === "light" ? raw.theme : void 0;
+    return { employeeHome: raw.employeeHome === true, ...theme ? { theme } : {} };
   } catch (e) {
     console.warn(`[settings] ${SETTINGS_FILE} \u8BFB\u53D6\u5931\u8D25\uFF08\u6309\u672A\u914D\u7F6E\u5904\u7406\uFF09: ${e.message}`);
     return null;
@@ -14450,6 +14591,9 @@ function resolveEmployeeHome(dataDir3, freshInstall) {
     value: def.employeeHome ? parseEmployeeConfigDir("auto", dataDir3) : null,
     source: "default"
   };
+}
+function readThemePreference(dataDir3) {
+  return readSettingsFile(dataDir3)?.theme ?? null;
 }
 var EMPLOYEE_HOME_SEED = `# \u96C7\u5458\u72EC\u7ACB\u5BB6\u8BF4\u660E\uFF08\u7CFB\u7EDF\u751F\u6210\uFF0C\u53EF\u5220\u9664\uFF09
 
@@ -14529,62 +14673,8 @@ function writeCollabMode(dataDir3, mode) {
   }
 }
 
-// src/test-data-guard.ts
-import { existsSync as existsSync3 } from "node:fs";
-import { homedir as homedir3 } from "node:os";
-import { join as join3 } from "node:path";
-function looksLikeTestRunner() {
-  const entry = process.argv[1] ?? "";
-  const base = entry.replace(/\\/g, "/").split("/").pop() ?? "";
-  return /^test-[^/]+\.(ts|tsx|mjs|cjs|js)$/i.test(base);
-}
-function productionHome() {
-  return join3(homedir3(), ".cc-deck");
-}
-var ORG_DATA_MARKERS = [
-  "dispatch-log.ndjson",
-  // 派单台账（1122 污染面之一）
-  "org.json",
-  // Leader 锚
-  "projects.json",
-  // 项目/编制表
-  "boards",
-  // 板文件目录
-  "duty.json",
-  // 值守任命
-  "confirms.json",
-  // 确认单
-  "chain-audit.jsonl"
-  // 审计镜像
-];
-function productionDataPresent(home = productionHome()) {
-  try {
-    if (existsSync3(join3(home, "data", "cc-deck.sqlite3"))) return true;
-    if (existsSync3(join3(home, "data", "events.ndjson"))) return true;
-    for (const m of ORG_DATA_MARKERS) {
-      if (existsSync3(join3(home, "org", m))) return true;
-    }
-  } catch {
-    return false;
-  }
-  return false;
-}
-function insideProduction(dir) {
-  const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "");
-  const home = norm(productionHome());
-  return (norm(dir) + "/").startsWith(home + "/") || norm(dir) === home;
-}
-function assertTestNotTouchingProd(what, resolved) {
-  if (process.env.CCR_TEST_PROD_DATA_OK === "1") return;
-  if (!looksLikeTestRunner()) return;
-  if (!productionDataPresent()) return;
-  if (!insideProduction(resolved)) return;
-  throw new Error(
-    `[test-data-guard] \u6D4B\u8BD5\u8FDB\u7A0B\u89E3\u6790${what}\u5230\u751F\u4EA7\u6570\u636E\u9762\uFF1A${resolved}\u2014\u20141122 \u751F\u4EA7\u5E93\u6C61\u67D3\u4E8B\u6545\u7684\u590D\u53D1\u901A\u9053\uFF0C\u62D2\u8DD1\u3002\u6D4B\u8BD5\u8BF7\u9489 CCR_DATA_DIR/CCR_ORG_DIR \u5230\u6C99\u76D2\uFF08mkdtemp \u6216 tests/test-lib.ts \u7684 pinSandbox\uFF09\uFF1B\u786E\u9700\u8BFB\u751F\u4EA7\u6570\u636E\u7684\u8BCA\u65AD\u5DE5\u5177\u8BF7\u6539\u540D\u975E test-* \u524D\u7F00\u6216\u663E\u5F0F CCR_TEST_PROD_DATA_OK=1\u3002`
-  );
-}
-
 // src/config.ts
+init_test_data_guard();
 function parseEmployeeConfigDir(v, dataDir3) {
   const t = (v ?? "").trim();
   if (t === "auto") {
@@ -15030,7 +15120,10 @@ function reduceHistory(events) {
       case "SESSION_LOG": {
         const p = e.payload;
         const entry = {
-          ts: e.ts,
+          // DEV-133：payload ts 优先（信封 ts 兜底）——顶替帧的信封 ts 是重推时刻，
+          // payload ts 才是被顶替条保真的原值（pushExternalLog 顶替口径的穿透）；
+          // 旧帧两者同点取值（同处 Date.now()，微秒级差），无行为差
+          ts: p.ts ?? e.ts,
           kind: p.kind,
           text: p.text,
           tool: p.tool,
@@ -15241,7 +15334,7 @@ var EventBus = class {
 };
 
 // src/session-manager.ts
-import { randomUUID as randomUUID13 } from "node:crypto";
+import { randomUUID as randomUUID14 } from "node:crypto";
 import { execSync, execFile as execFile5, spawn as spawn6 } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -15739,7 +15832,7 @@ function buildSnapshotLogs(sessions, budgetBytes = SNAPSHOT_LOGS_BUDGET_BYTES, p
 }
 
 // src/session-manager.ts
-import { appendFileSync as appendFileSync10, closeSync as closeSync5, existsSync as existsSync42, mkdirSync as mkdirSync29, openSync as openSync5, readFileSync as readFileSync52, readdirSync as readdirSync17, readSync as readSync4, realpathSync as realpathSync3, rmSync as rmSync9, statSync as statSync18, writeFileSync as writeFileSync31 } from "node:fs";
+import { appendFileSync as appendFileSync10, closeSync as closeSync5, existsSync as existsSync44, mkdirSync as mkdirSync31, openSync as openSync5, readFileSync as readFileSync54, readdirSync as readdirSync17, readSync as readSync4, realpathSync as realpathSync3, rmSync as rmSync9, statSync as statSync18, writeFileSync as writeFileSync33 } from "node:fs";
 
 // src/fs-safe.ts
 import { appendFileSync as appendFileSync2, closeSync, existsSync as existsSync7, openSync, readSync, renameSync as renameSync3, statSync as statSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync5 } from "node:fs";
@@ -15892,7 +15985,7 @@ var syncPending = /* @__PURE__ */ new Set();
 // src/session-manager.ts
 init_session_write();
 import { homedir as homedir21 } from "node:os";
-import { dirname as dirname16, isAbsolute as isAbsolute6, join as join64, resolve as resolve9, sep as sep6 } from "node:path";
+import { dirname as dirname16, isAbsolute as isAbsolute6, join as join66, resolve as resolve9, sep as sep6 } from "node:path";
 
 // src/artifacts.ts
 import { closeSync as closeSync2, constants, fstatSync, lstatSync, openSync as openSync2, readdirSync as readdirSync6, readFileSync as readFileSync13, realpathSync } from "node:fs";
@@ -16046,6 +16139,7 @@ function serveArtifact(name, res) {
 import { readFileSync as readFileSync15, writeFileSync as writeFileSync8, existsSync as existsSync17, mkdirSync as mkdirSync8, rmSync, chmodSync, statSync as statSync8 } from "node:fs";
 import { homedir as homedir9 } from "node:os";
 import { dirname as dirname5, join as join21 } from "node:path";
+init_test_data_guard();
 
 // src/dispatch-run-archive.ts
 import { gzipSync } from "node:zlib";
@@ -16177,7 +16271,7 @@ function writeDispatchToDb() {
 var PROJECT_GROUP_STATUSES = ["pending", "active", "parked", "archived"];
 var PROJECT_TIERS = ["\u8F7B\u7ACB\u9879", "\u6B63\u7ECF\u7ACB\u9879"];
 var SESSION_ENGINE_VALUES = ["claude", "codex", "trae", "qwen-code", "codebuddy", "zcode"];
-var DISPATCH_STATUSES = ["dispatched", "running", "done", "failed", "queued", "in_review"];
+var DISPATCH_STATUSES = ["dispatched", "running", "done", "failed", "queued", "in_review", "blocked", "question"];
 var BOARD_ENTRY_STATUSES = ["planned", "backlog", "claimed", "submitted", "ready_to_install", "done"];
 var DISPATCH_TIERS = ["\u54A8\u8BE2", "\u968F\u624B\u529E", "\u8F7B\u7ACB\u9879", "\u6B63\u7ECF\u7ACB\u9879", "\u6682\u7F13", "\u770B\u95E8\u72D7"];
 var BOARD_PRIORITIES = ["P0", "P1", "P2"];
@@ -19995,6 +20089,148 @@ async function runPrCommentCycle(deps) {
   return res;
 }
 
+// src/review-findings.ts
+import { existsSync as existsSync23, mkdirSync as mkdirSync13, readFileSync as readFileSync25, renameSync as renameSync6, writeFileSync as writeFileSync13 } from "node:fs";
+import { join as join32 } from "node:path";
+var REVIEW_BLOCK_INFO = "cc-review";
+var SEV_RE = /^P([0-3])$/;
+var PR_URL_RE = /https:\/\/github\.com\/[^/\s"')]+\/[^/\s"')]+?\/pull\/\d+/g;
+var BRANCH_RE = /(?:agent|feat|fix|diag|build)\/[A-Za-z0-9._/-]+/g;
+function branchTokens(text) {
+  return [...new Set((text.match(BRANCH_RE) ?? []).map((t) => t.replace(/[./-]+$/, "")))].filter(Boolean);
+}
+function extractBlocks(text) {
+  const out = [];
+  const re = /^```([^\n`]*)[ \t]*\r?\n([\s\S]*?)(?:^```[ \t]*\r?$|(?![\s\S]))/gm;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m[1].trim() === REVIEW_BLOCK_INFO) out.push(m[2]);
+  }
+  return out;
+}
+function parseReviewFindings(text) {
+  const res = { findings: [], blocks: 0, malformed: [], structured: false };
+  if (!text) return res;
+  const blocks = extractBlocks(text);
+  res.blocks = blocks.length;
+  for (const body of blocks) {
+    for (const raw of body.split("\n")) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      const cut = line.split("|");
+      const sev = cut[0].trim().toUpperCase();
+      if (cut.length < 4 || !SEV_RE.test(sev)) {
+        res.malformed.push(line.slice(0, 120));
+        continue;
+      }
+      const severity = `P${sev.slice(1)}`;
+      const loc = cut[1].trim();
+      const problem = cut[2].trim();
+      const advice = cut.slice(3).join("|").trim();
+      if (!loc || !problem) {
+        res.malformed.push(line.slice(0, 120));
+        continue;
+      }
+      res.findings.push({ severity, loc, problem, advice });
+    }
+  }
+  res.structured = res.blocks > 0 && res.findings.length > 0;
+  return res;
+}
+function sevCount(findings) {
+  const n = { P0: 0, P1: 0, P2: 0, P3: 0 };
+  for (const f of findings) n[f.severity]++;
+  return `P0 ${n.P0}/P1 ${n.P1}/P2 ${n.P2}/P3 ${n.P3}`;
+}
+function buildReviewReworkMessage(receiptName, findings) {
+  const lines = findings.map((f) => `${f.severity} ${f.loc} \u2014 ${f.problem}${f.advice ? ` \u2192 ${f.advice}` : ""}`);
+  return [
+    `\u5BA1\u67E5\u8FD4\u4FEE\u5355\uFF5C${receiptName}\uFF08cc-review \u7ED3\u6784\u5316 ${findings.length} \u6761\uFF1A${sevCount(findings)}\uFF09\uFF1A`,
+    ...lines,
+    "\u6309\u6761\u8FD4\u4FEE\uFF08P0/P1 \u5FC5\u4FEE\u5B8C\u518D\u6536\u5272\uFF1BP2+ \u53EF\u968F\u6279\u4FEE\u6216\u62A5 PM \u5907\u6848\uFF1B\u4FEE\u590D\u91CD\u63A8\u5206\u652F\u540E PM \u91CD\u8DD1\u5BA1\u67E5\uFF09"
+  ].join("\n");
+}
+function buildDegradedReworkMessage(receiptName, receiptText) {
+  const head = receiptText.replace(/\s+/g, " ").trim().slice(0, 400);
+  return [
+    `\u5BA1\u67E5\u56DE\u6267\uFF08\u964D\u7EA7\u539F\u6587\u6CE8\u5165\uFF09\uFF5C${receiptName}\uFF1A`,
+    "\u56DE\u6267\u672A\u542B cc-review \u7ED3\u6784\u5316\u5757\uFF08\u5BA1\u67E5\u8005\u672A\u6309\u6A21\u677F\u5199\uFF09\u2014\u2014\u8FD4\u4FEE\u6620\u5C04\u9000\u4EBA\u8BFB\uFF0C\u539F\u6587\u6458\u5F55\u5982\u4E0B\uFF1A",
+    `\u300C${head}\u300D`,
+    "\u6309\u56DE\u6267\u610F\u89C1\u8FD4\u4FEE\uFF08P0/P1 \u5FC5\u4FEE\u5B8C\u518D\u6536\u5272\uFF09\uFF1B\u7ED3\u6784\u5316\u6A21\u677F\u89C1\u4ED3\u5E93 CONTRIBUTING\u300C\u5BA1\u67E5\u56DE\u6267\u7ED3\u6784\u5316\u56DB\u6BB5\u5F0F\u300D\u3002"
+  ].join("\n");
+}
+function dataDirOf() {
+  return process.env.CCR_DATA_DIR || join32(process.env.HOME ?? "~", ".cc-deck", "data");
+}
+function dispatchIdsByBranch(branches, dataDir3) {
+  const p = join32(dataDir3, "leader-dispatches.ndjson");
+  if (!existsSync23(p) || branches.size === 0) return [];
+  const out = [];
+  try {
+    for (const line of readFileSync25(p, "utf-8").split("\n")) {
+      const t = line.trim();
+      if (!t) continue;
+      try {
+        const row = JSON.parse(t);
+        const did = typeof row.dispatch_id === "string" ? row.dispatch_id : typeof row.id === "string" ? row.id : "";
+        if (did && typeof row.branch === "string" && branches.has(row.branch)) out.push(did);
+      } catch {
+      }
+    }
+  } catch {
+  }
+  return out;
+}
+function resolveReviewReworkTarget(receiptText, dir, dataDir3) {
+  const candidates = [];
+  const prUrls = new Set(receiptText.match(PR_URL_RE) ?? []);
+  if (prUrls.size > 0) {
+    const last = /* @__PURE__ */ new Map();
+    for (const e of readDispatchLogFile(dir)) last.set(e.id, e);
+    for (const e of last.values()) {
+      const url = (e.receipt ?? "").match(PR_URL_RE)?.[0];
+      if (e.session_id && url && prUrls.has(url)) candidates.push({ did: e.id, via: "pr-url" });
+    }
+  }
+  for (const did of dispatchIdsByBranch(new Set(branchTokens(receiptText)), dataDir3 ?? dataDirOf())) candidates.push({ did, via: "branch" });
+  for (const c of candidates) {
+    const fan = subFanTarget(c.did, dir);
+    if (fan) return { dispatchId: fan.dispatchId, sessionId: fan.sessionId, via: c.via };
+  }
+  return null;
+}
+function cursorPath2(dir) {
+  return join32(dir ?? orgDir(), "review-rework-cursor.json");
+}
+function readReviewReworkCursor(dir) {
+  try {
+    const raw = JSON.parse(readFileSync25(cursorPath2(dir), "utf-8"));
+    const out = {};
+    for (const [k3, v] of Object.entries(raw)) {
+      if (v && typeof v === "object" && typeof v.ts === "number") out[k3] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+function appendReviewReworkCursor(receiptPath, row, dir) {
+  try {
+    const d2 = dir ?? orgDir();
+    mkdirSync13(d2, { recursive: true });
+    const map = readReviewReworkCursor(d2);
+    map[receiptPath] = row;
+    const p = cursorPath2(d2);
+    const tmp = p + ".tmp";
+    writeFileSync13(tmp, JSON.stringify(map), "utf-8");
+    renameSync6(tmp, p);
+    return true;
+  } catch (e) {
+    console.warn(`[review-rework] cursor \u5199\u5931\u8D25\uFF08\u672C\u5355\u5E42\u7B49\u8D26\u4E0D\u8FDB\uFF0C\u91CD\u653E\u5C06\u91CD\u6295\u2014\u2014at-least-once \u5BB9\u9519\uFF09: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
+}
+
 // src/permission-policy.ts
 var WIRE_TO_NORMALIZED = {
   ask: "ask",
@@ -20201,10 +20437,10 @@ function permDenyMessage(reason) {
 }
 
 // src/engine-auth.ts
-import { accessSync, constants as constants2, readFileSync as readFileSync25 } from "node:fs";
+import { accessSync, constants as constants2, readFileSync as readFileSync26 } from "node:fs";
 import { spawnSync, execFile as execFile2 } from "node:child_process";
 import { homedir as homedir12 } from "node:os";
-import { join as join32 } from "node:path";
+import { join as join33 } from "node:path";
 var HINTS = {
   codex: "\u7EC8\u7AEF\u8FD0\u884C codex login \u5B8C\u6210\u767B\u5F55\uFF1B\u7528 API \u4E2D\u8F6C\u5219\u5728 ~/.codex/config.toml \u914D bearer_token\uFF0C\u6216\u8BBE\u7F6E OPENAI_API_KEY \u73AF\u5883\u53D8\u91CF",
   codebuddy: "\u7EC8\u7AEF\u8FD0\u884C codebuddy-code\uFF0C\u8F93\u5165 /login \u5B8C\u6210\u767B\u5F55\uFF08\u684C\u9762\u7248\u767B\u5F55\u6001\u4E0E CLI \u76F8\u4E92\u72EC\u7ACB\uFF09",
@@ -20225,14 +20461,14 @@ function fileExists(path6) {
   }
 }
 function codexHome(homeDir) {
-  return process.env.CODEX_HOME?.trim() || join32(homeDir, ".codex");
+  return process.env.CODEX_HOME?.trim() || join33(homeDir, ".codex");
 }
 function codexConfigAuthPresent(homeDir) {
   if (process.env.OPENAI_API_KEY?.trim()) return true;
   const home = codexHome(homeDir);
-  if (fileExists(join32(home, "auth.json"))) return true;
+  if (fileExists(join33(home, "auth.json"))) return true;
   try {
-    const config = readFileSync25(join32(home, "config.toml"), "utf-8");
+    const config = readFileSync26(join33(home, "config.toml"), "utf-8");
     return /(?:experimental_)?bearer_token\s*=\s*"[^"]+"/.test(config);
   } catch {
     return false;
@@ -20240,7 +20476,7 @@ function codexConfigAuthPresent(homeDir) {
 }
 function qwenAuthCandidatePresent(homeDir) {
   try {
-    const s = JSON.parse(readFileSync25(join32(homeDir, ".qwen", "settings.json"), "utf-8"));
+    const s = JSON.parse(readFileSync26(join33(homeDir, ".qwen", "settings.json"), "utf-8"));
     if (typeof s?.security?.auth?.selectedType === "string" && s.security.auth.selectedType.trim() !== "") return true;
   } catch {
   }
@@ -20254,12 +20490,12 @@ function qwenAuthCandidatePresent(homeDir) {
   if (v("GEMINI_API_KEY") && v("GEMINI_MODEL")) return true;
   if (v("GOOGLE_API_KEY") && v("GOOGLE_MODEL")) return true;
   if (v("GOOGLE_CLOUD_PROJECT") && v("GOOGLE_MODEL")) return true;
-  return [join32(homeDir, ".qwen", "oauth_creds.json"), join32(homeDir, ".qwen", "google-accounts.json"), join32(homeDir, ".qwen", "aws_credentials.json")].some(fileExists);
+  return [join33(homeDir, ".qwen", "oauth_creds.json"), join33(homeDir, ".qwen", "google-accounts.json"), join33(homeDir, ".qwen", "aws_credentials.json")].some(fileExists);
 }
 function traeConfigAuthPresent(homeDir) {
-  const p = process.env.CCR_TRAE_CONFIG?.trim() || join32(homeDir, ".trae-agent", "trae_config.yaml");
+  const p = process.env.CCR_TRAE_CONFIG?.trim() || join33(homeDir, ".trae-agent", "trae_config.yaml");
   try {
-    const y = readFileSync25(p, "utf-8");
+    const y = readFileSync26(p, "utf-8");
     const code = y.split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n").replace(/\s+#.*$/gm, "");
     return /api_key:\s*["']?[^\s"']+/i.test(code);
   } catch {
@@ -20484,9 +20720,9 @@ function takeBlockedDispatches(engine) {
 init_read_mode();
 init_sqlite();
 init_read_mode();
-import { isAbsolute as isAbsolute2, join as join33, resolve as resolve3 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join34, resolve as resolve3 } from "node:path";
 import { homedir as homedir13 } from "node:os";
-import { readFileSync as readFileSync26 } from "node:fs";
+import { readFileSync as readFileSync27 } from "node:fs";
 function resolveDirScope(cwd) {
   if (!cwd || typeof cwd !== "string") return "unknown";
   let abs;
@@ -20511,7 +20747,7 @@ function resolveEnvScope(port) {
 }
 function readBypassAuthorization(dataDir3) {
   try {
-    const raw = readFileSync26(join33(dataDir3, "permission-auth.json"), "utf8");
+    const raw = readFileSync27(join34(dataDir3, "permission-auth.json"), "utf8");
     const row = JSON.parse(raw);
     return row.bypass_authorized === true;
   } catch {
@@ -20550,14 +20786,14 @@ function appendPermissionAudit(port, row) {
 }
 
 // src/dispatch-queue.ts
-import { mkdirSync as mkdirSync13, readFileSync as readFileSync27, renameSync as renameSync6, writeFileSync as writeFileSync13 } from "node:fs";
-import { join as join34 } from "node:path";
+import { mkdirSync as mkdirSync14, readFileSync as readFileSync28, renameSync as renameSync7, writeFileSync as writeFileSync14 } from "node:fs";
+import { join as join35 } from "node:path";
 function queuePath(dir) {
-  return join34(dir ?? orgDir(), "dispatch-queue.json");
+  return join35(dir ?? orgDir(), "dispatch-queue.json");
 }
 function loadDispatchQueue(dir) {
   try {
-    const raw = JSON.parse(readFileSync27(queuePath(dir), "utf-8"));
+    const raw = JSON.parse(readFileSync28(queuePath(dir), "utf-8"));
     return Array.isArray(raw.items) ? raw.items : [];
   } catch {
     return [];
@@ -20569,9 +20805,9 @@ function saveDispatchQueue(items, dir) {
   const tmp = target + ".tmp";
   try {
     const d2 = dir ?? orgDir();
-    mkdirSync13(d2, { recursive: true });
-    writeFileSync13(tmp, JSON.stringify({ items }, null, 2) + "\n", "utf-8");
-    renameSync6(tmp, target);
+    mkdirSync14(d2, { recursive: true });
+    writeFileSync14(tmp, JSON.stringify({ items }, null, 2) + "\n", "utf-8");
+    renameSync7(tmp, target);
     if (dqRetry) {
       if (dqRetry.timer) clearTimeout(dqRetry.timer);
       dqRetry = null;
@@ -20597,8 +20833,8 @@ function saveDispatchQueue(items, dir) {
 }
 
 // src/leader-duty.ts
-import { readFileSync as readFileSync28, writeFileSync as writeFileSync14 } from "node:fs";
-import { join as join35 } from "node:path";
+import { readFileSync as readFileSync29, writeFileSync as writeFileSync15 } from "node:fs";
+import { join as join36 } from "node:path";
 function receiptCandidates(snapshot, now) {
   return (snapshot.pending_receipts ?? []).filter((receipt) => receipt.reviewed !== true).map((receipt) => ({
     kind: "receipt",
@@ -20736,7 +20972,7 @@ function parseDutyReceipt(line) {
 }
 function readDutyReviewed(dir) {
   try {
-    const raw = JSON.parse(readFileSync28(join35(dir ?? orgDir(), "duty-reviewed.json"), "utf-8"));
+    const raw = JSON.parse(readFileSync29(join36(dir ?? orgDir(), "duty-reviewed.json"), "utf-8"));
     return Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [];
   } catch {
     return [];
@@ -20752,24 +20988,435 @@ function markDutyReviewed(sids, dir) {
   const cur = new Set(readDutyReviewed(dir));
   for (const s of valid) cur.add(s);
   try {
-    writeFileSync14(join35(dir ?? orgDir(), "duty-reviewed.json"), JSON.stringify([...cur], null, 2) + "\n", "utf-8");
+    writeFileSync15(join36(dir ?? orgDir(), "duty-reviewed.json"), JSON.stringify([...cur], null, 2) + "\n", "utf-8");
   } catch {
   }
 }
 
+// src/wakeup.ts
+import { readFileSync as readFileSync30, writeFileSync as writeFileSync16, existsSync as existsSync25, renameSync as renameSync8, mkdirSync as mkdirSync15 } from "node:fs";
+import { join as join37 } from "node:path";
+import { randomUUID as randomUUID3 } from "node:crypto";
+function predicateHolds(p, facts) {
+  switch (p.kind) {
+    case "session_status":
+      return facts.sessions.some(
+        (s) => (!p.sessionId || s.sessionId === p.sessionId) && (!p.external || s.external) && s.status === p.status
+      );
+    case "board_entry_status":
+      return facts.boardEntries.some(
+        (e) => e.status === p.status && (p.entryId === void 0 || e.id !== void 0 && e.id === p.entryId) && (!p.textIncludes || e.text.includes(p.textIncludes) || p.entryId === void 0 && e.id === p.textIncludes)
+      );
+    case "children_done":
+      return facts.boardGroups.some((g2) => g2.id === p.boardId && g2.total > 0 && g2.terminal === g2.total);
+    case "notification_pending":
+      return facts.notificationPending >= p.minCount;
+  }
+}
+function evaluateWakeup(rule, facts, now) {
+  if (rule.state !== "armed") return { action: "noop" };
+  if (rule.expiresAt !== void 0 && now >= rule.expiresAt) return { action: "expire" };
+  if (rule.triggerAfterMs !== void 0 && now < rule.createdAt + rule.triggerAfterMs) return { action: "wait" };
+  return predicateHolds(rule.predicate, facts) ? { action: "fire" } : { action: "wait" };
+}
+function loadWakeupRules(dataDir3) {
+  try {
+    const f = join37(dataDir3, "wakeup-rules.json");
+    if (!existsSync25(f)) return [];
+    const raw = JSON.parse(readFileSync30(f, "utf-8"));
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((x) => !!x && typeof x === "object" && typeof x.id === "string");
+  } catch {
+    return [];
+  }
+}
+function saveWakeupRules(dataDir3, rules) {
+  const f = join37(dataDir3, "wakeup-rules.json");
+  const tmp = f + ".tmp";
+  mkdirSync15(dataDir3, { recursive: true });
+  writeFileSync16(tmp, JSON.stringify(rules, null, 1));
+  renameSync8(tmp, f);
+}
+function newWakeupRule(input, now = Date.now()) {
+  const eim = input.expiresInMs !== void 0 && Number.isFinite(input.expiresInMs) && input.expiresInMs >= 0 ? input.expiresInMs : void 0;
+  return {
+    id: "wk-" + now.toString(36) + "-" + randomUUID3().slice(0, 8),
+    createdAt: now,
+    createdBy: input.createdBy,
+    predicate: input.predicate,
+    triggerAfterMs: input.triggerAfterMs,
+    expiresAt: input.expiresAt ?? (eim !== void 0 ? now + eim : void 0),
+    title: input.title.slice(0, 120),
+    body: input.body.slice(0, 500),
+    level: input.level,
+    wake: input.wake,
+    state: "armed",
+    checks: 0
+  };
+}
+function envMs(name, def) {
+  const raw = process.env[name];
+  if (raw === void 0) return def;
+  const t = raw.trim();
+  if (t === "") return def;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 0) return def;
+  return n;
+}
+function envCount(name, def) {
+  return envMs(name, def);
+}
+var WakeupService = class {
+  constructor(opts) {
+    this.opts = opts;
+  }
+  opts;
+  timer = null;
+  running = false;
+  /** E1 频控位（v8-M1）：上次唤醒卡注入时刻（同目标 ≥gap 间隔——防注入面风暴） */
+  lastWakeInjectAt = 0;
+  /** E4（v8-M2）频控位：注入时刻环（滑动窗计数＋runaway 连击链尾——同目标） */
+  wakeInjects = [];
+  start() {
+    if (this.timer) return;
+    const ms = this.opts.checkMs ?? envMs("CCR_WAKEUP_CHECK_MS", 3e4);
+    if (ms <= 0) return;
+    this.timer = setInterval(() => void this.tick(), ms);
+    this.timer.unref?.();
+  }
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+  arm(input) {
+    const rules = loadWakeupRules(this.opts.dataDir);
+    const rule = newWakeupRule(input, (this.opts.now ?? Date.now)());
+    rules.push(rule);
+    saveWakeupRules(this.opts.dataDir, rules);
+    this.opts.report?.(`ARMED [${rule.id}] ${rule.title}\uFF08${rule.predicate.kind}\uFF0C${rule.expiresAt ? "expires " + new Date(rule.expiresAt).toISOString() : "\u65E0\u515C\u5E95\u7A97"}\uFF09`);
+    return rule;
+  }
+  list() {
+    return loadWakeupRules(this.opts.dataDir).filter((r) => r.state === "armed");
+  }
+  /** v8-M2 UI 期望账（列表序列化邻域纯新增，不动 list() 的 armed 语义——session-manager
+   * cancel 边的 armed 集依赖该 filter）：全量含 fired/expired——「哪些在睡、等过什么」同屏
+   * 对账需要终态留档可见（fire/expire 后规则留档 wakeup-rules.json，DEV-52 投达维度同返）。 */
+  listAll() {
+    return loadWakeupRules(this.opts.dataDir);
+  }
+  cancel(id2) {
+    const rules = loadWakeupRules(this.opts.dataDir);
+    const hit = rules.find((r) => r.id === id2 && r.state === "armed");
+    if (!hit) return false;
+    hit.state = "expired";
+    hit.firedAt = (this.opts.now ?? Date.now)();
+    saveWakeupRules(this.opts.dataDir, rules);
+    this.opts.report?.(`CANCELLED [${id2}]`);
+    return true;
+  }
+  /** 单轮评估（幂等可直调——测试/演练用）。串行锁防重入（周期拍与手动 tick 撞车）。
+   *
+   * P2-1（DEV-51）：状态变更先落盘再外发。评估段零 await（整段同步执行），
+   * 终态+checks 一次落盘后才进外发段——push 的 await 窗口内 arm()/cancel()（HTTP
+   * 同步路径 load→改→save）读到与写回的都是已含本拍终态的新表，不存在被 tick
+   * 陈旧快照整表覆盖的窗口（逐分支「落盘→push」也不行：多规则连发时后一分支
+   * 的 save 仍会抹掉前一 push 窗内 arm 的新规则——所以外发整体后置）。
+   *
+   * DEV-52 必达段：外发消费投达回执（fired≠投达）——未达规则次拍起重发至投达
+   * /必达窗尽；投达落账的 save 采用「重读表→按 id 合并→写回」（reload-merge），
+   * 不复用评估段的内存数组，外发窗内并发 arm()/cancel() 的写不被抹（P2-1 同型
+   * 竞争面的续防）。cancel 的规则（firedReason=undefined）无外发语义，永不重发。 */
+  async tick() {
+    if (this.running) return { fired: 0, expired: 0, delivered: 0, gaveUp: 0 };
+    this.running = true;
+    let fired = 0;
+    let expired = 0;
+    let delivered = 0;
+    let gaveUp = 0;
+    try {
+      const now = (this.opts.now ?? Date.now)();
+      const retryMs = this.opts.retryMs ?? envMs("CCR_WAKEUP_RETRY_MS", 864e5);
+      const rules = loadWakeupRules(this.opts.dataDir);
+      let dirty = false;
+      let facts = null;
+      const outbound = [];
+      const wakeFired = [];
+      for (const rule of rules) {
+        if (rule.state !== "armed") continue;
+        if (facts === null) facts = this.opts.facts();
+        rule.checks = (rule.checks ?? 0) + 1;
+        dirty = true;
+        const out = evaluateWakeup(rule, facts, now);
+        if (out.action === "fire") {
+          rule.state = "fired";
+          rule.firedAt = now;
+          rule.firedReason = "predicate";
+          fired++;
+          this.opts.report?.(`FIRED [${rule.id}] ${rule.title}`);
+          outbound.push({ id: rule.id, wake: rule.wake, ...outboundOf(rule) });
+          if (rule.wake === "pm" || rule.wake === "both") wakeFired.push(rule);
+        } else if (out.action === "expire") {
+          rule.state = "expired";
+          rule.firedAt = now;
+          rule.firedReason = "expired";
+          expired++;
+          this.opts.report?.(`EXPIRED [${rule.id}] ${rule.title}\uFF08\u4E8B\u5B9E\u672A\u6210\u7ACB\uFF0C\u515C\u5E95\u89E6\u8FBE\uFF09`);
+          outbound.push({ id: rule.id, wake: rule.wake, ...outboundOf(rule) });
+        }
+      }
+      const backoffLadder = this.opts.retryBackoffMs ?? [6e4, 3e5, 9e5, 18e5, 36e5];
+      const fresh = new Set(outbound.map((o) => o.id));
+      const gaveUpIds = /* @__PURE__ */ new Set();
+      for (const rule of rules) {
+        if (rule.state === "armed" || rule.firedReason === void 0) continue;
+        if (rule.deliveredAt !== void 0 || rule.deliveryGaveUpAt !== void 0) continue;
+        if (fresh.has(rule.id)) continue;
+        if (rule.firedAt !== void 0 && now < rule.firedAt + retryMs) {
+          const idx = Math.min(Math.max((rule.deliveryAttempts ?? 1) - 1, 0), backoffLadder.length - 1);
+          const step = backoffLadder[idx];
+          if (now >= (rule.lastPushAt ?? rule.firedAt) + step) {
+            outbound.push({ id: rule.id, ...outboundOf(rule) });
+          }
+        } else {
+          gaveUpIds.add(rule.id);
+        }
+      }
+      if (dirty) saveWakeupRules(this.opts.dataDir, rules);
+      const wakeDelivered = /* @__PURE__ */ new Set();
+      if (wakeFired.length > 0) {
+        const rateWindow = this.opts.wakeRateWindowMs ?? envMs("CCR_WAKEUP_RATE_WINDOW_MS", 36e5);
+        const rateMax = this.opts.wakeRateMax ?? envCount("CCR_WAKEUP_WAKE_RATE_MAX", 6);
+        const runawayMax = this.opts.wakeRunawayMax ?? envCount("CCR_WAKEUP_RUNAWAY_MAX", 3);
+        const runawayGap = this.opts.wakeRunawayGapMs ?? envMs("CCR_WAKEUP_RUNAWAY_GAP_MS", 6e5);
+        this.wakeInjects = this.wakeInjects.filter((t) => now - t < rateWindow);
+        let chain = this.wakeInjects.length > 0 ? 1 : 0;
+        for (let i = this.wakeInjects.length - 2; i >= 0; i--) {
+          if (this.wakeInjects[i + 1] - this.wakeInjects[i] <= runawayGap) chain++;
+          else break;
+        }
+        const gap = this.opts.wakeGapMs ?? envMs("CCR_WAKEUP_WAKE_GAP_MS", 6e4);
+        if (rateMax <= 0 || this.wakeInjects.length >= rateMax) {
+          this.opts.report?.(`WAKE-RATE-LIMITED ${wakeFired.length} \u6761\u89C4\u5219\u547D\u4E2D\u4E8B\u5B9E\u4F46\u6CE8\u5165\u6302\u8D77\uFF08\u540C\u76EE\u6807 ${Math.round(rateWindow / 6e4)}min \u7A97\u5185\u5DF2\u6CE8\u5165 ${this.wakeInjects.length}/${rateMax} \u8FBE\u4E0A\u9650\uFF09\u2014\u2014E4 \u8F6C W5\uFF1Apm \u6863\u56DE\u843D\u624B\u673A\u817F\u5FC5\u8FBE\uFF08\u4E0D\u5220\u89C4\u5219\uFF09\uFF0C\u7A97\u6ED1\u51FA\u81EA\u7136\u6062\u590D`);
+        } else if (this.wakeInjects.length > 0 && chain >= runawayMax) {
+          this.opts.report?.(`WAKE-RUNAWAY-PAUSED ${wakeFired.length} \u6761\u89C4\u5219\u547D\u4E2D\u4E8B\u5B9E\u4F46\u6CE8\u5165\u6682\u505C\uFF08\u76F8\u90BB \u2264${Math.round(runawayGap / 6e4)}min \u8FDE\u51FB ${chain}/${runawayMax}\u2014\u2014multica \u4E09\u8FDE\u6682\u505C\u5BF9\u9F50\uFF09\u2014\u2014E4 \u8F6C W5\uFF1Apm \u6863\u56DE\u843D\u624B\u673A\u817F\u5FC5\u8FBE\uFF08\u4E0D\u5220\u89C4\u5219\uFF09\uFF0C\u8FDE\u51FB\u94FE\u6ED1\u51FA\u7A97\u81EA\u7136\u6062\u590D`);
+        } else if (now - this.lastWakeInjectAt < gap) {
+          this.opts.report?.(`WAKE-THROTTLED ${wakeFired.length} \u6761\u89C4\u5219\u5E76\u7A97\uFF08\u76EE\u6807 ${Math.round(gap / 1e3)}s \u5185\u5DF2\u6CE8\u5165\uFF0C\u4E0D\u4E8C\u6B21\u53EB\u9192\uFF09\u2014\u2014pm \u6863\u56DE\u843D\u624B\u673A\u817F\u5FC5\u8FBE\u515C\u5E95\uFF08\u5E76\u7A97\u2260\u6295\u8FBE\uFF09`);
+        } else if (!this.opts.wake) {
+          this.opts.report?.(`WAKE-NOLEG ${wakeFired.length} \u6761 pm/both \u89C4\u5219 fire \u4F46\u6CE8\u5165\u817F\u7F3A\u5E2D\uFF08\u56DE\u8C03\u672A\u88C5\u914D\uFF09\u2014\u2014\u624B\u673A\u817F\u515C\u5E95`);
+        } else {
+          const batch = wakeFired.map((r) => ({
+            id: r.id,
+            title: r.title,
+            body: r.body,
+            // E2（v8-M2）：taskRef 旁注对 entryId 规则同款补齐（可观测性不降级——entryId
+            // 优先，textIncludes 兜底——旧规则旁注不变）
+            ...r.predicate.kind === "board_entry_status" && (r.predicate.entryId || r.predicate.textIncludes) ? { taskRef: r.predicate.entryId ?? r.predicate.textIncludes } : {},
+            ...r.createdBy ? { createdBy: r.createdBy } : {}
+          }));
+          try {
+            this.opts.wake(batch);
+            this.lastWakeInjectAt = now;
+            this.wakeInjects.push(now);
+            for (const r of wakeFired) if (r.wake === "pm") wakeDelivered.add(r.id);
+            this.opts.report?.(`WAKE-INJECTED ${batch.length} \u6761\u89C4\u5219\u805A\u5408\u6CE8\u5165 Leader\uFF08${batch.map((b) => `[${b.id}] ${b.title}`).join("\uFF1B").slice(0, 200)}\uFF09`);
+          } catch (e) {
+            this.opts.report?.(`WAKE-INJECT-FAILED ${batch.length} \u6761\u89C4\u5219\u6CE8\u5165\u5931\u8D25\uFF08${e instanceof Error ? e.message : String(e)}\uFF09\u2014\u2014\u624B\u673A\u817F\u56DE\u843D\u515C\u5E95`);
+          }
+        }
+      }
+      const phoneOutbound = outbound.filter((m) => !(m.wake === "pm" && wakeDelivered.has(m.id)));
+      const results = [];
+      for (const m of phoneOutbound) {
+        let outcome;
+        try {
+          outcome = await this.opts.push(m.title, m.body, m.level);
+        } catch (e) {
+          outcome = { delivered: false, error: e instanceof Error ? e.message : String(e) };
+        }
+        results.push({ id: m.id, outcome });
+      }
+      if (results.length > 0 || gaveUpIds.size > 0 || wakeDelivered.size > 0) {
+        const cur = loadWakeupRules(this.opts.dataDir);
+        let ddirty = false;
+        const apply = (id2, fn) => {
+          const rule = cur.find((r) => r.id === id2);
+          if (!rule) return;
+          fn(rule);
+          ddirty = true;
+        };
+        for (const id2 of wakeDelivered) {
+          apply(id2, (rule) => {
+            rule.deliveredAt = now;
+            rule.lastPushError = void 0;
+            delivered++;
+            this.opts.report?.(`WAKE-DELIVERED [${id2}] \u6CE8\u5165\u817F\u6295\u8FBE\u2014\u2014\u5FC5\u8FBE\u4F4D\u95ED\u5408\uFF08\u4F1A\u8BDD\u9762\uFF0Cpm \u6863\u89C4\u5219\uFF09`);
+          });
+        }
+        for (const { id: id2, outcome } of results) {
+          apply(id2, (rule) => {
+            rule.deliveryAttempts = (rule.deliveryAttempts ?? 0) + 1;
+            rule.lastPushAt = now;
+            if (outcome.delivered) {
+              rule.deliveredAt = now;
+              rule.lastPushError = void 0;
+              delivered++;
+              this.opts.report?.(`PUSH-DELIVERED [${id2}] \u6295\u8FBE\uFF08\u7B2C ${rule.deliveryAttempts} \u6B21\u5C1D\u8BD5\uFF09\u2014\u2014\u5FC5\u8FBE\u4F4D\u95ED\u5408`);
+            } else {
+              rule.lastPushError = (outcome.error ?? "unknown").slice(0, 120);
+              const exhausted = outcome.permanent || rule.firedAt !== void 0 && now >= rule.firedAt + retryMs;
+              if (exhausted) {
+                rule.deliveryGaveUpAt = now;
+                gaveUp++;
+                this.opts.report?.(`PUSH-GAVEUP [${id2}] ${outcome.permanent ? "\u5916\u53D1\u901A\u9053\u7F3A\u5E2D" : "\u5FC5\u8FBE\u7A97\u8017\u5C3D"}\uFF08${rule.deliveryAttempts} \u6B21\u5C1D\u8BD5\uFF0Cerr\uFF1A${rule.lastPushError}\uFF09\u2014\u2014\u89E6\u8FBE\u964D\u7EA7\u4E0D\u9759\u9ED8\uFF0C\u89C4\u5219\u7559\u6863`);
+              } else if (rule.deliveryAttempts === 1) {
+                this.opts.report?.(`PUSH-PENDING [${id2}] \u5916\u53D1\u672A\u8FBE\uFF08err\uFF1A${rule.lastPushError}\uFF09\u2014\u2014\u5FC5\u8FBE\u91CD\u8BD5\u4E2D`);
+              }
+            }
+          });
+        }
+        for (const id2 of gaveUpIds) {
+          apply(id2, (rule) => {
+            rule.deliveryGaveUpAt = now;
+            gaveUp++;
+            this.opts.report?.(`PUSH-GAVEUP [${id2}] \u5FC5\u8FBE\u7A97\u8017\u5C3D\uFF08${rule.deliveryAttempts ?? 0} \u6B21\u5C1D\u8BD5\uFF0Cerr\uFF1A${rule.lastPushError ?? "\u65E0"}\uFF09\u2014\u2014\u89E6\u8FBE\u964D\u7EA7\u4E0D\u9759\u9ED8\uFF0C\u89C4\u5219\u7559\u6863`);
+          });
+        }
+        if (ddirty) saveWakeupRules(this.opts.dataDir, cur);
+      }
+    } finally {
+      this.running = false;
+    }
+    return { fired, expired, delivered, gaveUp };
+  }
+};
+var EXPECT_RULE_CREATED_BY = "v8-expectation";
+function expectationArmParams(taskRef, opts, now = Date.now()) {
+  const baseMs = opts.baseMs ?? envMs("CCR_EXPECT_BASE_MS", 90 * 6e4);
+  const minMs = opts.minMs ?? envMs("CCR_EXPECT_MIN_MS", 5 * 6e4);
+  const k3 = 3;
+  const t = (opts.title ?? "").slice(0, 40);
+  return {
+    // E2（v8-M2）：entryId 精确键（taskRef 入参=建卡边实际落板卡 id——M1 r2 P2-3 起
+    // 锚已收敛实卡 id，与 task_ref 四处同键不变，仅匹配方式子串→等值）
+    predicate: { kind: "board_entry_status", status: "submitted", entryId: taskRef.slice(0, 64) },
+    title: `\u671F\u671B\u5361 ${taskRef} \u56DE\u62A5\u7A97${t ? `\uFF08${t}\uFF09` : ""}`.slice(0, 120),
+    body: `\u6D3E\u5355 ${opts.dispatchId.slice(0, 8)} \u5DF2\u6D3E\u53D1\uFF08worker ${opts.workerSid.slice(0, 8)}\uFF09\u2014\u2014\u677F\u5361 submitted \u5373\u56DE\u62A5\u5230\u8FBE\uFF1B\u9884\u8BA1\u5DE5\u671F ${Math.round(baseMs / 6e4)}min\uFF0C\u8D85\u7A97\uFF08\xD7${k3}\uFF1D${Math.round(baseMs * k3 / 6e4)}min\uFF09\u672A\u56DE\u62A5\u5219\u515C\u5E95\u89E6\u8FBE\u5904\u7F6E`,
+    createdBy: EXPECT_RULE_CREATED_BY,
+    triggerAfterMs: minMs,
+    expiresInMs: baseMs * k3,
+    wake: "both"
+    // E1 分级：fire 即唤醒 Leader（W2 边沿）＋expires 兜底走手机（M4 口径）
+  };
+}
+function evaluateS1Convergence(reason, pendingUserConfirms, coverage) {
+  if (reason === "actionable") return { s1: false, why: "candidates_nonempty" };
+  if (pendingUserConfirms > 0) return { s1: false, why: "pending_user_confirms" };
+  if (!coverage.complete) return { s1: false, why: `expectation_gap:${coverage.uncovered.length}/${coverage.total}` };
+  return { s1: true, why: `covered:${coverage.total}` };
+}
+function outboundOf(rule) {
+  if (rule.firedReason === "expired") {
+    return {
+      title: `\u23F0 \u5524\u9192\u89C4\u5219\u8FC7\u671F\uFF1A${rule.title}`.slice(0, 120),
+      body: `\u7B49\u5F85\u7A97\u5DF2\u7ED3\u675F\uFF0C\u4E8B\u5B9E\u672A\u6210\u7ACB\u2014\u2014${rule.body}`.slice(0, 500),
+      level: "info"
+    };
+  }
+  return { title: rule.title, body: rule.body, level: rule.level };
+}
+
+// src/wakeup-api.ts
+var svc = null;
+function setWakeupService(s) {
+  svc = s;
+}
+function getWakeupService() {
+  return svc;
+}
+var SESSION_STATUSES = /* @__PURE__ */ new Set(["WORKING", "WAITING", "ERROR", "DONE"]);
+var BOARD_STATUSES = /* @__PURE__ */ new Set(["planned", "backlog", "claimed", "submitted", "ready_to_install", "done"]);
+var WAKE_TARGETS = /* @__PURE__ */ new Set(["pm", "user", "both"]);
+function armWakeupFromHttp(p) {
+  const title = typeof p.title === "string" ? p.title.trim() : "";
+  const body = typeof p.body === "string" ? p.body.trim() : "";
+  const createdBy = typeof p.createdBy === "string" && p.createdBy.trim() ? p.createdBy.trim().slice(0, 64) : "http";
+  if (!title || !body) return { ok: false, error: "title/body \u5FC5\u586B" };
+  const pr2 = p.predicate;
+  if (!pr2 || typeof pr2 !== "object") return { ok: false, error: "predicate \u5FC5\u586B" };
+  const o = pr2;
+  let predicate;
+  if (o.kind === "session_status") {
+    const status = typeof o.status === "string" ? o.status : "";
+    if (!SESSION_STATUSES.has(status)) return { ok: false, error: `session_status.status \u5FC5\u987B\u662F ${[...SESSION_STATUSES].join("/")}` };
+    predicate = {
+      kind: "session_status",
+      status,
+      ...typeof o.sessionId === "string" && o.sessionId ? { sessionId: o.sessionId.slice(0, 64) } : {},
+      ...o.external === true ? { external: true } : {}
+    };
+  } else if (o.kind === "board_entry_status") {
+    const status = typeof o.status === "string" ? o.status : "";
+    if (!BOARD_STATUSES.has(status)) return { ok: false, error: `board_entry_status.status \u5FC5\u987B\u662F ${[...BOARD_STATUSES].join("/")}` };
+    const entryId = typeof o.entryId === "string" ? o.entryId.trim() : "";
+    if (o.entryId !== void 0 && !entryId) return { ok: false, error: "board_entry_status.entryId \u987B\u4E3A\u975E\u7A7A\u4E32\uFF08\u5361 id \u7CBE\u786E\u952E\uFF09" };
+    predicate = {
+      kind: "board_entry_status",
+      status,
+      ...entryId ? { entryId: entryId.slice(0, 64) } : {},
+      ...typeof o.textIncludes === "string" && o.textIncludes ? { textIncludes: o.textIncludes.slice(0, 64) } : {}
+    };
+  } else if (o.kind === "children_done") {
+    const boardId = typeof o.boardId === "string" ? o.boardId.trim() : "";
+    if (!boardId) return { ok: false, error: "children_done.boardId \u5FC5\u586B\uFF08\u7EC4 id\uFF09" };
+    predicate = { kind: "children_done", boardId: boardId.slice(0, 64) };
+  } else if (o.kind === "notification_pending") {
+    const n = Number(o.minCount);
+    if (!Number.isInteger(n) || n < 1 || n > 1e3) return { ok: false, error: "notification_pending.minCount \u987B\u4E3A 1..1000 \u6574\u6570" };
+    predicate = { kind: "notification_pending", minCount: n };
+  } else {
+    return { ok: false, error: "predicate.kind \u5FC5\u987B\u662F session_status|board_entry_status|children_done|notification_pending" };
+  }
+  const numField = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : void 0;
+  };
+  const triggerAfterMs = numField(p.triggerAfterMs);
+  const expiresInMs = numField(p.expiresInMs);
+  const expiresAt = numField(p.expiresAt);
+  if (p.wake !== void 0 && !WAKE_TARGETS.has(String(p.wake))) {
+    return { ok: false, error: `wake \u5FC5\u987B\u662F ${[...WAKE_TARGETS].join("/")}` };
+  }
+  const wake = p.wake === void 0 ? void 0 : String(p.wake);
+  return {
+    ok: true,
+    rule: {
+      predicate,
+      title: title.slice(0, 120),
+      body: body.slice(0, 500),
+      createdBy,
+      ...typeof p.level === "string" && p.level ? { level: p.level.slice(0, 16) } : {},
+      ...triggerAfterMs !== void 0 ? { triggerAfterMs } : {},
+      ...expiresInMs !== void 0 ? { expiresInMs } : {},
+      ...expiresAt !== void 0 ? { expiresAt } : {},
+      ...wake ? { wake } : {}
+    }
+  };
+}
+
 // src/acceptance.ts
-import { readFileSync as readFileSync29, writeFileSync as writeFileSync15, mkdirSync as mkdirSync14, existsSync as existsSync24, readdirSync as readdirSync9 } from "node:fs";
-import { join as join36 } from "node:path";
+import { readFileSync as readFileSync31, writeFileSync as writeFileSync17, mkdirSync as mkdirSync16, existsSync as existsSync26, readdirSync as readdirSync9 } from "node:fs";
+import { join as join38 } from "node:path";
 var ACCEPTANCE_ID_RE = /^[0-9a-f]{32}$/;
 function acceptanceDir() {
-  return process.env.CCR_ACCEPTANCE_DIR || join36(resolveDataDir(), "acceptances");
+  return process.env.CCR_ACCEPTANCE_DIR || join38(resolveDataDir(), "acceptances");
 }
 function loadAcceptance(id2) {
   if (!ACCEPTANCE_ID_RE.test(id2)) return null;
-  const file = join36(acceptanceDir(), `${id2}.json`);
-  if (!existsSync24(file)) return null;
+  const file = join38(acceptanceDir(), `${id2}.json`);
+  if (!existsSync26(file)) return null;
   try {
-    const a = JSON.parse(readFileSync29(file, "utf-8"));
+    const a = JSON.parse(readFileSync31(file, "utf-8"));
     if (!a || !Array.isArray(a.rows) || a.rows.length === 0) return null;
     return a;
   } catch {
@@ -20806,11 +21453,11 @@ function saveResult(id2, payload, ua, ck2) {
     clean.push({ i, verdict, note: typeof note === "string" ? note : "" });
   }
   const dir = acceptanceDir();
-  mkdirSync14(dir, { recursive: true });
-  const file = join36(dir, `${id2}.results.json`);
+  mkdirSync16(dir, { recursive: true });
+  const file = join38(dir, `${id2}.results.json`);
   let history = [];
   try {
-    history = JSON.parse(readFileSync29(file, "utf-8")).history ?? [];
+    history = JSON.parse(readFileSync31(file, "utf-8")).history ?? [];
   } catch {
   }
   if (!Array.isArray(history)) history = [];
@@ -20821,7 +21468,7 @@ function saveResult(id2, payload, ua, ck2) {
   };
   history.push({ at: Date.now(), ua: ua.slice(0, 100), counts, rows: clean, ...ck2 ? { ck: ck2 } : {} });
   if (history.length > 50) history = history.slice(history.length - 50);
-  writeFileSync15(file, JSON.stringify({ id: id2, history }, null, 1));
+  writeFileSync17(file, JSON.stringify({ id: id2, history }, null, 1));
   return null;
 }
 function listAcceptances(limit = 20) {
@@ -20842,7 +21489,7 @@ function listAcceptances(limit = 20) {
     let done = false;
     let submitted = false;
     try {
-      const r = JSON.parse(readFileSync29(join36(acceptanceDir(), `${id2}.results.json`), "utf-8"));
+      const r = JSON.parse(readFileSync31(join38(acceptanceDir(), `${id2}.results.json`), "utf-8"));
       const last = r.history?.[r.history.length - 1];
       if (last?.rows) {
         submitted = true;
@@ -20874,7 +21521,7 @@ function acceptanceClosure(id2) {
   let all_pass = false;
   let fail_count = 0;
   try {
-    const r = JSON.parse(readFileSync29(join36(acceptanceDir(), `${id2}.results.json`), "utf-8"));
+    const r = JSON.parse(readFileSync31(join38(acceptanceDir(), `${id2}.results.json`), "utf-8"));
     const last = r.history?.[r.history.length - 1];
     if (last?.rows && Array.isArray(last.rows)) {
       submitted = true;
@@ -21032,7 +21679,7 @@ function applyCloudSubmits(id2, submits) {
   const seenK = /* @__PURE__ */ new Set();
   const seen = /* @__PURE__ */ new Set();
   try {
-    const h = JSON.parse(readFileSync29(join36(acceptanceDir(), `${id2}.results.json`), "utf-8")).history;
+    const h = JSON.parse(readFileSync31(join38(acceptanceDir(), `${id2}.results.json`), "utf-8")).history;
     if (Array.isArray(h)) {
       for (const e of h) {
         if (typeof e.ck === "string") seenK.add(e.ck);
@@ -21061,29 +21708,45 @@ function applyCloudSubmits(id2, submits) {
 }
 
 // src/plugin-config.ts
-import { readFileSync as readFileSync30, readdirSync as readdirSync10 } from "node:fs";
+import { readFileSync as readFileSync32, readdirSync as readdirSync10 } from "node:fs";
 import { homedir as homedir14 } from "node:os";
-import { join as join37 } from "node:path";
-var PLUGIN_CFG_KEYS = ["taskGuard", "qNotify", "restorePoint", "deliverables", "duty", "preCompactSummary", "experience", "rules", "workerPlugins", "patrol", "dispatchIdempotency"];
+import { join as join39 } from "node:path";
+var PLUGIN_CFG_KEYS = ["taskGuard", "qNotify", "restorePoint", "deliverables", "duty", "preCompactSummary", "experience", "rules", "workerPlugins", "patrol", "dispatchIdempotency", "usageQuota"];
 function pluginConfigPath() {
-  return process.env.CCR_CONFIG_FILE ?? join37(homedir14(), ".cc-deck", "config.json");
+  return process.env.CCR_CONFIG_FILE ?? join39(homedir14(), ".cc-deck", "config.json");
 }
 function readPluginConfig() {
-  const out = { taskGuard: false, qNotify: true, restorePoint: false, deliverables: true, duty: true, preCompactSummary: true, experience: true, rules: true, workerPlugins: false, patrol: true, dispatchIdempotency: true };
+  const out = { taskGuard: false, qNotify: true, restorePoint: false, deliverables: true, duty: true, preCompactSummary: true, experience: true, rules: true, workerPlugins: false, patrol: true, dispatchIdempotency: true, usageQuota: true };
   try {
-    const raw = JSON.parse(readFileSync30(pluginConfigPath(), "utf-8"));
+    const raw = JSON.parse(readFileSync32(pluginConfigPath(), "utf-8"));
     for (const k3 of PLUGIN_CFG_KEYS) if (typeof raw[k3] === "boolean") out[k3] = raw[k3];
   } catch {
   }
   return out;
 }
+var QUOTA_WARN_DEFAULT = 80;
+var QUOTA_STOP_DEFAULT = 100;
+function readQuotaThresholds() {
+  let warn = QUOTA_WARN_DEFAULT;
+  let stop = QUOTA_STOP_DEFAULT;
+  try {
+    const raw = JSON.parse(readFileSync32(pluginConfigPath(), "utf-8"));
+    const w2 = Number(raw.usageQuotaWarnPct);
+    const s = Number(raw.usageQuotaStopPct);
+    if (Number.isFinite(w2) && w2 >= 1 && w2 <= 100) warn = Math.round(w2);
+    if (Number.isFinite(s) && s >= 1 && s <= 100) stop = Math.round(s);
+  } catch {
+  }
+  if (warn >= stop) warn = Math.max(1, stop - 1);
+  return { warn, stop };
+}
 function workerPluginsDir() {
-  return process.env.CCR_WORKER_PLUGINS_DIR ?? join37(homedir14(), ".cc-deck", "worker-plugins");
+  return process.env.CCR_WORKER_PLUGINS_DIR ?? join39(homedir14(), ".cc-deck", "worker-plugins");
 }
 function listWorkerPluginPaths() {
   if (!readPluginConfig().workerPlugins) return [];
   try {
-    return readdirSync10(workerPluginsDir(), { withFileTypes: true }).filter((d2) => d2.isDirectory()).map((d2) => join37(workerPluginsDir(), d2.name)).sort();
+    return readdirSync10(workerPluginsDir(), { withFileTypes: true }).filter((d2) => d2.isDirectory()).map((d2) => join39(workerPluginsDir(), d2.name)).sort();
   } catch {
     return [];
   }
@@ -21177,15 +21840,15 @@ function createPairingCommands(mgr2) {
 }
 
 // src/commands/session-commands.ts
-import { randomUUID as randomUUID7 } from "node:crypto";
-import { writeFileSync as writeFileSync20 } from "node:fs";
-import { join as join47 } from "node:path";
+import { randomUUID as randomUUID8 } from "node:crypto";
+import { writeFileSync as writeFileSync22 } from "node:fs";
+import { join as join49 } from "node:path";
 
 // src/agent-jsonl.ts
 import { spawn as spawn3 } from "node:child_process";
 import { accessSync as accessSync3, constants as constants5 } from "node:fs";
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { randomUUID as randomUUID6 } from "node:crypto";
+import { randomUUID as randomUUID7 } from "node:crypto";
 
 // node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs
 import { createRequire as k8 } from "node:module";
@@ -50646,18 +51309,18 @@ function VJ(e, t) {
 
 // src/agent-adapter.ts
 import { spawn as spawn2 } from "node:child_process";
-import { randomUUID as randomUUID5 } from "node:crypto";
+import { randomUUID as randomUUID6 } from "node:crypto";
 import { homedir as homedir16 } from "node:os";
-import { delimiter as pathDelimiter, join as join44 } from "node:path";
+import { delimiter as pathDelimiter, join as join46 } from "node:path";
 
 // src/cli-path.ts
-import { accessSync as accessSync2, constants as constants4, existsSync as existsSync26, readFileSync as readFileSync32 } from "node:fs";
+import { accessSync as accessSync2, constants as constants4, existsSync as existsSync28, readFileSync as readFileSync34 } from "node:fs";
 import { createRequire as createRequire2 } from "node:module";
-import { delimiter as delimiter2, dirname as dirname9, join as join42 } from "node:path";
+import { delimiter as delimiter2, dirname as dirname9, join as join44 } from "node:path";
 import { homedir as homedir15 } from "node:os";
 var cached;
 function usable(p) {
-  if (!p || !existsSync26(p)) return false;
+  if (!p || !existsSync28(p)) return false;
   if (process.platform === "win32") return true;
   try {
     accessSync2(p, constants4.X_OK);
@@ -50686,28 +51349,28 @@ function fromPath(name) {
   if (process.platform === "win32") {
     for (const dir of dirs) {
       for (const ext of [".exe", ".cmd", ".bat"]) {
-        const p = join42(dir, name + ext);
+        const p = join44(dir, name + ext);
         if (usable(p)) return p;
       }
     }
   } else {
     for (const dir of dirs) {
-      const p = join42(dir, name);
+      const p = join44(dir, name);
       if (usable(p)) return p;
     }
   }
   return null;
 }
 function cmdToFallbackJs(p) {
-  const direct = join42(dirname9(p), "node_modules", "@anthropic-ai", "claude-code", "cli.js");
-  if (existsSync26(direct)) return direct;
+  const direct = join44(dirname9(p), "node_modules", "@anthropic-ai", "claude-code", "cli.js");
+  if (existsSync28(direct)) return direct;
   try {
-    const txt = readFileSync32(p, "utf8");
+    const txt = readFileSync34(p, "utf8");
     const m = txt.match(/(?:%~dp0\\?"|")(%~dp0\\)?([^"\r\n]+\.js)"/i);
     if (m) {
       const rel = m[2].replace(/\\+/g, "\\");
-      const cand = rel.match(/^[a-zA-Z]:[\\/]/) ? rel : join42(dirname9(p), rel);
-      if (existsSync26(cand)) return cand;
+      const cand = rel.match(/^[a-zA-Z]:[\\/]/) ? rel : join44(dirname9(p), rel);
+      if (existsSync28(cand)) return cand;
     }
   } catch {
   }
@@ -50716,15 +51379,15 @@ function cmdToFallbackJs(p) {
 function knownLocations() {
   const home = homedir15();
   if (process.platform === "win32") {
-    const appdata = process.env.APPDATA ?? join42(home, "AppData", "Roaming");
+    const appdata = process.env.APPDATA ?? join44(home, "AppData", "Roaming");
     return [
-      join42(home, ".local", "bin", "claude.exe"),
+      join44(home, ".local", "bin", "claude.exe"),
       // native 安装器默认位置
-      join42(appdata, "npm", "node_modules", "@anthropic-ai", "claude-code", "cli.js")
+      join44(appdata, "npm", "node_modules", "@anthropic-ai", "claude-code", "cli.js")
     ];
   }
   return [
-    join42(home, ".local", "bin", "claude"),
+    join44(home, ".local", "bin", "claude"),
     "/opt/homebrew/bin/claude",
     "/usr/local/bin/claude",
     "/usr/bin/claude"
@@ -50751,9 +51414,9 @@ function resolveClaudeCliPath() {
 }
 
 // src/allow-rules.ts
-import { randomUUID as randomUUID4 } from "node:crypto";
-import { mkdirSync as mkdirSync16, readFileSync as readFileSync33, writeFileSync as writeFileSync16 } from "node:fs";
-import { join as join43 } from "node:path";
+import { randomUUID as randomUUID5 } from "node:crypto";
+import { mkdirSync as mkdirSync18, readFileSync as readFileSync35, writeFileSync as writeFileSync18 } from "node:fs";
+import { join as join45 } from "node:path";
 var BASH_TOKEN_DENY = /* @__PURE__ */ new Set([
   "rm",
   "sudo",
@@ -50848,9 +51511,9 @@ var AllowRuleStore = class {
     }
   }
   constructor(dataDir3) {
-    this.file = join43(dataDir3, "allow-rules.json");
+    this.file = join45(dataDir3, "allow-rules.json");
     try {
-      const raw = readFileSync33(this.file, "utf8");
+      const raw = readFileSync35(this.file, "utf8");
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) this.rules = parsed.filter((r) => r && r.tool && r.pattern);
     } catch {
@@ -50859,8 +51522,8 @@ var AllowRuleStore = class {
   }
   persist() {
     try {
-      mkdirSync16(join43(this.file, ".."), { recursive: true });
-      writeFileSync16(this.file, JSON.stringify(this.rules, null, 2));
+      mkdirSync18(join45(this.file, ".."), { recursive: true });
+      writeFileSync18(this.file, JSON.stringify(this.rules, null, 2));
     } catch {
     }
   }
@@ -50878,7 +51541,7 @@ var AllowRuleStore = class {
       (r) => !(r.tool === tool && r.pattern === pattern && r.scope === scope && r.session_id === sessionId)
     );
     const rule = {
-      id: randomUUID4(),
+      id: randomUUID5(),
       scope,
       ...scope === "session" && sessionId ? { session_id: sessionId } : {},
       tool,
@@ -51436,13 +52099,13 @@ var AskUserHold = class {
 // src/agent-adapter.ts
 function childEnv(opts) {
   const extra = [
-    join44(homedir16(), "node/bin"),
+    join46(homedir16(), "node/bin"),
     // 用户级 node（本机实证位置）
     "/usr/local/bin",
     // macOS Intel / 惯装位
     "/opt/homebrew/bin",
     // macOS Apple Silicon (homebrew)
-    join44(homedir16(), ".npm-global/bin"),
+    join46(homedir16(), ".npm-global/bin"),
     // npm 全局自定义前缀惯用位
     ...process.env.CCR_EXTRA_PATH ? process.env.CCR_EXTRA_PATH.split(pathDelimiter) : []
   ];
@@ -51546,6 +52209,32 @@ var AsyncQueue = class {
     };
   }
 };
+var SWEEP_GRACE_MS = 1500;
+function toolUseIdsInMessage(msg) {
+  const ids = /* @__PURE__ */ new Set();
+  if (!msg) return ids;
+  if (msg.type === "assistant") {
+    const content = msg.message.content;
+    if (Array.isArray(content)) {
+      for (const b of content) {
+        if (b.type !== "tool_use") continue;
+        const id2 = b.id;
+        if (typeof id2 === "string") ids.add(id2);
+      }
+    }
+  } else if (msg.type === "stream_event") {
+    const ev2 = msg.event;
+    if (ev2?.type === "content_block_start" && ev2.content_block?.type === "tool_use" && typeof ev2.content_block.id === "string") {
+      ids.add(ev2.content_block.id);
+    }
+  }
+  return ids;
+}
+function sweepExempts(p, trigger, now) {
+  if (!trigger || trigger.type === "result") return false;
+  if (toolUseIdsInMessage(trigger).has(p.toolUseId)) return true;
+  return now - p.created_at < SWEEP_GRACE_MS;
+}
 function watermarkFromUsage(u) {
   if (!u || typeof u.input_tokens !== "number") return 0;
   return (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
@@ -51667,7 +52356,7 @@ var AgentSession = class {
   cwd;
   model;
   cb;
-  id = randomUUID5();
+  id = randomUUID6();
   startedAt = Date.now();
   stats = { files_changed: 0, lines_added: 0, lines_deleted: 0 };
   // 流已关闭（stop/进程退出）：此后 sendMessage 不可用，调用方走 resume 重建
@@ -51697,7 +52386,7 @@ var AgentSession = class {
   // 重建 adapter（看门狗恢复/auto-revive/消息复活都是热路径）时 blockSeq 归零，
   // 同会话新旧回合撞 id，被中断回合的条目被新回合流式块顶掉（真链路实锤：同一
   // relay 先后两个 CLI 的 id 共享前缀）。改实例级 + 随机尾段，跨重建永不相撞；
-  // bridge.ts XSTREAM_BOOT 为单例+会话级计数（进程内不重置）无此险，不动
+  // bridge.ts 增长链 id 已内容寻址化（DEV-133，旧 XSTREAM_BOOT 戳退役）无此险，不动
   adapterBoot = mintAdapterBoot();
   blockSeq = 0;
   streamIdx = /* @__PURE__ */ new Map();
@@ -51777,7 +52466,7 @@ var AgentSession = class {
   handleMessage(msg) {
     const parent = msg.parent_tool_use_id;
     if (!parent && (msg.type === "assistant" || msg.type === "stream_event" || msg.type === "result" || msg.type === "user" && this.msgHasToolResult(msg))) {
-      this.sweepStalePending();
+      this.sweepStalePending(msg);
     }
     if (parent) this.feedSubagentActivity(parent, msg);
     switch (msg.type) {
@@ -52124,6 +52813,7 @@ var AgentSession = class {
         tool: toolName,
         input,
         created_at: Date.now(),
+        toolUseId: opts.toolUseID,
         resolve: (r) => {
           this.pending.delete(requestId);
           resolve11(r);
@@ -52214,9 +52904,13 @@ var AgentSession = class {
   }
   // 根治②清扫体：pending 里未被 allow/deny/answer 决议过的条目 = CLI 已越过的孤儿
   // （正常决议路径当场删条目，走到这里的只剩被 CLI 抛弃的）。补 resolve 落地无害
-  //（CLI 侧早已不等待该控制请求），决策标 superseded 供端上显示"请求已失效"
-  sweepStalePending() {
+  //（CLI 侧早已不等待该控制请求），决策标 superseded 供端上显示"请求已失效"。
+  // DEV-134 守卫：触发消息先过 sweepExempts（同代尾随消息竞态识别，见其
+  // 头注释）——豁免的不清，等下一枚真证明 CLI 推进的消息再收口。
+  sweepStalePending(trigger) {
+    const now = Date.now();
     for (const [id2, p] of [...this.pending]) {
+      if (sweepExempts(p, trigger, now)) continue;
       this.pending.delete(id2);
       this.askHold.settle(id2);
       p.resolve({ behavior: "deny", message: "\u8BF7\u6C42\u5DF2\u5931\u6548\uFF08CLI \u5DF2\u7EE7\u7EED\uFF09", interrupt: false });
@@ -52585,7 +53279,7 @@ function preflightEngine(config) {
   return { ok: errors.length === 0, command: config.command, errors, warnings };
 }
 var JsonProcessAgentSession = class {
-  id = randomUUID6();
+  id = randomUUID7();
   startedAt = Date.now();
   stats = { files_changed: 0, lines_added: 0, lines_deleted: 0 };
   ended = false;
@@ -52954,14 +53648,14 @@ function createQwenCodeAgent(opts) {
 }
 
 // src/agent-trae.ts
-import { accessSync as accessSync5, constants as constants7, existsSync as existsSync28, mkdirSync as mkdirSync18, readFileSync as readFileSync35, writeFileSync as writeFileSync17 } from "node:fs";
+import { accessSync as accessSync5, constants as constants7, existsSync as existsSync30, mkdirSync as mkdirSync20, readFileSync as readFileSync37, writeFileSync as writeFileSync19 } from "node:fs";
 import { homedir as homedir17, tmpdir as tmpdir2 } from "node:os";
-import { join as join46 } from "node:path";
+import { join as join48 } from "node:path";
 
 // src/engine-install.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
-import { accessSync as accessSync4, appendFileSync as appendFileSync6, constants as constants6, existsSync as existsSync27, mkdirSync as mkdirSync17, readFileSync as readFileSync34 } from "node:fs";
-import { dirname as dirname10, join as join45 } from "node:path";
+import { accessSync as accessSync4, appendFileSync as appendFileSync6, constants as constants6, existsSync as existsSync29, mkdirSync as mkdirSync19, readFileSync as readFileSync36 } from "node:fs";
+import { dirname as dirname10, join as join47 } from "node:path";
 import { fileURLToPath } from "node:url";
 var SPECS = {
   "qwen-code": { id: "qwen-code", kind: "npm", npmPackage: "@qwen-code/qwen-code" },
@@ -52970,37 +53664,37 @@ var SPECS = {
   trae: { id: "trae", kind: "trae" }
 };
 function traeFixedRoot() {
-  return process.env.CCR_TRAE_ROOT?.trim() || join45(process.env.HOME || "~", ".cc-deck", "engines", "trae-agent");
+  return process.env.CCR_TRAE_ROOT?.trim() || join47(process.env.HOME || "~", ".cc-deck", "engines", "trae-agent");
 }
 function traeFixedCli() {
-  return join45(traeFixedRoot(), ".venv", "bin", "trae-cli");
+  return join47(traeFixedRoot(), ".venv", "bin", "trae-cli");
 }
 function patchScriptPath() {
   const env = process.env.CCR_TRAE_PATCH_SCRIPT?.trim();
-  if (env && existsSync27(env)) return env;
+  if (env && existsSync29(env)) return env;
   const repoRoot = dirname10(dirname10(dirname10(fileURLToPath(import.meta.url))));
-  const cand = join45(repoRoot, "scripts", "trae-servertool-patch.py");
-  if (existsSync27(cand)) return cand;
+  const cand = join47(repoRoot, "scripts", "trae-servertool-patch.py");
+  if (existsSync29(cand)) return cand;
   return "";
 }
 function traeClientPyFor(cliPath) {
   if (cliPath.endsWith(".py")) return cliPath;
   const p = cliPath.includes("/") ? cliPath : traeFixedCli();
   const root = dirname10(dirname10(dirname10(p)));
-  return join45(root, "trae_agent", "utils", "llm_clients", "anthropic_client.py");
+  return join47(root, "trae_agent", "utils", "llm_clients", "anthropic_client.py");
 }
 function auditEngineEvent(action, detail) {
   try {
     const dir = resolveDataDir();
-    mkdirSync17(dir, { recursive: true });
-    appendFileSync6(join45(dir, "chain-audit.jsonl"), JSON.stringify({ ts: (/* @__PURE__ */ new Date()).toISOString(), action, detail }) + "\n", "utf-8");
+    mkdirSync19(dir, { recursive: true });
+    appendFileSync6(join47(dir, "chain-audit.jsonl"), JSON.stringify({ ts: (/* @__PURE__ */ new Date()).toISOString(), action, detail }) + "\n", "utf-8");
   } catch {
   }
 }
 function traePatchState(cliPath) {
   const py2 = traeClientPyFor(cliPath || process.env.CCR_TRAE_PATH || traeFixedCli());
   try {
-    const src = readFileSync34(py2, "utf-8");
+    const src = readFileSync36(py2, "utf-8");
     return src.includes("W-ENGTRAE-UP") ? "applied" : "missing";
   } catch {
     return "absent";
@@ -53087,12 +53781,12 @@ function startEngineInstall(engine) {
           if (uvOk) process.env.PATH = `${process.env.HOME}/.local/bin:${process.env.PATH || ""}`;
         } else log("\u2713 uv \u5DF2\u88C5");
         if (!uvOk) throw new Error("uv \u4E0D\u53EF\u7528\uFF08\u4E0A\u4E00\u6B65\u5931\u8D25\uFF09\u2014\u2014\u5148\u624B\u52A8\u5B89\u88C5 uv \u518D\u70B9\u5B89\u88C5");
-        if (existsSync27(join45(root, ".git"))) {
+        if (existsSync29(join47(root, ".git"))) {
           const rev = run("git", ["-C", root, "rev-parse", "--short", "HEAD"], { timeout: 1e4 });
           log(`\u2713 \u6E90\u7801\u5DF2\u5728\u573A\uFF08${rev.out || "?"}\uFF09\u2014\u2014\u8DF3\u8FC7 clone\uFF08\u5DF2\u88C5\u5E42\u7B49\uFF09`);
         } else {
           log(`\u25B8 git clone --depth 1 bytedance/trae-agent \u2192 ${root} \u2026`);
-          mkdirSync17(dirname10(root), { recursive: true });
+          mkdirSync19(dirname10(root), { recursive: true });
           const r = run("git", ["clone", "--depth", "1", "https://github.com/bytedance/trae-agent.git", root], { timeout: 6e5 });
           if (!r.ok) throw new Error(`clone \u5931\u8D25\uFF1A${r.out.split("\n").slice(-2).join(" ") || "\u7F51\u7EDC\uFF08GitHub \u53EF\u8FBE\u6027\uFF09"}`);
           log("\u2713 clone \u5B8C\u6210");
@@ -53150,7 +53844,7 @@ var TRAE_ACTIVITY_CAPABILITIES = {
   approval: false
 };
 function traeConfigPath() {
-  return process.env.CCR_TRAE_CONFIG?.trim() || join46(homedir17(), ".trae-agent", "trae_config.yaml");
+  return process.env.CCR_TRAE_CONFIG?.trim() || join48(homedir17(), ".trae-agent", "trae_config.yaml");
 }
 var TRAE_CONFIG_TEMPLATE = `# trae-agent \u914D\u7F6E\uFF08cc-deck \u9996\u6B21\u5F15\u5BFC\u751F\u6210\uFF09\u2014\u2014trae-agent \u65E0\u767B\u5F55\u547D\u4EE4\uFF0C\u8BA4\u8BC1=\u672C\u6587\u4EF6 YAML\u3002
 # \u586B\u597D api_key / base_url \u540E\u5373\u53EF\u4F7F\u7528\uFF1B\u4E5F\u53EF\u8BBE CCR_TRAE_CONFIG \u6307\u5411\u4F60\u5DF2\u6709\u7684\u914D\u7F6E\u6587\u4EF6\u3002
@@ -53187,9 +53881,9 @@ function ensureTraeConfigTemplate() {
   if (process.env.CCR_TRAE_CONFIG?.trim() || process.env.CCR_STUB_MODE) return;
   const p = traeConfigPath();
   try {
-    if (existsSync28(p)) return;
-    mkdirSync18(join46(homedir17(), ".trae-agent"), { recursive: true });
-    writeFileSync17(p, TRAE_CONFIG_TEMPLATE, "utf-8");
+    if (existsSync30(p)) return;
+    mkdirSync20(join48(homedir17(), ".trae-agent"), { recursive: true });
+    writeFileSync19(p, TRAE_CONFIG_TEMPLATE, "utf-8");
   } catch {
   }
 }
@@ -53207,7 +53901,7 @@ var TraeAgentSession = class extends JsonProcessAgentSession {
   /** [W-ENGDIST-B 件二] 本会话轨迹文件（每回合经 -t 覆写——回合收口读取聚合 usage） */
   trajPath;
   constructor(opts) {
-    const trajPath = join46(tmpdir2(), `trae-traj-${randomTraeId()}.json`);
+    const trajPath = join48(tmpdir2(), `trae-traj-${randomTraeId()}.json`);
     super({
       ...opts,
       label: "trae",
@@ -53238,7 +53932,7 @@ function randomTraeId() {
 function harvestTraeUsage(trajPath, cb2) {
   let raw;
   try {
-    raw = readFileSync35(trajPath, "utf-8");
+    raw = readFileSync37(trajPath, "utf-8");
   } catch {
     return null;
   }
@@ -53249,18 +53943,18 @@ function harvestTraeUsage(trajPath, cb2) {
     return null;
   }
   const inters = Array.isArray(doc?.interactions) ? doc.interactions : [];
-  const num4 = (v) => typeof v === "number" && Number.isFinite(v) ? v : 0;
+  const num5 = (v) => typeof v === "number" && Number.isFinite(v) ? v : 0;
   let input = 0, output = 0, cacheRead = 0, cacheCreate = 0, lastCtx = 0;
   let seen = false;
   for (const it2 of inters) {
     const u = it2?.response?.usage;
     if (!u || typeof u !== "object") continue;
     seen = true;
-    input += num4(u.input_tokens);
-    output += num4(u.output_tokens);
-    cacheRead += num4(u.cache_read_input_tokens);
-    cacheCreate += num4(u.cache_creation_input_tokens);
-    lastCtx = num4(u.input_tokens) + num4(u.cache_read_input_tokens) + num4(u.cache_creation_input_tokens);
+    input += num5(u.input_tokens);
+    output += num5(u.output_tokens);
+    cacheRead += num5(u.cache_read_input_tokens);
+    cacheCreate += num5(u.cache_creation_input_tokens);
+    lastCtx = num5(u.input_tokens) + num5(u.cache_read_input_tokens) + num5(u.cache_creation_input_tokens);
   }
   if (!seen) return null;
   cb2.onUsage({ input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheCreate });
@@ -53629,6 +54323,7 @@ async function watchHintOnly(bus2, engine) {
 }
 async function settleReady(bus2, engine) {
   const f = flows.get(engine);
+  if (f?.state === "ready") return;
   if (f) {
     f.state = "ready";
     finishedAt.set(engine, Date.now());
@@ -53788,7 +54483,7 @@ function pruneFinishedFlows() {
 }
 
 // src/uploads.ts
-import { mkdirSync as mkdirSync19, writeFileSync as writeFileSync18 } from "node:fs";
+import { mkdirSync as mkdirSync21, writeFileSync as writeFileSync20 } from "node:fs";
 import path from "node:path";
 function tmpUploadDir(dataDir3) {
   return path.join(dataDir3, "..", "tmp");
@@ -53812,7 +54507,7 @@ function saveUploadImages(dataDir3, sessionId, images) {
   if (images.length === 0) return [];
   const dir = tmpUploadDir(dataDir3);
   try {
-    mkdirSync19(dir, { recursive: true });
+    mkdirSync21(dir, { recursive: true });
   } catch {
   }
   const sidKey = sidKeyOf(sessionId);
@@ -53824,7 +54519,7 @@ function saveUploadImages(dataDir3, sessionId, images) {
     const ext = sniffImageExt(head);
     const p = path.join(dir, `img-${sidKey}-${stamp}-${i + 1}.${ext}`);
     try {
-      writeFileSync18(p, Buffer.from(b64, "base64"));
+      writeFileSync20(p, Buffer.from(b64, "base64"));
       saved.push(p);
     } catch {
     }
@@ -53847,7 +54542,7 @@ function saveUploadFiles(dataDir3, sessionId, files) {
   if (files.length === 0) return [];
   const dir = tmpUploadDir(dataDir3);
   try {
-    mkdirSync19(dir, { recursive: true });
+    mkdirSync21(dir, { recursive: true });
   } catch {
   }
   const sidKey = sidKeyOf(sessionId);
@@ -53857,7 +54552,7 @@ function saveUploadFiles(dataDir3, sessionId, files) {
     const f = files[i];
     const p = path.join(dir, `file-${sidKey}-${stamp}-${i + 1}-${safeName(f.name)}`);
     try {
-      writeFileSync18(p, Buffer.from(f.b64, "base64"));
+      writeFileSync20(p, Buffer.from(f.b64, "base64"));
       saved.push(p);
     } catch {
     }
@@ -53908,7 +54603,7 @@ ${summary}
 }
 
 // src/todo-hidden.ts
-import { readFileSync as readFileSync36, writeFileSync as writeFileSync19 } from "node:fs";
+import { readFileSync as readFileSync38, writeFileSync as writeFileSync21 } from "node:fs";
 import path2 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var FILE2 = path2.join(path2.dirname(fileURLToPath2(import.meta.url)), "..", "data", "todo-hidden.json");
@@ -53918,7 +54613,7 @@ var keySets = /* @__PURE__ */ new Map();
 function load2() {
   if (fileCache) return fileCache;
   try {
-    const raw = JSON.parse(readFileSync36(FILE2, "utf-8"));
+    const raw = JSON.parse(readFileSync38(FILE2, "utf-8"));
     fileCache = {};
     for (const [k3, v] of Object.entries(raw)) {
       if (Array.isArray(v)) {
@@ -53950,7 +54645,7 @@ function addHiddenTodoKey(sessionId, key) {
   disk[sessionId] = capped;
   fileCache = disk;
   try {
-    writeFileSync19(FILE2, JSON.stringify(disk));
+    writeFileSync21(FILE2, JSON.stringify(disk));
   } catch {
   }
 }
@@ -54266,7 +54961,7 @@ function createSessionCommands(mgr2) {
       const imgPayload = sanitizeImages(cmd.payload.images) ?? [];
       const imgRefs = imgPayload.length > 0 ? imageRefsOf(saveUploadImages(mgr2.cfg.dataDir, cmd.payload.session_id, imgPayload)) : [];
       if (mgr2.isLeaderSession(cmd.payload.session_id)) {
-        const dispatchId = randomUUID7();
+        const dispatchId = randomUUID8();
         mgr2.pushOpenDispatch(cmd.payload.session_id, { id: dispatchId, tier: "\u54A8\u8BE2", actor: "user" });
         appendDispatch({
           ts: Date.now(),
@@ -54282,7 +54977,7 @@ function createSessionCommands(mgr2) {
         if (s.agent && !s.agent.ended && !s.wd.gaveUp && s.resumePending && Date.now() - s.resumePending < resumePendingWindowMs()) {
           if (s.state.status === "ERROR" || s.state.status === "DONE") s.state.status = "WORKING";
           s.pendingImgRefs = imgRefs.length ? imgRefs : void 0;
-          const msgId2 = randomUUID7();
+          const msgId2 = randomUUID8();
           s.unacked.push({ id: msgId2, text, images: imgPayload.length ? imgPayload : void 0, refs: imgRefs.length ? imgRefs : void 0, ts: Date.now(), hold: "turn" });
           mgr2.persistRestartLedger();
           s.agent.sendMessage(text, imgPayload.length ? imgPayload : void 0, echo, msgId2);
@@ -54331,7 +55026,7 @@ function createSessionCommands(mgr2) {
       const liveAgent = s.agent;
       if (!liveAgent) return { command_id: cmd.command_id, ok: false, error: "\u4F1A\u8BDD\u6D41\u4E0D\u5728\u573A\uFF08liveness \u7A97\u53E3\u7ADE\u6001\uFF09" };
       s.pendingImgRefs = imgRefs.length ? imgRefs : void 0;
-      const msgId = randomUUID7();
+      const msgId = randomUUID8();
       s.unacked.push({
         id: msgId,
         text,
@@ -54454,7 +55149,7 @@ function createSessionCommands(mgr2) {
       s.state.updated_at = Date.now();
       mgr2.titleOverrides[s.state.session_id] = title;
       try {
-        writeFileSync20(join47(mgr2.cfg.dataDir, "title-overrides.json"), JSON.stringify(mgr2.titleOverrides));
+        writeFileSync22(join49(mgr2.cfg.dataDir, "title-overrides.json"), JSON.stringify(mgr2.titleOverrides));
       } catch {
       }
       mgr2.bus.emit(cmd.payload.session_id, "SESSION_UPDATED", {
@@ -54543,7 +55238,7 @@ function transitionLegal(cur, next, by) {
 }
 
 // src/task-store.ts
-import { readdirSync as readdirSync12, readFileSync as readFileSync37, statSync as statSync14 } from "node:fs";
+import { readdirSync as readdirSync12, readFileSync as readFileSync39, statSync as statSync14 } from "node:fs";
 import { homedir as homedir18 } from "node:os";
 import path3 from "node:path";
 function readTaskStoreTodos(cliSessionId, base) {
@@ -54558,7 +55253,7 @@ function readTaskStoreTodos(cliSessionId, base) {
   for (const f of files) {
     try {
       const fp2 = path3.join(dir, f);
-      const t = JSON.parse(readFileSync37(fp2, "utf-8"));
+      const t = JSON.parse(readFileSync39(fp2, "utf-8"));
       if (t.status === "deleted") continue;
       const subject = typeof t.subject === "string" ? t.subject.trim() : "";
       if (!subject) continue;
@@ -54902,8 +55597,8 @@ function pmKeepaliveEligible(p) {
 }
 
 // src/link-quality.ts
-import { appendFileSync as appendFileSync7, existsSync as existsSync29, mkdirSync as mkdirSync20, readFileSync as readFileSync38, renameSync as renameSync8, rmSync as rmSync5, statSync as statSync15 } from "node:fs";
-import { join as join48 } from "node:path";
+import { appendFileSync as appendFileSync7, existsSync as existsSync31, mkdirSync as mkdirSync22, readFileSync as readFileSync40, renameSync as renameSync10, rmSync as rmSync5, statSync as statSync15 } from "node:fs";
+import { join as join50 } from "node:path";
 var LINK_SRC_OK = /* @__PURE__ */ new Set(["web-lan", "web-cloud", "rn"]);
 var LINK_KIND_OK = /* @__PURE__ */ new Set(["drop", "reconnect", "connect", "retry-fail"]);
 var LINK_SEEN = /* @__PURE__ */ new Map();
@@ -54964,19 +55659,19 @@ function ingestLinkEvents(dataDir3, events, now = Date.now()) {
 }
 var LINK_LOG_MAX_BYTES = 5 * 1024 * 1024;
 function linkLogPath(dataDir3) {
-  return join48(dataDir3, "link-quality.ndjson");
+  return join50(dataDir3, "link-quality.ndjson");
 }
 function appendLinkEvent(dataDir3, row) {
   const p = linkLogPath(dataDir3);
   try {
-    mkdirSync20(dataDir3, { recursive: true });
+    mkdirSync22(dataDir3, { recursive: true });
     try {
-      if (existsSync29(p) && statSync15(p).size > LINK_LOG_MAX_BYTES) {
+      if (existsSync31(p) && statSync15(p).size > LINK_LOG_MAX_BYTES) {
         try {
           rmSync5(`${p}.1`, { force: true });
         } catch {
         }
-        renameSync8(p, `${p}.1`);
+        renameSync10(p, `${p}.1`);
       }
     } catch {
     }
@@ -54990,7 +55685,7 @@ function readLinkEvents(dataDir3, maxRows = 2e4) {
   for (const p of [`${linkLogPath(dataDir3)}.1`, linkLogPath(dataDir3)]) {
     let raw = "";
     try {
-      raw = readFileSync38(p, "utf-8");
+      raw = readFileSync40(p, "utf-8");
     } catch {
       continue;
     }
@@ -55035,9 +55730,44 @@ function linkSummary(dataDir3, windowMs = 864e5, now = Date.now()) {
     ...rows.length ? { lastEventAt: rows[rows.length - 1].ts } : {}
   };
 }
+function linkPhoneSummary(dataDir3, windowMs = 7 * 864e5, now = Date.now(), tailN = 20) {
+  const rows = readLinkEvents(dataDir3).filter((r) => r.src === "rn" && now - r.ts <= windowMs);
+  const drops = rows.filter((r) => r.kind === "drop");
+  const recs = rows.filter((r) => r.kind === "reconnect" && typeof r.downtimeMs === "number");
+  const dt2 = recs.map((r) => r.downtimeMs).sort((a, b) => a - b);
+  const attRows = recs.filter((r) => typeof r.attempts === "number");
+  const dropsByChannel = {};
+  for (const d2 of drops) {
+    const ch2 = d2.channel ?? "cloud";
+    dropsByChannel[ch2] = (dropsByChannel[ch2] ?? 0) + 1;
+  }
+  const sum = dt2.reduce((a, b) => a + b, 0);
+  return {
+    windowMs,
+    drops: drops.length,
+    dropsByChannel,
+    reconnects: recs.length,
+    ...dt2.length ? { reconnectP50Ms: percentile(dt2, 0.5) } : {},
+    ...dt2.length ? { reconnectP95Ms: percentile(dt2, 0.95) } : {},
+    ...dt2.length ? { reconnectAvgMs: Math.round(sum / dt2.length) } : {},
+    ...attRows.length ? { avgAttempts: Math.round(attRows.reduce((a, r) => a + r.attempts, 0) / attRows.length * 10) / 10 } : {},
+    ...drops.length ? { lastDropAt: drops[drops.length - 1].ts } : {},
+    ...rows.length ? { lastEventAt: rows[rows.length - 1].ts } : {},
+    tail: rows.slice(-tailN).map((r) => ({
+      ts: r.ts,
+      kind: r.kind,
+      ...r.channel ? { channel: r.channel } : {},
+      ...r.reason ? { reason: r.reason } : {},
+      ...r.code !== void 0 ? { code: r.code } : {},
+      ...r.downtimeMs !== void 0 ? { downtimeMs: r.downtimeMs } : {},
+      ...r.connectedMs !== void 0 ? { connectedMs: r.connectedMs } : {},
+      ...r.attempts !== void 0 ? { attempts: r.attempts } : {}
+    }))
+  };
+}
 
 // src/lifecycle/context-link.ts
-import { randomUUID as randomUUID8 } from "node:crypto";
+import { randomUUID as randomUUID9 } from "node:crypto";
 function setExternalUsage(mgr2, id2, usage, model, contextUsage, at) {
   const s = mgr2.sessions.get(id2);
   if (!s) return;
@@ -55095,7 +55825,7 @@ function ctxWatchdogOnContext(mgr2, s, tokens) {
   wd.lastPromptAt = now;
   wd.capture = [];
   if (s.agent) {
-    const msgId = randomUUID8();
+    const msgId = randomUUID9();
     s.unacked.push({ id: msgId, text: prompt, ts: now, hold: s.state.relay_session_id ? void 0 : "init" });
     s.agent.sendMessage(prompt, void 0, "\u3010relay\u3011\u4E0A\u4E0B\u6587\u6C34\u4F4D\u544A\u8B66\uFF0C\u5DF2\u8BF7\u6C42\u4EFB\u52A1\u72B6\u6001\u6458\u8981", msgId);
   }
@@ -55232,7 +55962,7 @@ function createCloudCommands(mgr2) {
 }
 
 // src/commands/board-commands.ts
-import { statSync as statSync16, readFileSync as readFileSync39 } from "node:fs";
+import { statSync as statSync16, readFileSync as readFileSync41 } from "node:fs";
 import { resolve as resolve8 } from "node:path";
 function createBoardCommands(mgr2) {
   return {
@@ -55299,7 +56029,7 @@ function createBoardCommands(mgr2) {
       }
       const ref = cmd.command_id;
       try {
-        const buf = readFileSync39(hit.path);
+        const buf = readFileSync41(hit.path);
         const total = Math.max(1, Math.ceil(buf.length / ARTIFACT_CHUNK_BYTES));
         for (let seq = 0; seq < total; seq++) {
           mgr2.bus.emitTransient(
@@ -55372,10 +56102,15 @@ function createBoardCommands(mgr2) {
       return { command_id: cmd.command_id, ok: true };
     },
     COMMAND_SETTINGS_UPDATE(cmd, by) {
-      if (typeof cmd.payload.employee_home !== "boolean") {
+      const p = cmd.payload || {};
+      const hasEmp = typeof p.employee_home === "boolean";
+      const hasTheme = p.theme === "dark" || p.theme === "light";
+      if (!hasEmp && !hasTheme) {
         return { command_id: cmd.command_id, ok: false, error: "employee_home \u987B\u4E3A\u5E03\u5C14\u503C" };
       }
-      const r = mgr2.applyEmployeeHome(cmd.payload.employee_home);
+      let r;
+      if (hasEmp) r = mgr2.applyEmployeeHome(p.employee_home);
+      else r = mgr2.applyThemePreference(p.theme);
       return { command_id: cmd.command_id, ok: r.ok, ...r.ok ? { data: r.data } : { error: r.error } };
     },
     COMMAND_RELAY_NAME_SET(cmd, _by) {
@@ -55396,12 +56131,12 @@ function createBoardCommands(mgr2) {
 }
 
 // src/commands/xmsg-commands.ts
-import { randomUUID as randomUUID9 } from "node:crypto";
+import { randomUUID as randomUUID10 } from "node:crypto";
 
 // src/device-trust.ts
 init_read_mode();
 init_sqlite();
-import { join as join50 } from "node:path";
+import { join as join52 } from "node:path";
 var trustSkipNotified = false;
 function warnTrustSkipped(reason) {
   if (trustSkipNotified) return;
@@ -55415,7 +56150,7 @@ function trustStore(dataDir3) {
     return null;
   }
   try {
-    return ensureStore({ dataDir: dataDir3, orgDir: orgDir(), tasksDir: join50(dataDir3, "tasks") });
+    return ensureStore({ dataDir: dataDir3, orgDir: orgDir(), tasksDir: join52(dataDir3, "tasks") });
   } catch (e) {
     warnTrustSkipped(e instanceof Error ? e.message : String(e));
     return null;
@@ -55516,8 +56251,8 @@ function revokeDevice(port, dev, note) {
 }
 
 // src/xmsg.ts
-import { existsSync as existsSync31, readFileSync as readFileSync40, renameSync as renameSync9, writeFileSync as writeFileSync21 } from "node:fs";
-import { join as join51 } from "node:path";
+import { existsSync as existsSync33, readFileSync as readFileSync42, renameSync as renameSync11, writeFileSync as writeFileSync23 } from "node:fs";
+import { join as join53 } from "node:path";
 var XMSG_BODY_MAX = 32 * 1024;
 var XMSG_TTL_DEFAULT_MS = 5 * 6e4;
 var XMSG_TTL_MAX_MS = 15 * 6e4;
@@ -55571,16 +56306,16 @@ ${inner.body}`;
 }
 function readJson(path6, fallback) {
   try {
-    if (!existsSync31(path6)) return fallback;
-    return JSON.parse(readFileSync40(path6, "utf-8"));
+    if (!existsSync33(path6)) return fallback;
+    return JSON.parse(readFileSync42(path6, "utf-8"));
   } catch {
     return fallback;
   }
 }
 function writeJsonAtomic(path6, data) {
   const tmp = `${path6}.tmp`;
-  writeFileSync21(tmp, JSON.stringify(data), "utf-8");
-  renameSync9(tmp, path6);
+  writeFileSync23(tmp, JSON.stringify(data), "utf-8");
+  renameSync11(tmp, path6);
 }
 function isTerminalState(s) {
   return s === "injected" || s === "rejected" || s === "failed";
@@ -55756,10 +56491,10 @@ var XmsgRateGate = class {
 };
 function openXmsgStores(dataDir3, now = Date.now) {
   return {
-    outbox: new XmsgOutbox(join51(dataDir3, "xmsg-outbox.json"), now),
-    seen: new XmsgSeen(join51(dataDir3, "xmsg-seen.json"), now),
-    held: new XmsgHeld(join51(dataDir3, "xmsg-held.json"), now),
-    peers: new XmsgPeers(join51(dataDir3, "xmsg-peers.json"), now)
+    outbox: new XmsgOutbox(join53(dataDir3, "xmsg-outbox.json"), now),
+    seen: new XmsgSeen(join53(dataDir3, "xmsg-seen.json"), now),
+    held: new XmsgHeld(join53(dataDir3, "xmsg-held.json"), now),
+    peers: new XmsgPeers(join53(dataDir3, "xmsg-peers.json"), now)
   };
 }
 
@@ -55860,7 +56595,7 @@ function createXmsgCommands(mgr2) {
     let ack;
     try {
       ack = mgr2.handleCommand(
-        { command_id: `xmsg-${inner.msg_id}-${randomUUID9().slice(0, 6)}`, type: "COMMAND_MESSAGE", payload: { session_id: target, text } },
+        { command_id: `xmsg-${inner.msg_id}-${randomUUID10().slice(0, 6)}`, type: "COMMAND_MESSAGE", payload: { session_id: target, text } },
         `xmsg-${from.slice(0, 11)}`
       );
     } catch (e) {
@@ -55978,7 +56713,7 @@ function createXmsgCommands(mgr2) {
     if (text.length > XMSG_BODY_MAX) return { command_id: cid, ok: false, error: `\u6B63\u6587\u8D85\u9650\uFF08\u226432KB\uFF0C\u5B9E\u6D4B ${text.length}\uFF09` };
     const session = typeof p.session === "string" && p.session ? p.session : void 0;
     const sourceSession = typeof p.source_session === "string" && p.source_session ? p.source_session : void 0;
-    const msgId = `xm-${randomUUID9().replace(/-/g, "").slice(0, 16)}`;
+    const msgId = `xm-${randomUUID10().replace(/-/g, "").slice(0, 16)}`;
     S().outbox.append({
       msg_id: msgId,
       dev,
@@ -56157,8 +56892,8 @@ function createXmsgCommands(mgr2) {
 }
 
 // src/engine-guard.ts
-import { appendFileSync as appendFileSync8, existsSync as existsSync32, mkdirSync as mkdirSync21, readFileSync as readFileSync41 } from "node:fs";
-import { join as join52 } from "node:path";
+import { appendFileSync as appendFileSync8, existsSync as existsSync34, mkdirSync as mkdirSync23, readFileSync as readFileSync43 } from "node:fs";
+import { join as join54 } from "node:path";
 var BUILTIN_PATTERNS = [
   // W-ENGSEC-R1 P2-4：rm 强删正则收紧为「必须含 r」（-r/-rf/-fr）——-f 单文件不拦
   //（与宣称「单文件 rm 不拦」对齐；rm --force 无 r 同放——单文件 force 语义）。
@@ -56235,8 +56970,8 @@ function commandTextFromToolUse(text, meta) {
 function appendEngineToolAudit(dataDir3, entry) {
   try {
     const dir = dataDir3;
-    if (!existsSync32(dir)) mkdirSync21(dir, { recursive: true });
-    appendFileSync8(join52(dir, "engine-tool-audit.ndjson"), JSON.stringify({ v: 1, ...entry }) + "\n", "utf-8");
+    if (!existsSync34(dir)) mkdirSync23(dir, { recursive: true });
+    appendFileSync8(join54(dir, "engine-tool-audit.ndjson"), JSON.stringify({ v: 1, ...entry }) + "\n", "utf-8");
   } catch {
   }
 }
@@ -56245,9 +56980,9 @@ function modeGuards(mode) {
 }
 
 // src/title-codex.ts
-import { readFileSync as readFileSync42 } from "node:fs";
+import { readFileSync as readFileSync44 } from "node:fs";
 import { homedir as homedir19 } from "node:os";
-import { join as join53 } from "node:path";
+import { join as join55 } from "node:path";
 function parseCodexSessionIndexLine(line) {
   try {
     const raw = JSON.parse(line);
@@ -56261,10 +56996,10 @@ function parseCodexSessionIndexLine(line) {
 function readCodexThreadName(threadId, codexHome2) {
   if (!threadId) return null;
   try {
-    const home = codexHome2 ?? process.env.CODEX_HOME ?? join53(homedir19(), ".codex");
+    const home = codexHome2 ?? process.env.CODEX_HOME ?? join55(homedir19(), ".codex");
     let text;
     try {
-      text = readFileSync42(join53(home, "session_index.jsonl"), "utf-8");
+      text = readFileSync44(join55(home, "session_index.jsonl"), "utf-8");
     } catch {
       return null;
     }
@@ -56335,8 +57070,8 @@ async function generateTitle(task, model, onSid, cwd, configHome) {
 }
 
 // src/cron.ts
-import { readFileSync as readFileSync43 } from "node:fs";
-import { join as join54 } from "node:path";
+import { readFileSync as readFileSync45 } from "node:fs";
+import { join as join56 } from "node:path";
 var str = (v) => typeof v === "string" && v.trim() ? v : void 0;
 var EXPIRED_ONE_SHOT_GRACE_MS = 10 * 60 * 1e3;
 function tsNum(v) {
@@ -56375,7 +57110,7 @@ function normalizeTask(raw, fallbackId) {
 function readCronTasks(cwd) {
   let text;
   try {
-    text = readFileSync43(join54(cwd, ".claude", "scheduled_tasks.json"), "utf8");
+    text = readFileSync45(join56(cwd, ".claude", "scheduled_tasks.json"), "utf8");
   } catch (e) {
     return e.code === "ENOENT" ? void 0 : "bad";
   }
@@ -56406,8 +57141,8 @@ function cronTasksKey(tasks) {
 }
 
 // src/dispatch-lock.ts
-import { existsSync as existsSync33, linkSync, mkdtempSync as mkdtempSync2, readFileSync as readFileSync44, readdirSync as readdirSync14, renameSync as renameSync10, rmSync as rmSync6, writeFileSync as writeFileSync22 } from "node:fs";
-import { join as join55 } from "node:path";
+import { existsSync as existsSync35, linkSync, mkdtempSync as mkdtempSync2, readFileSync as readFileSync46, readdirSync as readdirSync14, renameSync as renameSync12, rmSync as rmSync6, writeFileSync as writeFileSync24 } from "node:fs";
+import { join as join57 } from "node:path";
 import { tmpdir as tmpdir3 } from "node:os";
 var WORKTREE_LOCK_FILE = ".cc-deck-lock";
 function buildLockBody(lock) {
@@ -56423,11 +57158,12 @@ function buildLockBody(lock) {
 function takeOverStale(worktree, full) {
   const p = lockPath(worktree);
   const body = JSON.stringify(full, null, 2) + "\n";
-  let tmp = "";
+  let tmpDir = "";
   try {
-    tmp = join55(mkdtempSync2(join55(tmpdir3(), "wtlock-")), WORKTREE_LOCK_FILE);
-    writeFileSync22(tmp, body, "utf-8");
-    renameSync10(tmp, p);
+    tmpDir = mkdtempSync2(join57(tmpdir3(), "wtlock-"));
+    const tmp = join57(tmpDir, WORKTREE_LOCK_FILE);
+    writeFileSync24(tmp, body, "utf-8");
+    renameSync12(tmp, p);
     const back = readWorktreeLock(worktree);
     if (back && back.dispatch_id === full.dispatch_id && back.session_id === full.session_id && back.created_at === full.created_at) {
       return { ok: true, lock: full };
@@ -56436,9 +57172,9 @@ function takeOverStale(worktree, full) {
   } catch {
     return { ok: false, held: readWorktreeLock(worktree) };
   } finally {
-    if (tmp) {
+    if (tmpDir) {
       try {
-        rmSync6(tmp, { force: true, recursive: true });
+        rmSync6(tmpDir, { force: true, recursive: true });
       } catch {
       }
     }
@@ -56449,9 +57185,9 @@ function acquireWorktreeLock(worktree, lock) {
   const p = lockPath(worktree);
   let tmpDir = "";
   try {
-    tmpDir = mkdtempSync2(join55(tmpdir3(), "wtlock-"));
-    const tmp = join55(tmpDir, WORKTREE_LOCK_FILE);
-    writeFileSync22(tmp, JSON.stringify(full, null, 2) + "\n", "utf-8");
+    tmpDir = mkdtempSync2(join57(tmpdir3(), "wtlock-"));
+    const tmp = join57(tmpDir, WORKTREE_LOCK_FILE);
+    writeFileSync24(tmp, JSON.stringify(full, null, 2) + "\n", "utf-8");
     try {
       linkSync(tmp, p);
       return { ok: true, lock: full };
@@ -56489,11 +57225,11 @@ function worktreeLockWindowMs() {
   return Number.isFinite(v) && v > 0 ? v : 2 * 36e5;
 }
 function lockPath(worktree) {
-  return join55(worktree, WORKTREE_LOCK_FILE);
+  return join57(worktree, WORKTREE_LOCK_FILE);
 }
 function readWorktreeLock(worktree, now = Date.now()) {
   try {
-    const raw = JSON.parse(readFileSync44(lockPath(worktree), "utf-8"));
+    const raw = JSON.parse(readFileSync46(lockPath(worktree), "utf-8"));
     if (typeof raw !== "object" || raw === null) return null;
     if (typeof raw.expires_at !== "number" || typeof raw.created_at !== "number") return null;
     if (raw.expires_at <= now) return null;
@@ -56518,12 +57254,12 @@ function writeWorktreeLock(worktree, lock) {
     created_at: now,
     expires_at: lock.expires_at ?? now + worktreeLockWindowMs()
   };
-  writeFileSync22(lockPath(worktree), JSON.stringify(full, null, 2) + "\n", "utf-8");
+  writeFileSync24(lockPath(worktree), JSON.stringify(full, null, 2) + "\n", "utf-8");
   return full;
 }
 function clearWorktreeLock(worktree, dispatchId) {
   const p = lockPath(worktree);
-  if (!existsSync33(p)) return true;
+  if (!existsSync35(p)) return true;
   if (dispatchId) {
     const lock = readWorktreeLock(worktree);
     if (lock && lock.dispatch_id !== dispatchId) return false;
@@ -56538,7 +57274,7 @@ function clearWorktreeLock(worktree, dispatchId) {
 function clearSlugWorktreeLock(worktree, slug, dispatchId) {
   if (!worktree || !slug) return false;
   const p = lockPath(worktree);
-  if (!existsSync33(p)) return true;
+  if (!existsSync35(p)) return true;
   const lock = readWorktreeLock(worktree);
   if (lock && lock.slug !== slug) return false;
   if (lock && lock.dispatch_id && dispatchId && lock.dispatch_id !== dispatchId) return false;
@@ -56556,9 +57292,9 @@ function scanClearWorktreeLocks(dispatchId, root, guard, guardedOut) {
   try {
     for (const name of readdirSync14(wtRoot)) {
       if (!name.includes("cc-deck-w")) continue;
-      const dir = join55(wtRoot, name);
-      const p = join55(dir, WORKTREE_LOCK_FILE);
-      if (!existsSync33(p)) continue;
+      const dir = join57(wtRoot, name);
+      const p = join57(dir, WORKTREE_LOCK_FILE);
+      if (!existsSync35(p)) continue;
       if (guard?.(dir)) {
         guardedOut?.push(dir);
         continue;
@@ -56572,19 +57308,19 @@ function scanClearWorktreeLocks(dispatchId, root, guard, guardedOut) {
 }
 
 // src/review-seat.ts
-import { existsSync as existsSync34, mkdirSync as mkdirSync22, readFileSync as readFileSync45, renameSync as renameSync11, writeFileSync as writeFileSync23 } from "node:fs";
-import { join as join56 } from "node:path";
+import { existsSync as existsSync36, mkdirSync as mkdirSync24, readFileSync as readFileSync47, renameSync as renameSync13, writeFileSync as writeFileSync25 } from "node:fs";
+import { join as join58 } from "node:path";
 var REVIEW_POOL_SENTINEL = "";
 var REVIEWER_ROLE = "reviewer";
 function seatPath(dir) {
-  return join56(dir ?? orgDir(), "review-seat.json");
+  return join58(dir ?? orgDir(), "review-seat.json");
 }
 function defaultReviewSeatConfig() {
   return { enabled: true, default_size: 2, team_override: {}, pool_gid: REVIEW_POOL_SENTINEL, updated_at: Date.now() };
 }
 function readReviewSeatConfig(dir) {
   try {
-    const raw = JSON.parse(readFileSync45(seatPath(dir), "utf-8"));
+    const raw = JSON.parse(readFileSync47(seatPath(dir), "utf-8"));
     const c = raw && typeof raw === "object" ? raw.config : null;
     if (!c || typeof c !== "object") return defaultReviewSeatConfig();
     const size = Number(c.default_size);
@@ -56630,12 +57366,12 @@ function writeReviewSeatConfig(patch, dir) {
   };
   const d2 = dir ?? orgDir();
   try {
-    mkdirSync22(d2, { recursive: true });
+    mkdirSync24(d2, { recursive: true });
     const body = { schema_version: 1, config: next };
     const p = seatPath(d2);
     const tmp = p + ".tmp";
-    writeFileSync23(tmp, JSON.stringify(body, null, 2) + "\n", "utf-8");
-    renameSync11(tmp, p);
+    writeFileSync25(tmp, JSON.stringify(body, null, 2) + "\n", "utf-8");
+    renameSync13(tmp, p);
   } catch (e) {
     throw new Error(`review-seat \u914D\u7F6E\u5199\u76D8\u5931\u8D25\uFF1A${e instanceof Error ? e.message : String(e)}`);
   }
@@ -56651,9 +57387,9 @@ function ensureReviewPoolGroup(dir) {
   }
   if (!g2) {
     try {
-      const anchor = join56(orgDirDir(dir), "review-pool");
+      const anchor = join58(orgDirDir(dir), "review-pool");
       try {
-        mkdirSync22(anchor, { recursive: true });
+        mkdirSync24(anchor, { recursive: true });
       } catch {
       }
       const r = createGroup({ name: "\u8BC4\u5BA1\u6C60", anchor_dir: anchor, tier: "\u8F7B\u7ACB\u9879", headcount: [] });
@@ -56810,9 +57546,9 @@ function escalateClaimed(now, dir) {
 }
 
 // src/experience.ts
-import { existsSync as existsSync35, mkdirSync as mkdirSync23, readFileSync as readFileSync46, readdirSync as readdirSync15, renameSync as renameSync12, writeFileSync as writeFileSync24, appendFileSync as appendFileSync9, statSync as statSync17 } from "node:fs";
-import { randomUUID as randomUUID10 } from "node:crypto";
-import { dirname as dirname11, join as join57 } from "node:path";
+import { existsSync as existsSync37, mkdirSync as mkdirSync25, readFileSync as readFileSync48, readdirSync as readdirSync15, renameSync as renameSync14, writeFileSync as writeFileSync26, appendFileSync as appendFileSync9, statSync as statSync17 } from "node:fs";
+import { randomUUID as randomUUID11 } from "node:crypto";
+import { dirname as dirname11, join as join59 } from "node:path";
 var EXPERIENCE_KINDS = ["pitfall", "practice", "preference", "fact", "term"];
 function envNum2(name, fallback, min = 1) {
   const raw = process.env[name];
@@ -56858,27 +57594,27 @@ var EXP_GC_STALE_DAYS = 7;
 var EXP_NORM_KEY_CHARS = 64;
 var DAY = 864e5;
 function experiencePath(dir) {
-  return join57(dir ?? orgDir(), "experience.json");
+  return join59(dir ?? orgDir(), "experience.json");
 }
 function archivePath(dir) {
-  return join57(dir ?? orgDir(), "experience-archive.json");
+  return join59(dir ?? orgDir(), "experience-archive.json");
 }
 function expGcLogPath(dir) {
-  return join57(dir ?? orgDir(), "exp-gc-log.ndjson");
+  return join59(dir ?? orgDir(), "exp-gc-log.ndjson");
 }
 function expGcBackupPath(dir) {
-  return join57(dir ?? orgDir(), "exp-gc-backup.json");
+  return join59(dir ?? orgDir(), "exp-gc-backup.json");
 }
 function atomicWrite(path6, content) {
   const tmp = `${path6}.tmp-${Date.now()}`;
-  writeFileSync24(tmp, content, "utf-8");
-  renameSync12(tmp, path6);
+  writeFileSync26(tmp, content, "utf-8");
+  renameSync14(tmp, path6);
 }
 function findCorruptMarker(dir) {
   try {
     const d2 = dir ?? orgDir();
     const hit = readdirSync15(d2).find((f) => f.startsWith("experience.json.corrupt-"));
-    return hit ? join57(d2, hit) : null;
+    return hit ? join59(d2, hit) : null;
   } catch {
     return null;
   }
@@ -56890,9 +57626,9 @@ function loadExperience(dir) {
     return { store: { entries: [] }, corrupted: true };
   }
   const p = experiencePath(dir);
-  if (!existsSync35(p)) return { store: { entries: [] }, corrupted: false };
+  if (!existsSync37(p)) return { store: { entries: [] }, corrupted: false };
   try {
-    const raw = JSON.parse(readFileSync46(p, "utf-8"));
+    const raw = JSON.parse(readFileSync48(p, "utf-8"));
     if (Array.isArray(raw?.entries)) return { store: { entries: raw.entries }, corrupted: false };
     return corruptAndRefuse(p, dir, "\u7ED3\u6784\u975E\u6CD5\uFF08entries \u975E\u6570\u7EC4\uFF09");
   } catch (e) {
@@ -56902,7 +57638,7 @@ function loadExperience(dir) {
 function corruptAndRefuse(p, dir, why) {
   const renamed = `${p}.corrupt-${Date.now()}`;
   try {
-    renameSync12(p, renamed);
+    renameSync14(p, renamed);
   } catch (e) {
     console.warn(`[experience] \u574F\u6587\u4EF6\u7559\u8BC1\u5931\u8D25\uFF08${e instanceof Error ? e.message : String(e)}\uFF09\u2014\u2014\u62D2\u7EDD\u5199\u64CD\u4F5C\u4ECD\u751F\u6548`);
   }
@@ -56915,7 +57651,7 @@ function saveExperience(s, dir) {
 function saveExperienceInner(s, dir) {
   try {
     const d2 = dir ?? orgDir();
-    mkdirSync23(d2, { recursive: true });
+    mkdirSync25(d2, { recursive: true });
     atomicWrite(experiencePath(d2), JSON.stringify(s, null, 2) + "\n");
     return true;
   } catch (e) {
@@ -56952,12 +57688,12 @@ function maybeArchiveRetired(entries, dir) {
   if (retired.length <= expArchiveAt()) return null;
   try {
     const d2 = dir ?? orgDir();
-    mkdirSync23(d2, { recursive: true });
+    mkdirSync25(d2, { recursive: true });
     let prev = [];
     const p = archivePath(d2);
-    if (existsSync35(p)) {
+    if (existsSync37(p)) {
       try {
-        const raw = JSON.parse(readFileSync46(p, "utf-8"));
+        const raw = JSON.parse(readFileSync48(p, "utf-8"));
         if (Array.isArray(raw?.archived)) prev = raw.archived;
       } catch {
       }
@@ -56974,7 +57710,7 @@ function maybeArchiveRetired(entries, dir) {
 function appendGcLog(row, dir) {
   try {
     const d2 = dir ?? orgDir();
-    mkdirSync23(d2, { recursive: true });
+    mkdirSync25(d2, { recursive: true });
     appendFileSync9(expGcLogPath(d2), JSON.stringify(row) + "\n", "utf-8");
   } catch (e) {
     console.warn(`[experience] GC \u65E5\u5FD7\u5199\u5165\u5931\u8D25: ${e instanceof Error ? e.message : String(e)}`);
@@ -56982,7 +57718,7 @@ function appendGcLog(row, dir) {
 }
 function lastGcLogTs(dir) {
   try {
-    const raw = readFileSync46(expGcLogPath(dir), "utf-8");
+    const raw = readFileSync48(expGcLogPath(dir), "utf-8");
     let ts2 = 0;
     for (const line of raw.split("\n")) {
       const t = line.trim();
@@ -57002,12 +57738,12 @@ function writeGcBackup(ts2, affected, dir) {
   if (affected.length === 0) return;
   try {
     const d2 = dir ?? orgDir();
-    mkdirSync23(d2, { recursive: true });
+    mkdirSync25(d2, { recursive: true });
     let rounds = [];
     const p = expGcBackupPath(d2);
-    if (existsSync35(p)) {
+    if (existsSync37(p)) {
       try {
-        const raw = JSON.parse(readFileSync46(p, "utf-8"));
+        const raw = JSON.parse(readFileSync48(p, "utf-8"));
         if (Array.isArray(raw?.rounds)) rounds = raw.rounds;
       } catch {
       }
@@ -57056,7 +57792,7 @@ function appendExperience(input, dir) {
   if ((counts.byRole.get(roleScope) ?? 0) >= expCapRole()) return { ok: false, error: `\u89D2\u8272 ${roleScope} \u7684 active \u7ECF\u9A8C\u5DF2\u8FBE\u8F6F\u4E0A\u9650 ${expCapRole()}\u2014\u2014\u5148\u6DD8\u6C70\u518D\u7533\u62A5` };
   if ((counts.byProject.get(projectScope) ?? 0) >= expCapProject()) return { ok: false, error: `\u9879\u76EE ${projectScope === "global" ? "(global)" : projectScope} \u7684 active \u7ECF\u9A8C\u5DF2\u8FBE\u8F6F\u4E0A\u9650 ${expCapProject()}\u2014\u2014\u5148\u6DD8\u6C70\u518D\u7533\u62A5` };
   const entry = {
-    id: `exp-${randomUUID10().slice(0, 8)}`,
+    id: `exp-${randomUUID11().slice(0, 8)}`,
     text,
     kind: input.kind,
     role_scope: roleScope,
@@ -57445,7 +58181,7 @@ function migrateLessonsToExperience(dir) {
 }
 function loadBoardForMigration(gid, dir) {
   try {
-    const raw = JSON.parse(readFileSync46(join57(dir ?? orgDir(), "boards", `${gid}.json`), "utf-8"));
+    const raw = JSON.parse(readFileSync48(join59(dir ?? orgDir(), "boards", `${gid}.json`), "utf-8"));
     if (!Array.isArray(raw.lessons)) return [];
     return raw.lessons.filter((l) => typeof l === "object" && l !== null && typeof l.id === "string" && typeof l.text === "string" && l.text.trim() !== "" && Array.isArray(l.tags)).map((l) => ({
       id: l.id,
@@ -57468,10 +58204,10 @@ function exportExperience(targetPath, dir) {
   if (p) {
     if (!p.startsWith("/")) return { ok: false, error: "path \u5FC5\u987B\u662F\u7EDD\u5BF9\u8DEF\u5F84\uFF08\u81EA\u9009\u5BFC\u51FA\u843D\u70B9\uFF09" };
   } else {
-    p = join57(d2, "exports", `experience-${Date.now()}.json`);
+    p = join59(d2, "exports", `experience-${Date.now()}.json`);
   }
   try {
-    mkdirSync23(dirname11(p), { recursive: true });
+    mkdirSync25(dirname11(p), { recursive: true });
     const doc = {
       format: EXP_EXPORT_FORMAT,
       version: EXP_EXPORT_VERSION,
@@ -57496,7 +58232,7 @@ function importExperience(path6, dir) {
   if (!p.startsWith("/")) return { ok: false, error: "path \u5FC5\u586B\u4E14\u5FC5\u987B\u662F\u7EDD\u5BF9\u8DEF\u5F84" };
   let raw;
   try {
-    raw = readFileSync46(p);
+    raw = readFileSync48(p);
   } catch (e) {
     return { ok: false, error: `\u5BFC\u51FA\u6587\u4EF6\u8BFB\u53D6\u5931\u8D25: ${e instanceof Error ? e.message : String(e)}` };
   }
@@ -57558,7 +58294,7 @@ function importExperience(path6, dir) {
       counts.byProject.set(e.project_scope, (counts.byProject.get(e.project_scope) ?? 0) + 1);
     }
     const entry = JSON.parse(JSON.stringify(e));
-    if (store.entries.some((x) => x.id === entry.id)) entry.id = `exp-${randomUUID10().slice(0, 8)}`;
+    if (store.entries.some((x) => x.id === entry.id)) entry.id = `exp-${randomUUID11().slice(0, 8)}`;
     store.entries.push(entry);
     res.inserted++;
   }
@@ -57576,8 +58312,8 @@ function importExperience(path6, dir) {
 }
 
 // src/role-templates.ts
-import { copyFileSync as copyFileSync2, existsSync as existsSync36, mkdirSync as mkdirSync24, readFileSync as readFileSync47, renameSync as renameSync13, writeFileSync as writeFileSync25 } from "node:fs";
-import { dirname as dirname12, join as join58 } from "node:path";
+import { copyFileSync as copyFileSync2, existsSync as existsSync38, mkdirSync as mkdirSync26, readFileSync as readFileSync49, renameSync as renameSync15, writeFileSync as writeFileSync27 } from "node:fs";
+import { dirname as dirname12, join as join60 } from "node:path";
 
 // presets/role-templates.json
 var role_templates_default = {
@@ -57678,7 +58414,7 @@ function envRoleDir(dir) {
   return dir ?? orgDir();
 }
 function roleTemplatesPath(dir) {
-  return join58(envRoleDir(dir), "role-templates.json");
+  return join60(envRoleDir(dir), "role-templates.json");
 }
 function validTemplate(t) {
   if (!t || typeof t !== "object" || Array.isArray(t)) return false;
@@ -57697,9 +58433,9 @@ function builtinTemplates() {
 }
 function loadUserTemplates(dir) {
   const p = roleTemplatesPath(dir);
-  if (!existsSync36(p)) return [];
+  if (!existsSync38(p)) return [];
   try {
-    const lib = JSON.parse(readFileSync47(p, "utf-8"));
+    const lib = JSON.parse(readFileSync49(p, "utf-8"));
     if (!Array.isArray(lib?.templates)) {
       console.warn(`[role-templates] \u7528\u6237\u5C97\u4F4D\u5E93\u7ED3\u6784\u975E\u6CD5\uFF08templates \u975E\u6570\u7EC4\uFF09\uFF0C\u672C\u6B21\u5FFD\u7565\u7528\u6237\u5E93\uFF08\u5185\u7F6E\u5E93\u515C\u5E95\uFF09: ${p}`);
       return [];
@@ -57764,10 +58500,10 @@ function upsertRoleTemplate(draft, dir) {
   try {
     const p = roleTemplatesPath(dir);
     let lib = { schema_version: 1, templates: [] };
-    if (existsSync36(p)) {
+    if (existsSync38(p)) {
       copyFileSync2(p, `${p}.bak-builder`);
       try {
-        const raw = JSON.parse(readFileSync47(p, "utf-8"));
+        const raw = JSON.parse(readFileSync49(p, "utf-8"));
         if (Array.isArray(raw?.templates)) lib = { schema_version: raw.schema_version ?? 1, ...raw.version ? { version: raw.version } : {}, templates: raw.templates.filter(validTemplate) };
       } catch {
       }
@@ -57785,12 +58521,12 @@ function upsertRoleTemplate(draft, dir) {
     };
     lib.templates = lib.templates.map((x) => x.slug === t.slug ? t : x);
     if (!lib.templates.some((x) => x.slug === t.slug)) lib.templates.push(t);
-    mkdirSync24(dirname12(p), { recursive: true });
+    mkdirSync26(dirname12(p), { recursive: true });
     const tmp = `${p}.tmp-${Date.now()}`;
-    writeFileSync25(tmp, JSON.stringify(lib, null, 2) + "\n", "utf-8");
-    renameSync13(tmp, p);
+    writeFileSync27(tmp, JSON.stringify(lib, null, 2) + "\n", "utf-8");
+    renameSync15(tmp, p);
     injectionMemo2.clear();
-    return { ok: true, template: t, backup: existsSync36(`${p}.bak-builder`) ? `${p}.bak-builder` : null };
+    return { ok: true, template: t, backup: existsSync38(`${p}.bak-builder`) ? `${p}.bak-builder` : null };
   } catch (e) {
     return { ok: false, error: `\u5C97\u4F4D\u5E93\u5199\u5165\u5931\u8D25: ${e instanceof Error ? e.message : String(e)}` };
   }
@@ -57809,19 +58545,19 @@ function instantiateBuiltin(t, dir) {
     const p = roleTemplatesPath(dir);
     const libVersion = role_templates_default.version;
     let lib = { schema_version: 1, templates: [] };
-    if (existsSync36(p)) {
+    if (existsSync38(p)) {
       try {
-        const raw = JSON.parse(readFileSync47(p, "utf-8"));
+        const raw = JSON.parse(readFileSync49(p, "utf-8"));
         if (Array.isArray(raw?.templates)) lib = { schema_version: raw.schema_version ?? 1, ...raw.version ? { version: raw.version } : {}, templates: raw.templates.filter(validTemplate) };
       } catch {
       }
     }
     if (lib.templates.some((x) => x.slug === t.slug)) return;
     lib.templates.push({ ...t, source: "builtin", ...libVersion ? { base_version: libVersion } : {} });
-    mkdirSync24(dirname12(p), { recursive: true });
+    mkdirSync26(dirname12(p), { recursive: true });
     const tmp = `${p}.tmp-${Date.now()}`;
-    writeFileSync25(tmp, JSON.stringify(lib, null, 2) + "\n", "utf-8");
-    renameSync13(tmp, p);
+    writeFileSync27(tmp, JSON.stringify(lib, null, 2) + "\n", "utf-8");
+    renameSync15(tmp, p);
   } catch (e) {
     console.warn(`[role-templates] \u5185\u7F6E\u6A21\u677F\u5B9E\u4F8B\u5316\u843D\u76D8\u5931\u8D25\uFF08\u5FFD\u7565\uFF0C\u6CE8\u5165\u7167\u5E38\uFF09: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -57873,8 +58609,8 @@ function buildRoleInjection(input) {
 }
 
 // src/watch-feed.ts
-import { mkdirSync as mkdirSync25, readFileSync as readFileSync48, renameSync as renameSync14, writeFileSync as writeFileSync26 } from "node:fs";
-import { dirname as dirname13, join as join59 } from "node:path";
+import { mkdirSync as mkdirSync27, readFileSync as readFileSync50, renameSync as renameSync16, writeFileSync as writeFileSync28 } from "node:fs";
+import { dirname as dirname13, join as join61 } from "node:path";
 import { createHash as createHash4 } from "node:crypto";
 var WATCHDOG_ROLE = "watchdog";
 var REPORT_LINE_KEEP = /^\[(?<ts>[^\]]+)\] (ALERT|ALERT-NO-TARGET|RECOVERED|BREAKER-RETRY|CONVERGE)\b/;
@@ -57890,7 +58626,7 @@ function lineTs(line) {
 function patrolReportIncrement(cursor, ctx) {
   let text = "";
   try {
-    text = readFileSync48(ctx.reportPath, "utf-8");
+    text = readFileSync50(ctx.reportPath, "utf-8");
   } catch {
     return null;
   }
@@ -57931,11 +58667,11 @@ var PATROL_TUNABLE_KEYS = [
   { key: "CCR_PATROL_DOING_STALE_MIN", desc: "doing \u5361\u6EDE\u7559\u63D0\u9192\u9608\u503C\uFF08\u5206\u949F\uFF0C\u7F3A\u7701 60\uFF09", runtimeImmediate: true, min: 1, max: 43200 }
 ];
 function patrolConfigPath(dataDir3) {
-  return join59(dataDir3, "patrol-config.json");
+  return join61(dataDir3, "patrol-config.json");
 }
 function readPatrolConfig(dataDir3) {
   try {
-    const raw = JSON.parse(readFileSync48(patrolConfigPath(dataDir3), "utf-8"));
+    const raw = JSON.parse(readFileSync50(patrolConfigPath(dataDir3), "utf-8"));
     if (raw && typeof raw === "object" && raw.overrides && typeof raw.overrides === "object") {
       const overrides = {};
       const vocab = new Set(PATROL_TUNABLE_KEYS.map((k3) => k3.key));
@@ -57958,10 +58694,10 @@ function applyPatrolOverride(key, value, dataDir3) {
     cfg2.overrides[key] = value;
     cfg2.updated_at = Date.now();
     const p = patrolConfigPath(dataDir3);
-    mkdirSync25(dirname13(p), { recursive: true });
+    mkdirSync27(dirname13(p), { recursive: true });
     const tmp = `${p}.tmp-${Date.now()}`;
-    writeFileSync26(tmp, JSON.stringify(cfg2, null, 2) + "\n", "utf-8");
-    renameSync14(tmp, p);
+    writeFileSync28(tmp, JSON.stringify(cfg2, null, 2) + "\n", "utf-8");
+    renameSync16(tmp, p);
     process.env[key] = String(value);
     return { ok: true, immediate: entry.runtimeImmediate };
   } catch (e) {
@@ -58046,13 +58782,13 @@ var WatchFeedModule = class {
     return out;
   }
   statePath() {
-    return join59(this.opts.dataDir, "watch-feed-state.json");
+    return join61(this.opts.dataDir, "watch-feed-state.json");
   }
   loadState() {
     if (this.state) return this.state;
     let st2 = { schema_version: 1, cursors: {}, signatures: {}, tsAnchors: {}, updated_at: 0 };
     try {
-      const raw = JSON.parse(readFileSync48(this.statePath(), "utf-8"));
+      const raw = JSON.parse(readFileSync50(this.statePath(), "utf-8"));
       if (raw && typeof raw === "object" && raw.cursors && typeof raw.cursors === "object") {
         const cursors = {};
         for (const [k3, v] of Object.entries(raw.cursors)) {
@@ -58076,10 +58812,10 @@ var WatchFeedModule = class {
   saveState(next) {
     try {
       const p = this.statePath();
-      mkdirSync25(dirname13(p), { recursive: true });
+      mkdirSync27(dirname13(p), { recursive: true });
       const tmp = `${p}.tmp-${Date.now()}`;
-      writeFileSync26(tmp, JSON.stringify(next, null, 2) + "\n", "utf-8");
-      renameSync14(tmp, p);
+      writeFileSync28(tmp, JSON.stringify(next, null, 2) + "\n", "utf-8");
+      renameSync16(tmp, p);
       this.state = next;
     } catch {
     }
@@ -58180,9 +58916,9 @@ var WatchFeedModule = class {
 };
 
 // src/team-rules.ts
-import { existsSync as existsSync38, mkdirSync as mkdirSync26, readFileSync as readFileSync49, readdirSync as readdirSync16, renameSync as renameSync15, writeFileSync as writeFileSync27 } from "node:fs";
-import { randomUUID as randomUUID11 } from "node:crypto";
-import { join as join60, dirname as dirname14 } from "node:path";
+import { existsSync as existsSync40, mkdirSync as mkdirSync28, readFileSync as readFileSync51, readdirSync as readdirSync16, renameSync as renameSync17, writeFileSync as writeFileSync29 } from "node:fs";
+import { randomUUID as randomUUID12 } from "node:crypto";
+import { join as join62, dirname as dirname14 } from "node:path";
 function envNum4(name, fallback, min = 1) {
   const raw = process.env[name];
   if (!raw) return fallback;
@@ -58206,18 +58942,18 @@ function rulesInjectBudget() {
 }
 var RULE_NORM_KEY_CHARS = 64;
 function rulesPath(dir) {
-  return join60(dir ?? orgDir(), "rules.json");
+  return join62(dir ?? orgDir(), "rules.json");
 }
 function atomicWrite2(path6, content) {
   const tmp = `${path6}.tmp-${Date.now()}`;
-  writeFileSync27(tmp, content, "utf-8");
-  renameSync15(tmp, path6);
+  writeFileSync29(tmp, content, "utf-8");
+  renameSync17(tmp, path6);
 }
 function findCorruptMarker2(dir) {
   try {
     const d2 = dir ?? orgDir();
     const hit = readdirSync16(d2).find((f) => f.startsWith("rules.json.corrupt-"));
-    return hit ? join60(d2, hit) : null;
+    return hit ? join62(d2, hit) : null;
   } catch {
     return null;
   }
@@ -58229,9 +58965,9 @@ function loadRules(dir) {
     return { store: { version: 1, rules: [] }, corrupted: true };
   }
   const p = rulesPath(dir);
-  if (!existsSync38(p)) return { store: { version: 1, rules: [] }, corrupted: false };
+  if (!existsSync40(p)) return { store: { version: 1, rules: [] }, corrupted: false };
   try {
-    const raw = JSON.parse(readFileSync49(p, "utf-8"));
+    const raw = JSON.parse(readFileSync51(p, "utf-8"));
     if (Array.isArray(raw?.rules)) return { store: { version: 1, rules: raw.rules }, corrupted: false };
     return corruptAndRefuse2(p, dir, "\u7ED3\u6784\u975E\u6CD5\uFF08rules \u975E\u6570\u7EC4\uFF09");
   } catch (e) {
@@ -58241,7 +58977,7 @@ function loadRules(dir) {
 function corruptAndRefuse2(p, dir, why) {
   const renamed = `${p}.corrupt-${Date.now()}`;
   try {
-    renameSync15(p, renamed);
+    renameSync17(p, renamed);
   } catch (e) {
     console.warn(`[team-rules] \u574F\u6587\u4EF6\u7559\u8BC1\u5931\u8D25\uFF08${e instanceof Error ? e.message : String(e)}\uFF09\u2014\u2014\u62D2\u7EDD\u5199\u64CD\u4F5C\u4ECD\u751F\u6548`);
   }
@@ -58254,7 +58990,7 @@ function saveRules(s, dir) {
 function saveRulesInner(s, dir) {
   try {
     const d2 = dir ?? orgDir();
-    mkdirSync26(d2, { recursive: true });
+    mkdirSync28(d2, { recursive: true });
     atomicWrite2(rulesPath(d2), JSON.stringify(s, null, 2) + "\n");
     writeRulesMirror(dir);
     return true;
@@ -58264,11 +59000,11 @@ function saveRulesInner(s, dir) {
   }
 }
 function rulesMirrorPath(dir) {
-  return join60(dirname14(dirname14(rulesPath(dir))), "RULES.md");
+  return join62(dirname14(dirname14(rulesPath(dir))), "RULES.md");
 }
 function writeRulesMirror(dir) {
   try {
-    if (!existsSync38(dirname14(rulesPath(dir)))) return false;
+    if (!existsSync40(dirname14(rulesPath(dir)))) return false;
     const loaded = loadRules(dir);
     if (loaded.corrupted) return false;
     const active = loaded.store.rules.filter((e) => e.status === "active");
@@ -58347,7 +59083,7 @@ function buildEntry(input, now, dir) {
   return {
     ok: true,
     entry: {
-      id: `rule-${randomUUID11().slice(0, 8)}`,
+      id: `rule-${randomUUID12().slice(0, 8)}`,
       text,
       audience: aud.value,
       scope: scope.value,
@@ -58540,14 +59276,14 @@ function ensureBuiltinRulesSeed(dir) {
 init_dir_origin();
 
 // src/restart-ledger.ts
-import { existsSync as existsSync40, mkdirSync as mkdirSync28, readFileSync as readFileSync51, renameSync as renameSync17, rmSync as rmSync7, unlinkSync as unlinkSync4, writeFileSync as writeFileSync29 } from "node:fs";
-import { join as join62 } from "node:path";
+import { existsSync as existsSync42, mkdirSync as mkdirSync30, readFileSync as readFileSync53, renameSync as renameSync19, rmSync as rmSync7, unlinkSync as unlinkSync4, writeFileSync as writeFileSync31 } from "node:fs";
+import { join as join64 } from "node:path";
 function restartLedgerTtlMs() {
   const v = Number(process.env.CCR_RESTART_LEDGER_TTL_MS);
   return Number.isFinite(v) && v >= 0 ? v : 10 * 6e4;
 }
 function ledgerPath(dataDir3) {
-  return join62(dataDir3, "restart-ledger.json");
+  return join64(dataDir3, "restart-ledger.json");
 }
 var retryState = null;
 function saveRestartLedger(dataDir3, entries) {
@@ -58555,9 +59291,9 @@ function saveRestartLedger(dataDir3, entries) {
   const target = ledgerPath(dataDir3);
   const tmp = target + ".tmp";
   try {
-    mkdirSync28(dataDir3, { recursive: true });
-    writeFileSync29(tmp, JSON.stringify(file));
-    renameSync17(tmp, target);
+    mkdirSync30(dataDir3, { recursive: true });
+    writeFileSync31(tmp, JSON.stringify(file));
+    renameSync19(tmp, target);
     if (retryState) {
       if (retryState.timer) clearTimeout(retryState.timer);
       retryState = null;
@@ -58585,13 +59321,13 @@ function loadRestartLedger(dataDir3, now = Date.now()) {
   const target = ledgerPath(dataDir3);
   const tmp = target + ".tmp";
   try {
-    if (existsSync40(tmp)) unlinkSync4(tmp);
+    if (existsSync42(tmp)) unlinkSync4(tmp);
   } catch {
   }
-  if (!existsSync40(target)) return { entries: [], droppedRenewable: 0, orphans: [] };
+  if (!existsSync42(target)) return { entries: [], droppedRenewable: 0, orphans: [] };
   let droppedRenewable = 0;
   try {
-    const raw = JSON.parse(readFileSync51(target, "utf-8"));
+    const raw = JSON.parse(readFileSync53(target, "utf-8"));
     const entries = Array.isArray(raw.entries) ? raw.entries.filter((x) => x && typeof x.session_id === "string" && Array.isArray(x.unacked)) : [];
     const ttl = restartLedgerTtlMs();
     for (const e of entries) {
@@ -58610,10 +59346,10 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*\//,
 
 // src/agent-codex.ts
 import { spawn as spawn5 } from "node:child_process";
-import { randomUUID as randomUUID12 } from "node:crypto";
-import { existsSync as existsSync41, mkdtempSync as mkdtempSync3, rmSync as rmSync8, writeFileSync as writeFileSync30 } from "node:fs";
+import { randomUUID as randomUUID13 } from "node:crypto";
+import { existsSync as existsSync43, mkdtempSync as mkdtempSync3, rmSync as rmSync8, writeFileSync as writeFileSync32 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import { delimiter as delimiter3, dirname as dirname15, join as join63 } from "node:path";
+import { delimiter as delimiter3, dirname as dirname15, join as join65 } from "node:path";
 var num2 = (v) => typeof v === "number" && Number.isFinite(v) ? v : 0;
 var CODEX_ACTIVITY_CAPABILITIES = {
   native_status: true,
@@ -58731,7 +59467,7 @@ function resolveCodexCliPath() {
     cachedBin = null;
     return null;
   }
-  if (fromEnv && existsSync41(fromEnv)) {
+  if (fromEnv && existsSync43(fromEnv)) {
     cachedBin = fromEnv;
     return cachedBin;
   }
@@ -58739,8 +59475,8 @@ function resolveCodexCliPath() {
   const dirs = (childEnv().PATH ?? "").split(delimiter3).filter(Boolean);
   for (const d2 of dirs) {
     for (const n of names) {
-      const p = join63(d2, n);
-      if (existsSync41(p)) {
+      const p = join65(d2, n);
+      if (existsSync43(p)) {
         cachedBin = p;
         return p;
       }
@@ -58751,13 +59487,13 @@ function resolveCodexCliPath() {
 }
 function materializeImages(images) {
   if (!images || images.length === 0) return [];
-  const dir = mkdtempSync3(join63(tmpdir4(), "ccr-codex-img-"));
+  const dir = mkdtempSync3(join65(tmpdir4(), "ccr-codex-img-"));
   const out = [];
   images.forEach((b64, i) => {
     if (typeof b64 !== "string" || b64.length === 0) return;
     try {
-      const p = join63(dir, `${i}.img`);
-      writeFileSync30(p, Buffer.from(b64, "base64"));
+      const p = join65(dir, `${i}.img`);
+      writeFileSync32(p, Buffer.from(b64, "base64"));
       out.push(p);
     } catch {
     }
@@ -58772,7 +59508,7 @@ function normalizeCodexEffort(effort) {
   return eff;
 }
 var CodexAgentSession = class {
-  id = randomUUID12();
+  id = randomUUID13();
   startedAt = Date.now();
   stats = { files_changed: 0, lines_added: 0, lines_deleted: 0 };
   ended = false;
@@ -59415,6 +60151,10 @@ function workerConcurrencyCap() {
   const v = Number(process.env.CCR_WORKER_CONCURRENCY_CAP);
   return Number.isFinite(v) && v >= 2 ? Math.floor(v) : 6;
 }
+function parseOutcomePrefix(line) {
+  const m = /^结果：\s*(blocked|question)\b/i.exec(String(line ?? "").trim());
+  return m ? m[1].toLowerCase() : void 0;
+}
 var EXTERNAL_PERM_MODES = /* @__PURE__ */ new Set(["default", "acceptEdits", "plan", "bypassPermissions", "auto", "manual"]);
 function sanitizeImportPushEntry(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -59447,7 +60187,7 @@ function sanitizeImportPushEntry(raw) {
 }
 function expandHome(p) {
   if (p === "~") return homedir21();
-  if (p.startsWith("~/")) return join64(homedir21(), p.slice(2));
+  if (p.startsWith("~/")) return join66(homedir21(), p.slice(2));
   return p;
 }
 function headlessPidOfRow(e) {
@@ -59466,7 +60206,7 @@ function resolveCreateCwd(rawCwd, defaultCwd, autoMkdir = false) {
   };
   const tryMkdir = (abs) => {
     try {
-      mkdirSync29(abs, { recursive: true });
+      mkdirSync31(abs, { recursive: true });
       return isUsableDir(abs);
     } catch {
       return false;
@@ -59510,7 +60250,7 @@ function resolveCreateCwd(rawCwd, defaultCwd, autoMkdir = false) {
 var CHILD_SESSIONS_CAP = 200;
 function readChildSessions(dataDir3) {
   try {
-    const raw = JSON.parse(readFileSync52(join64(dataDir3, "child-sessions.json"), "utf-8"));
+    const raw = JSON.parse(readFileSync54(join66(dataDir3, "child-sessions.json"), "utf-8"));
     return Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [];
   } catch {
     return [];
@@ -59521,13 +60261,13 @@ function appendChildSession(dataDir3, sid) {
   if (list.includes(sid)) return;
   list.push(sid);
   try {
-    writeFileSync31(join64(dataDir3, "child-sessions.json"), JSON.stringify(list.slice(-CHILD_SESSIONS_CAP)));
+    writeFileSync33(join66(dataDir3, "child-sessions.json"), JSON.stringify(list.slice(-CHILD_SESSIONS_CAP)));
   } catch {
   }
 }
 function readDeletedExts(dataDir3) {
   try {
-    const raw = JSON.parse(readFileSync52(join64(dataDir3, "deleted-ext.json"), "utf-8"));
+    const raw = JSON.parse(readFileSync54(join66(dataDir3, "deleted-ext.json"), "utf-8"));
     return Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [];
   } catch {
     return [];
@@ -59538,14 +60278,14 @@ function appendDeletedExt(dataDir3, id2) {
   if (list.includes(id2)) return;
   list.push(id2);
   try {
-    writeFileSync31(join64(dataDir3, "deleted-ext.json"), JSON.stringify(list.slice(-300)));
+    writeFileSync33(join66(dataDir3, "deleted-ext.json"), JSON.stringify(list.slice(-300)));
   } catch {
   }
 }
 var DELIVERABLES_CAP = 300;
 function readDeliverables(dataDir3) {
   try {
-    const raw = JSON.parse(readFileSync52(join64(dataDir3, "deliverables.json"), "utf-8"));
+    const raw = JSON.parse(readFileSync54(join66(dataDir3, "deliverables.json"), "utf-8"));
     return Array.isArray(raw) ? raw.filter(
       (x) => !!x && typeof x === "object" && typeof x.sid === "string" && typeof x.path === "string" && typeof x.ts === "number"
     ) : [];
@@ -59561,18 +60301,18 @@ function appendDeliverable(dataDir3, e) {
   withStorageTx({ dataDir: dataDir3 }, () => {
     const list = readDeliverables(dataDir3).filter((x) => !sameLedgerEntry(x, e.sid, e.path));
     list.push(e);
-    ok2 = atomicWriteJson(join64(dataDir3, "deliverables.json"), JSON.stringify(list.slice(-DELIVERABLES_CAP)));
+    ok2 = atomicWriteJson(join66(dataDir3, "deliverables.json"), JSON.stringify(list.slice(-DELIVERABLES_CAP)));
     if (!ok2) console.warn(`[deliverable] \u4EA4\u4ED8\u6E05\u5355\u5199\u5165\u5931\u8D25\uFF08\u6587\u4EF6/\u5E93\u5747\u65E0\u6B64\u8BB0\u5F55\uFF0C\u8C03\u7528\u65B9\u5E94\u77E5\u6089\uFF09\uFF1Asid=${e.sid} path=${e.path}`);
   });
   return ok2;
 }
 var PINNED_SESSIONS_CAP = 50;
 function pinnedSessionsPath(dataDir3) {
-  return join64(dataDir3, "pinned-sessions.json");
+  return join66(dataDir3, "pinned-sessions.json");
 }
 function readPinnedSessions(dataDir3) {
   try {
-    const raw = JSON.parse(readFileSync52(pinnedSessionsPath(dataDir3), "utf-8"));
+    const raw = JSON.parse(readFileSync54(pinnedSessionsPath(dataDir3), "utf-8"));
     return Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [];
   } catch {
     return [];
@@ -59580,7 +60320,7 @@ function readPinnedSessions(dataDir3) {
 }
 function writePinnedSessions(dataDir3, ids) {
   try {
-    writeFileSync31(pinnedSessionsPath(dataDir3), JSON.stringify(ids.slice(-PINNED_SESSIONS_CAP)));
+    writeFileSync33(pinnedSessionsPath(dataDir3), JSON.stringify(ids.slice(-PINNED_SESSIONS_CAP)));
   } catch {
   }
 }
@@ -59663,13 +60403,13 @@ function resumeBreakerCapMs() {
 }
 function transcriptPathFor(cwd, sdkId, configHome) {
   const slug = realpathSync3(cwd).replace(/[^a-zA-Z0-9]/g, "-");
-  const base = configHome ?? join64(homedir21(), ".claude");
-  return join64(base, "projects", slug, `${sdkId}.jsonl`);
+  const base = configHome ?? join66(homedir21(), ".claude");
+  return join66(base, "projects", slug, `${sdkId}.jsonl`);
 }
 function transcriptHasAssistant(cwd, sdkId, configHome) {
   try {
     const p = transcriptPathFor(cwd, sdkId, configHome);
-    return readFileSync52(p, "utf-8").includes('"type":"assistant"');
+    return readFileSync54(p, "utf-8").includes('"type":"assistant"');
   } catch {
     return false;
   }
@@ -59816,8 +60556,15 @@ var SessionManager = class _SessionManager {
   xmsgCtl = createXmsgCommands(this);
   /** W-SEATALIVE 刀4：no_pm_target 连击计数（feedPM 成功投喂即清零；≥2 出 streak 告警卡） */
   noTargetStreak = 0;
+  /** E4（v8-M2）I5 自触发硬闸闩：**唤醒卡注入**成功置位（值守喂活注入不置——PM
+   *  自馈续办是 P5 锁定的产品语义，K=3＋无进展退避＋WORKING 合并三闸已保护）；
+   *  闩上时目标自身的 CLI Stop 第一方自报（turn-report·self）不再唤己（「会话
+   *  自己的动作不构成对自己的唤醒」，multica 语义升格为不变量——托管 turn_end
+   *  边照常评估）；任一外部边沿（worker 回报/回执落盘/额度放行）解闩。内存态
+   *  跨重启重置＝天然防持久卡死。 */
+  dutySelfWakeLatch = false;
   openDispatches = /* @__PURE__ */ new Map();
-  /* #G5：retry_of 随在途记录（收口行透传源）；S3 generation/task_snapshot=收口 CAS+板基线比对源；W-DISPATCHFIX：slug 随在途记录（workerBoardEvent 黑板行透传源） */
+  /* #G5：retry_of 随在途记录（收口行透传源）；S3 generation/task_snapshot=收口 CAS+板基线比对源；W-DISPATCHFIX：slug 随在途记录（workerBoardEvent 黑板行透传源）；v8-M1：expectRuleId 随在途记录（期望账在途态） */
   // M12-6 值守喂活 chain 状态（019 §3.4 K=3 连续计数+回合计数）：内存态跨重启重置
   // ——duty-rounds.ndjson 是独立审计日志（D18 不参加业务状态机），chain 断了从新
   // chain 起算无对账风险；跨重启持久化属 #71 产品面
@@ -59826,6 +60573,9 @@ var SessionManager = class _SessionManager {
   // W-DUTYBACKOFF 刀2：无进展退避账（内存——重启即清=重启本身即复位事件）
   dutyLastTopKey = null;
   dutyNoProgressStreak = 0;
+  /** v8-M2-S2：S1 驻留且期望账空的起表时刻（无覆盖期望 30min 退休窗计时位——条件破弃
+   * 即清 null；内存态，重启即清＝重启复位事件同 duty 退避哲学）。 */
+  s2NoExpectSince = null;
   dutyReceiptFeedIds = /* @__PURE__ */ new Set();
   // R1 P2-2：DUTY_RECEIPT feed_id 去重账（流式重复帧幂等）
   // W-DUTYBACKOFF-R2 件③：external 值守回合回执观测窗——duty PM（external）Stop 边沿起表，
@@ -59841,6 +60591,12 @@ var SessionManager = class _SessionManager {
   workerDonePending = 0;
   pmWakeNotifyAt = 0;
   // #92 W-NOTIFY2 A：PM 唤醒手机通知 60s 频控窗（风暴聚合）
+  // fix/approval-timeout ②：worker 权限审批路由 PM（用户铁令②——团队成员内不应
+  // 出现需用户审批的事）。路由表 key=request_id 前 8 位（PM 回令短码）；value=待
+  // 决议现场。PM（Leader 会话）回复 PM-APPROVE/DENY/ESCALATE <短码> 令牌即代批
+  //（应用面=agent.allow/deny，与用户点卡同一执行面）。内存态：路由是「尽力通知」，
+  // relay 重启丢表无害——worker 卡仍在用户面（回落兜底恒在），PM 漏答同现行为
+  pmApprovalRoutes = /* @__PURE__ */ new Map();
   leaderId = null;
   leaderEnsured = false;
   // #22 审查处置：首建 bootTimer 开火后的进程内自动重建计数（≤1）。ensureLeader 仅
@@ -60048,9 +60804,31 @@ provider=${opts.provider ?? "default"}` : void 0,
       if (next.enabled && next.value) ensureEmployeeHomeStopHook(this.cfg.dataDir);
     } catch {
     }
-    const payload = { employee_home: next.enabled, value: next.value, source: next.source };
+    const payload = this.settingsState();
     this.bus.emitTransient("SETTINGS_UPDATED", payload);
     return { ok: true, data: payload };
+  }
+  // W2-7 主题偏好热切换（borrow-wave2 §2 D4「主题配置全端生效」）：写 settings.json
+  // theme 键（Partial 合并写——不抹 employeeHome 兄弟键）→ 广播 SETTINGS_UPDATED
+  //（LAN+cloud 全扇出，已连端即时跟随；快照侧 settingsState 同源携带）。收窄：只收
+  // dark/light 显式值（端上只在用户点切换钮时上报=「只同步显式选择，不跟随系统」）。
+  applyThemePreference(theme) {
+    if (theme !== "dark" && theme !== "light") {
+      return { ok: false, error: "theme \u53EA\u8BA4 dark/light" };
+    }
+    if (!writeSettingsFile(this.cfg.dataDir, { theme })) {
+      return { ok: false, error: "settings.json \u5199\u76D8\u5931\u8D25\uFF08\u76D8\u6EE1/\u6743\u9650\uFF1F\uFF09" };
+    }
+    const payload = this.settingsState();
+    this.bus.emitTransient("SETTINGS_UPDATED", payload);
+    return { ok: true, data: payload };
+  }
+  // SNAPSHOT.settings / SETTINGS_UPDATED / ack.data 三口同源（#117 教训：两处快照组装
+  // 单口取值）——employeeHome 三层合成 + W2-7 theme 文件层（null=未表态也下发，端上以
+  // 键存在性判能力、以值判态）
+  settingsState() {
+    const st2 = resolveEmployeeHome(this.cfg.dataDir);
+    return { employee_home: st2.enabled, value: st2.value, source: st2.source, theme: readThemePreference(this.cfg.dataDir) };
   }
   // #272 源名称改名（hostname 默认过长如 huanglin）：relay-name 文件唯一事实源，
   // sanitize（trim/拒控制字符/≤12；空=清空回落 hostname）→ 写盘 → 广播
@@ -60068,8 +60846,7 @@ provider=${opts.provider ?? "default"}` : void 0,
   }
   // SNAPSHOT.settings / 设置页数据源（每次现算：env/文件/默认三层合成）
   employeeHomeState() {
-    const st2 = resolveEmployeeHome(this.cfg.dataDir);
-    return { employee_home: st2.enabled, value: st2.value, source: st2.source };
+    return this.settingsState();
   }
   // ---------- #018-R1c 决策通知账（产生/生命周期/投影三段，B3a 纯函数只消费） ----------
   // 数据面：NOTIFICATIONS_UPDATED 瞬态帧（全量替换语义）+ SNAPSHOT.notifications
@@ -60077,7 +60854,7 @@ provider=${opts.provider ?? "default"}` : void 0,
   // 与 M4 DISPATCH_DONE / ORG_CONFIRM_UPDATED 等既有瞬时通道并存：那些管在线弹，
   // 这边持久落账管离线兜底与列表沉淀（任务书对账：不双发靠 stableKey 一单一行）。
   notificationsPath() {
-    return join64(this.cfg.dataDir, "notifications.json");
+    return join66(this.cfg.dataDir, "notifications.json");
   }
   // SNAPSHOT.notifications 数据源（空数组也下发——端上以字段存在性判断能力，
   // allow_rules 同口径）。稳定排序保证投影 dedup 与持久化形态确定
@@ -60087,7 +60864,7 @@ provider=${opts.provider ?? "default"}` : void 0,
   // 重启还原：坏 JSON 容错 → 空账起步（仿 org store 范式，写侧首落即还原合法存储）
   loadNotifications() {
     try {
-      const raw = JSON.parse(readFileSync52(this.notificationsPath(), "utf-8"));
+      const raw = JSON.parse(readFileSync54(this.notificationsPath(), "utf-8"));
       const list = Array.isArray(raw.notifications) ? raw.notifications : [];
       for (const item of list) {
         if (item && typeof item.key === "string" && item.key) this.notifications.set(item.key, item);
@@ -60107,7 +60884,7 @@ provider=${opts.provider ?? "default"}` : void 0,
     this.trimNotifications();
     withStorageTx({ dataDir: this.cfg.dataDir }, () => {
       try {
-        mkdirSync29(this.cfg.dataDir, { recursive: true });
+        mkdirSync31(this.cfg.dataDir, { recursive: true });
         if (!atomicWriteJson(this.notificationsPath(), JSON.stringify({ notifications: this.notificationsList() }, null, 2) + "\n")) {
           console.warn("[notify] \u901A\u77E5\u8D26\u539F\u5B50\u5199\u5931\u8D25\uFF08fs-safe \u5DF2\u544A\u8B66\uFF0C\u6B64\u5904\u8865\u8BED\u4E49\u9762\uFF09");
         }
@@ -60189,7 +60966,7 @@ provider=${opts.provider ?? "default"}` : void 0,
   // 运维脚本批同步（kv-put 系）后续挂载，回执备案）
   chainAuditMirror(action, detail) {
     try {
-      appendFileSync10(join64(this.cfg.dataDir, "chain-audit.jsonl"), JSON.stringify({ action, detail, ts: Date.now() }) + "\n");
+      appendFileSync10(join66(this.cfg.dataDir, "chain-audit.jsonl"), JSON.stringify({ action, detail, ts: Date.now() }) + "\n");
     } catch {
     }
   }
@@ -60236,7 +61013,7 @@ provider=${opts.provider ?? "default"}` : void 0,
     const isPm = this.dutyTargetId() === sid || this.isLeaderSession(sid);
     if (isPm) {
       this.emitChainAudit("pm-wake", `trigger=turn-report sid=${sid.slice(0, 12)}\uFF08CLI Stop \u7B2C\u4E00\u65B9\u4FE1\u53F7\uFF0C\u91CD\u8DD1\u503C\u5B88\uFF09`, sid);
-      this.feedPM("turn-report");
+      this.feedPM("turn-report", { self: true });
       this.runLedgerRecon("turn-report");
     } else {
       this.emitChainAudit("pm-wake", `trigger=turn-report(worker) sid=${sid.slice(0, 12)} key=${String(key).slice(0, 12)}`, sid);
@@ -60283,7 +61060,7 @@ provider=${opts.provider ?? "default"}` : void 0,
   runLedgerRecon(trigger) {
     const now = Date.now();
     try {
-      writeFileSync31(join64(this.cfg.dataDir, "recon-heartbeat.json"), JSON.stringify({ at: now, trigger }));
+      writeFileSync33(join66(this.cfg.dataDir, "recon-heartbeat.json"), JSON.stringify({ at: now, trigger }));
     } catch {
     }
     const nn = (t) => {
@@ -60297,12 +61074,12 @@ provider=${opts.provider ?? "default"}` : void 0,
     }
     const task = /* @__PURE__ */ new Set();
     try {
-      const tasksRoot = join64(homedir21(), ".claude", "tasks");
+      const tasksRoot = join66(homedir21(), ".claude", "tasks");
       for (const d2 of readdirSync17(tasksRoot).slice(-80)) {
         try {
-          for (const f of readdirSync17(join64(tasksRoot, d2))) {
+          for (const f of readdirSync17(join66(tasksRoot, d2))) {
             try {
-              const j2 = JSON.parse(readFileSync52(join64(tasksRoot, d2, f), "utf-8"));
+              const j2 = JSON.parse(readFileSync54(join66(tasksRoot, d2, f), "utf-8"));
               if (j2.status === "pending" || j2.status === "in_progress") {
                 const k3 = nn(j2.subject);
                 if (k3) task.add(k3);
@@ -60540,14 +61317,14 @@ provider=${opts.provider ?? "default"}` : void 0,
   }
   /** #199 C：启动 drain——turn-spool/*.jsonl 逐行回放（CLI 断电窗的外报补账）后清档 */
   drainTurnSpool() {
-    const dir = join64(homedir21(), ".cc-deck", "data", "turn-spool");
+    const dir = join66(homedir21(), ".cc-deck", "data", "turn-spool");
     let drained = 0;
     try {
       for (const f of readdirSync17(dir)) {
         if (!f.endsWith(".jsonl")) continue;
-        const full = join64(dir, f);
+        const full = join66(dir, f);
         try {
-          for (const line of readFileSync52(full, "utf-8").split("\n")) {
+          for (const line of readFileSync54(full, "utf-8").split("\n")) {
             if (!line.trim()) continue;
             try {
               const j2 = JSON.parse(line);
@@ -60697,6 +61474,31 @@ provider=${opts.provider ?? "default"}` : void 0,
       returnPath: "sessions"
     });
   }
+  // W2-1 用量额度健康口（DEV-71）：quota-watch 阈值边沿的账面写口——warn（≥80% 可配）
+  // =waiting 橙「需要你看」；stop（≥100%，断服）=error 红（严守词表纪律「红只给错误」
+  // ——断服是真错误态合规）。entityId 每窗口期一换（quota-<level>:<reset5hMs>）绕开
+  // upsert「已 resolved 同 key 不复活」防重语义（cloud-reflux epoch 同款）；恢复走
+  // transitionNotifications resolved（来源事件驱动收口，恢复行不推送——patrol 同口径）。
+  quotaHealth(info) {
+    const entityId = `quota-${info.level}:${info.epoch}`;
+    if (info.recovered) {
+      this.transitionNotifications(
+        (n) => n.kind === "system" && n.sourceContext.entityId === entityId,
+        "resolved"
+      );
+      return;
+    }
+    const resetTxt = info.resetMs ? `\uFF08${new Date(info.resetMs).toLocaleTimeString("zh-CN", { hour12: false })} \u91CD\u7F6E\uFF09` : "";
+    this.upsertNotification("system", entityId, void 0, {
+      title: info.level === "stop" ? `\u989D\u5EA6\u65AD\u670D ${info.pct}%` : `\u989D\u5EA6\u5C06\u5C3D ${info.pct}%`,
+      body: `${info.provider} ${info.window} \u7A97\u53E3\u5DF2\u7528 ${info.pct}%${resetTxt}${info.level === "stop" ? "\u2014\u2014\u65B0\u56DE\u5408\u5C06\u62D2\u53D1\uFF0C\u7B49\u7A97\u53E3\u91CD\u7F6E\u6216\u5207\u6362\u4F9B\u5E94\u5546" : "\u2014\u2014\u63A5\u8FD1\u4E0A\u9650\uFF0C\u957F\u4EFB\u52A1\u5C3D\u65E9\u6536\u53E3"}`,
+      severity: info.level === "stop" ? "error" : "waiting",
+      group: "attention",
+      actionable: true,
+      domain: "session",
+      returnPath: "sessions"
+    });
+  }
   // R1c 源②同步点：WAITING 在等 → 产生（stableKey=waiting:session:request，同请求
   // 重放天然去重）；不在等（决议翻回/终态）→ 该会话未决 waiting 账全 resolved。
   // onWaiting/onStatusChange/onWaitingResolved/onTurnEnd/onSessionEnd 五路共用，
@@ -60750,6 +61552,84 @@ provider=${opts.provider ?? "default"}` : void 0,
       (n) => n.kind === "waiting" && n.sourceContext.sessionId === sessionId && n.key === stableKey("waiting", sessionId, requestId),
       "resolved"
     );
+  }
+  // fix/approval-timeout ②：worker 权限审批路由 PM（用户铁令②「团队成员内不应出现
+  // 需用户审批的事」）。路由条件全收口于此：①非提问类（questions 空——用户口径只
+  // Bash 类权限确认，AskUserQuestion 有自己的作答链）②本会话不是 Leader 自己（防
+  // 环）③是 worker（dispatch_tier 在身且非咨询档——咨询=Leader 自己的派单形态）
+  //④PM 在线（Leader 会话在册、agent 在场未死）。任一不满足=return no-op，卡照常
+  // 留用户各端（回落兜底恒在，PM 漏答/离线同此）。注入是「尽力通知」：sendMessage
+  // 失败同 no-op。PM 回令由 applyPmApprovalReply 消化（Leader assistant_text 扫描）
+  routeWorkerApprovalToPm(managed, p) {
+    if (p.questions?.length) return;
+    if (!this.leaderId || managed.state.session_id === this.leaderId) return;
+    if (!managed.state.dispatch_tier || managed.state.dispatch_tier === "\u54A8\u8BE2") return;
+    const leader = this.sessions.get(this.leaderId);
+    if (!leader?.agent || leader.agent.ended) return;
+    const rid = String(p.request_id ?? "");
+    if (!rid) return;
+    const shortKey = rid.slice(0, 8);
+    if (this.pmApprovalRoutes.has(shortKey)) return;
+    const tool = String(p.tool_name ?? "");
+    const summary = truncate2(String(p.input_summary ?? ""), 120);
+    if (this.pmApprovalRoutes.size >= 50) {
+      const oldest = this.pmApprovalRoutes.keys().next().value;
+      if (oldest !== void 0) this.pmApprovalRoutes.delete(oldest);
+    }
+    const workerTitle = managed.state.title || managed.state.session_id.slice(0, 8);
+    const prompt = `\u3010\u5BA1\u6279\u8DEF\u7531 ${shortKey}\u3011worker\u300C${workerTitle}\u300D\u8BF7\u6C42\u4F7F\u7528 ${tool}\uFF1A${summary}
+\u4F5C\u4E3A PM \u8BF7\u4EE3\u6279\uFF08\u56E2\u961F\u6210\u5458\u7684\u6743\u9650\u786E\u8BA4\u7531\u4F60\u6D88\u5316\uFF0C\u4EC5\u771F\u6709\u98CE\u9669\u624D\u5347\u7EA7\u7528\u6237\uFF09\uFF1A
+- \u6279\u51C6 \u2192 \u56DE\u590D\u4E00\u884C\uFF1APM-APPROVE ${shortKey}
+- \u62D2\u7EDD \u2192 \u56DE\u590D\u4E00\u884C\uFF1APM-DENY ${shortKey}
+- \u5347\u7EA7\u7528\u6237 \u2192 \u56DE\u590D\u4E00\u884C\uFF1APM-ESCALATE ${shortKey}
+\u4E0D\u8981\u6267\u884C\u4EFB\u4F55\u5DE5\u5177\uFF0C\u4E00\u884C\u4F5C\u7B54\u5373\u53EF\u3002`;
+    try {
+      leader.agent.sendMessage(prompt);
+    } catch (e) {
+      console.warn(`[approval-pm] \u6CE8\u5165 PM \u5931\u8D25\uFF08\u56DE\u843D\u7528\u6237\u9762\uFF09: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    this.pmApprovalRoutes.set(shortKey, { workerSid: managed.state.session_id, rid, tool, summary, askedAt: Date.now() });
+    this.pushTimelineLog(managed.state.session_id, "system", `\u5BA1\u6279\u5DF2\u8DEF\u7531 PM \u4EE3\u6279\uFF1A${tool}\uFF08${shortKey}\uFF09`);
+    console.log(`[approval-pm] worker \u5BA1\u6279\u8DEF\u7531 PM\uFF1A${tool} ${shortKey}\uFF08worker=${workerTitle}\uFF09`);
+  }
+  // PM 回令消化：Leader 会话 assistant_text 扫描 PM-APPROVE/DENY/ESCALATE <短码>。
+  // 应用面=worker agent.allow/deny（与用户点卡 COMMAND_CONTINUE/REJECT 同一执行面，
+  // 决议后状态机收口+各端收卡帧全走既有链）。迟到的 PM 回令（用户先点了/已被
+  // superseded）→ allow/deny 返回 false，如实记「已被处理」并出表，不重不炸
+  applyPmApprovalReply(text) {
+    if (this.pmApprovalRoutes.size === 0) return;
+    const re = /\bPM-(APPROVE|DENY|ESCALATE)\b[ \t]+([A-Za-z0-9_-]{6,12})/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const [, action, shortKey] = m;
+      const route = this.pmApprovalRoutes.get(shortKey);
+      if (!route) continue;
+      this.pmApprovalRoutes.delete(shortKey);
+      const worker = this.sessions.get(route.workerSid);
+      if (action === "ESCALATE") {
+        this.pushTimelineLog(route.workerSid, "system", `PM \u5347\u7EA7\u7528\u6237\u5904\u7406\uFF1A${route.tool}\uFF08${shortKey}\uFF09\u2014\u2014\u5361\u7559\u7528\u6237\u9762`);
+        this.pushTimelineLog(this.leaderId ?? "", "system", `\u5DF2\u5347\u7EA7\u7528\u6237\uFF1A${route.tool}\uFF08${shortKey}\uFF09`);
+        continue;
+      }
+      const ok2 = action === "APPROVE" ? worker?.agent?.allow(route.rid, "pm") === true : worker?.agent?.deny(route.rid, "PM \u4EE3\u6279\u62D2\u7EDD", "pm") === true;
+      if (ok2) {
+        this.pushTimelineLog(route.workerSid, "system", `PM \u5DF2\u4EE3\u6279${action === "APPROVE" ? "\u5141\u8BB8" : "\u62D2\u7EDD"}\uFF1A${route.tool}\uFF08${shortKey}\uFF09`);
+        this.pushTimelineLog(this.leaderId ?? "", "system", `\u4EE3\u6279\u5DF2\u751F\u6548${action === "APPROVE" ? "\uFF08\u5141\u8BB8\uFF09" : "\uFF08\u62D2\u7EDD\uFF09"}\uFF1A${route.tool}\uFF08${shortKey}\uFF09`);
+        console.log(`[approval-pm] PM \u4EE3\u6279${action === "APPROVE" ? "\u5141\u8BB8" : "\u62D2\u7EDD"}\uFF1A${route.tool} ${shortKey}`);
+      } else {
+        this.pushTimelineLog(this.leaderId ?? "", "system", `\u4EE3\u6279\u56DE\u4EE4\u8FDF\u5230\uFF08\u8BF7\u6C42\u5DF2\u88AB\u5904\u7406/\u6536\u5361\uFF09\uFF1A${shortKey}`);
+      }
+    }
+  }
+  /** 时间线 system 行单口（homeLost/PM 路由审计同源）：落 logs+广播+裁剪 */
+  pushTimelineLog(sessionId, kind, text) {
+    const s = this.sessions.get(sessionId);
+    if (!s) return;
+    const entry = { ts: Date.now(), kind, text };
+    s.logs.push(entry);
+    if (s.logs.length > 1500) s.logs.splice(0, s.logs.length - 1500);
+    this.bus.emit(sessionId, "SESSION_LOG", entry);
   }
   // #018-R1FIX1 P2-2 确认副作用失败语义：原确认项不 resolved，同 key 原地转 error
   // 告警面——「决议已落 + 执行失败」结构化告警，重启后仍可见、可 ACK handled/
@@ -60835,11 +61715,11 @@ provider=${opts.provider ?? "default"}` : void 0,
   // P2-6 把「读失败」伪装成「空清单」再放行批量收口的通道，闸门处必须区分「读不
   // 出来」与「真的没有」（只读消费 confirms.json 文件本身，projects.ts 结构不动）
   readConfirmsForReconcile() {
-    const path6 = join64(orgDir(), "confirms.json");
-    if (!existsSync42(path6)) return null;
+    const path6 = join66(orgDir(), "confirms.json");
+    if (!existsSync44(path6)) return null;
     let raw;
     try {
-      raw = readFileSync52(path6, "utf-8");
+      raw = readFileSync54(path6, "utf-8");
     } catch {
       return null;
     }
@@ -60866,9 +61746,9 @@ provider=${opts.provider ?? "default"}` : void 0,
     if (process.env.CCR_NO_TITLE_GEN === "1") return;
     if (this.titleRequested.has(sessionId)) return;
     this.titleRequested.add(sessionId);
-    const titleCwd = join64(this.cfg.dataDir, ".tmp-titlegen");
+    const titleCwd = join66(this.cfg.dataDir, ".tmp-titlegen");
     try {
-      mkdirSync29(titleCwd, { recursive: true });
+      mkdirSync31(titleCwd, { recursive: true });
     } catch {
     }
     void generateTitle(task, this.cfg.model, (sid) => {
@@ -61725,7 +62605,7 @@ provider=${opts.provider ?? "default"}` : void 0,
       for (const name of readdirSync17(dir)) {
         if (!/^(w-|review-w-).+\.md$/.test(name)) continue;
         try {
-          cur.set(name, statSync18(join64(dir, name)).mtimeMs);
+          cur.set(name, statSync18(join66(dir, name)).mtimeMs);
         } catch {
         }
       }
@@ -62015,18 +62895,22 @@ provider=${opts.provider ?? "default"}` : void 0,
     const s = this.sessions.get(id2);
     if (!s) return;
     const entry = { ts: Date.now(), kind, text, tool, ...meta };
-    if (kind === "tool_use" || kind === "tool_result") s.state.last_tool_use_at = meta?.occurred_at ?? entry.ts;
     const i = meta?.id ? s.logs.findIndex((e) => e.id === meta.id) : -1;
+    let stored;
     if (i >= 0) {
-      s.logs[i] = entry;
+      const prev = s.logs[i];
+      stored = { ...entry, ts: prev.ts, occurred_at: prev.occurred_at };
+      s.logs[i] = stored;
     } else {
+      stored = entry;
       s.logs.push(entry);
       if (s.logs.length > 1500) s.logs.splice(0, s.logs.length - 1500);
     }
+    if (kind === "tool_use" || kind === "tool_result") s.state.last_tool_use_at = meta?.occurred_at ?? stored.ts;
     if (kind === "tool_use") this.engineGuardCheck(s, text, { full: meta?.full, tool }, "external");
     const dutyText = typeof entry.full === "string" && entry.full ? entry.full : typeof entry.text === "string" ? entry.text : "";
     this.maybeConsumeDutyReceipt(id2, dutyText);
-    this.bus.emit(id2, "SESSION_LOG", entry);
+    this.bus.emit(id2, "SESSION_LOG", stored);
   }
   /** W-DUTYBACKOFF 刀3（D2 收尾）：DUTY_RECEIPT 协议消费单点——值守回合产出的末行
    * JSON（prompt 声明的协议，原「解析/副作用从未接线」：session-manager 旧注释自认）。
@@ -62303,7 +63187,7 @@ provider=${opts.provider ?? "default"}` : void 0,
     if (!process.env.CCR_CWD && !opts?.skipStickyCwd && cwd !== homedir21()) {
       this.cfg.defaultCwd = cwd;
       try {
-        writeFileSync31(join64(this.cfg.dataDir, "last-cwd"), cwd, "utf-8");
+        writeFileSync33(join66(this.cfg.dataDir, "last-cwd"), cwd, "utf-8");
       } catch {
       }
     }
@@ -62590,10 +63474,12 @@ provider=${opts.provider ?? "default"}` : void 0,
         this.touchIfChanged(managed.state, at, true);
         this.syncWaitingNotification(managed);
         this.bus.emit(managed.state.session_id, "SESSION_WAITING", p);
+        this.routeWorkerApprovalToPm(managed, p);
       },
       onWaitingResolved: (requestId, decision, resolvedBy) => {
         if (!mine()) return;
         touch("waiting_resolved");
+        this.pmApprovalRoutes.delete(String(requestId).slice(0, 8));
         const cur = managed.state.waiting_request;
         if (!cur || cur.request_id === requestId) {
           this.transition(managed.state.session_id, "WORKING", "tool-resolve");
@@ -62703,6 +63589,9 @@ provider=${opts.provider ?? "default"}` : void 0,
         const dutyManagedText = typeof entry.full === "string" && entry.full ? entry.full : typeof entry.text === "string" ? entry.text : "";
         this.maybeConsumeDutyReceipt(managed.state.session_id, dutyManagedText);
         this.bus.emit(managed.state.session_id, "SESSION_LOG", entry);
+        if (kind === "assistant_text" && this.leaderId && managed.state.session_id === this.leaderId) {
+          this.applyPmApprovalReply(text);
+        }
         if (kind !== "user_message") {
           this.applyActivity(managed, mapActivityState({
             state: managed.state.status,
@@ -62734,7 +63623,7 @@ provider=${opts.provider ?? "default"}` : void 0,
           if (managed.logs.length > 1500) managed.logs.splice(0, managed.logs.length - 1500);
           this.bus.emit(managed.state.session_id, "SESSION_LOG", entry);
         }
-        const receiptProbe = delivered ? this.receiptWithResultLine(managed.state.session_id, reason) : { receipt: reason, hasResultLine: true };
+        const receiptProbe = delivered ? this.receiptWithResultLine(managed.state.session_id, reason) : { receipt: reason, hasResultLine: true, outcome: void 0 };
         let closeStatus = ok2 ? "done" : "failed";
         let closeReceipt = receiptProbe.receipt;
         const openList = this.openDispatches.get(managed.state.session_id) ?? [];
@@ -62744,6 +63633,8 @@ provider=${opts.provider ?? "default"}` : void 0,
           closeStatus = "failed";
           closeReceipt = `\u96F6\u4EA7\u51FA\u95F8\uFF1Adone \u88AB\u62D2\uFF080 \u6587\u4EF6\u6539\u52A8\u4E14\u6709\u5355\u5728\u8EAB\u4F46\u56DE\u6267\u65E0\u300C\u7ED3\u679C\uFF1A\u300D\u884C\uFF09\uFF5C${truncate2(receiptProbe.receipt, 120)}`;
           console.log(`[dispatch] S1 zero-output gate flipped done\u2192failed: session=${managed.state.session_id.slice(0, 8)}`);
+        } else if (receiptProbe.outcome) {
+          closeStatus = receiptProbe.outcome;
         }
         this.closeOpenDispatches(
           managed.state.session_id,
@@ -62753,12 +63644,16 @@ provider=${opts.provider ?? "default"}` : void 0,
           // 路由表记账恢复原判：failed 回合照记（干砸也是 worker 的账，failed 计数
           // 是避开调度的信号）；仅「成功被用户中断」与「换家失联」不记——
           // 中断≠交付，换家≠干砸。S1 翻转单不记路由账（零产出≠干砸：熟手可能只是
-          // 回执漏写，failed 计数会错杀调度面——闸的语义是「质检拒收待复核」）
+          // 回执漏写，failed 计数会错杀调度面——闸的语义是「质检拒收待复核」）。
+          // [v8-M2 E5] blocked/question 也不记——收口侧按 status 统一收口
+          //（closeOpenDispatches recordRouting 门，覆盖全部调用面）
           !(ok2 && reason === "interrupted") && !homeLost && !zeroOutputBlocked,
           void 0,
           // 板去向：正常交付=undefined（随 status 走 done）；中断/失败=退 backlog；
-          // S1 翻转=退 backlog（活未验收，PM 复核后再定去向——与 failed 同口径）
-          delivered && !zeroOutputBlocked ? void 0 : "backlog",
+          // S1 翻转=退 backlog（活未验收，PM 复核后再定去向——与 failed 同口径）；
+          // [v8-M2 E5] blocked/question=退 backlog（保留对账面待 PM 重排/拍板——
+          // 同 failed 单口径，但收口行落 outcome 原值台账可辨）
+          delivered && !zeroOutputBlocked && !receiptProbe.outcome ? void 0 : "backlog",
           zeroOutputBlocked ? { failureReason: "zero_output" } : ok2 && reason === "interrupted" ? { receiptMissing: !receiptProbe.hasResultLine, interrupted: true } : ok2 && !receiptProbe.hasResultLine ? { receiptMissing: true } : void 0
         );
         this.touchIfChanged(managed.state, void 0, true);
@@ -62860,6 +63755,13 @@ provider=${opts.provider ?? "default"}` : void 0,
   // 双查同参——fire 时现算 dutyTarget/互斥/熔断/删除，防 3s 调度窗内的换届与竞态；
   // streak 闸防「拉起即退」死循环：连续无活动退出≥2 停拉，等真实消息/回合复位）
   schedulePmKeepalive(s, reason) {
+    if (s.state.sleep_s2) {
+      if (s.pmKeepaliveTimer) {
+        clearTimeout(s.pmKeepaliveTimer);
+        s.pmKeepaliveTimer = null;
+      }
+      return;
+    }
     if (s.pmKeepaliveTimer) clearTimeout(s.pmKeepaliveTimer);
     const check = () => pmKeepaliveEligible({
       envOff: process.env.CCR_PM_KEEPALIVE,
@@ -62914,6 +63816,10 @@ provider=${opts.provider ?? "default"}` : void 0,
   // prompt：每轮 duty 重推导队列重新生成）。可再生消息失败即丢弃：不进 unacked
   // 重放账（fresh 回退/看门狗接管/冷却补投全部跳过），下一轮 duty 注入全新 prompt
   resumeAgent(s, firstMessage, images, echo, refs, opts) {
+    if (s.state.sleep_s2) {
+      s.state.sleep_s2 = void 0;
+      this.touchIfChanged(s.state, void 0, false);
+    }
     const reviveAbnormal = this.sdkReviveAbnormal(s);
     const sdkId = s.state.relay_session_id;
     if (!sdkId) {
@@ -62952,7 +63858,7 @@ provider=${opts.provider ?? "default"}` : void 0,
       s.lastProgressAt = Date.now();
       s.lastProgressKind = "";
       s.wd.gaveUp = false;
-      s.unacked.push({ id: randomUUID13(), text: firstMessage, images, refs: refs?.length ? refs : void 0, ts: Date.now(), hold: "turn", ...opts?.renewable ? { renewable: true } : {} });
+      s.unacked.push({ id: randomUUID14(), text: firstMessage, images, refs: refs?.length ? refs : void 0, ts: Date.now(), hold: "turn", ...opts?.renewable ? { renewable: true } : {} });
       this.persistRestartLedger();
       this.emitUpdated(s, true);
       return;
@@ -63040,7 +63946,7 @@ provider=${opts.provider ?? "default"}` : void 0,
     s.lastProgressKind = "";
     s.wd.phase = "idle";
     s.wd.gaveUp = false;
-    s.unacked.push({ id: randomUUID13(), text: firstMessage, images, refs: refs?.length ? refs : void 0, ts: Date.now(), hold: "turn", ...opts?.renewable ? { renewable: true } : {} });
+    s.unacked.push({ id: randomUUID14(), text: firstMessage, images, refs: refs?.length ? refs : void 0, ts: Date.now(), hold: "turn", ...opts?.renewable ? { renewable: true } : {} });
     this.persistRestartLedger();
     initTimer = setTimeout(() => {
       initTimer = null;
@@ -63131,6 +64037,10 @@ provider=${opts.provider ?? "default"}` : void 0,
   // 帧「初始化超时（30s）」即出自这里的旧硬编码；大上下文 Leader 必超时），fail
   // 同时进熔断记账；用户点卡是手动意图，不受熔断压制（本函数无闸）
   reviveSaved(s) {
+    if (s.state.sleep_s2) {
+      s.state.sleep_s2 = void 0;
+      this.touchIfChanged(s.state, void 0, false);
+    }
     const reviveAbnormal = this.sdkReviveAbnormal(s);
     const sdkId = s.state.relay_session_id;
     if (!sdkId) {
@@ -63467,7 +64377,7 @@ provider=${opts.provider ?? "default"}` : void 0,
       if (this.titleOverrides[anchor.leader_session_id]) {
         delete this.titleOverrides[anchor.leader_session_id];
         try {
-          writeFileSync31(join64(this.cfg.dataDir, "title-overrides.json"), JSON.stringify(this.titleOverrides));
+          writeFileSync33(join66(this.cfg.dataDir, "title-overrides.json"), JSON.stringify(this.titleOverrides));
         } catch {
         }
       }
@@ -63637,7 +64547,7 @@ provider=${opts.provider ?? "default"}` : void 0,
   setTitleOverride(id2, title) {
     this.titleOverrides[id2] = title;
     try {
-      writeFileSync31(join64(this.cfg.dataDir, "title-overrides.json"), JSON.stringify(this.titleOverrides));
+      writeFileSync33(join66(this.cfg.dataDir, "title-overrides.json"), JSON.stringify(this.titleOverrides));
     } catch {
     }
     const s = this.sessions.get(id2);
@@ -63779,7 +64689,7 @@ provider=${opts.provider ?? "default"}` : void 0,
   receiptTailLineOk(path6) {
     if (!path6) return false;
     try {
-      const lines = readFileSync52(path6, "utf-8").split("\n");
+      const lines = readFileSync54(path6, "utf-8").split("\n");
       for (let i = lines.length - 1; i >= 0; i--) {
         const t = lines[i].trim();
         if (t.startsWith("\u7ED3\u679C\uFF1A") && t.includes("\u6539\u52A8\u6587\u4EF6\uFF1A")) return true;
@@ -63794,6 +64704,8 @@ provider=${opts.provider ?? "default"}` : void 0,
   // 内容（§3.5 回执语义未落到台账字段）。回合收口时从时间线尾部捞最近一条 assistant
   // 消息里的「结果：」行拼进回执；无此行（咨询档/中断/未按纪律回）保持原 reason。
   // 只看最近一条 assistant（更早回合的回执不串台）；text 截断时 full 存原文优先取。
+  // [v8-M2 E5] 返回扩 outcome：命中「结果：」行时同源解析 blocked/question 前缀
+  // （parseOutcomePrefix 单点词法——收口语义见 onTurnEnd 收口块注释）。
   receiptWithResultLine(key, reason) {
     const m = this.sessions.get(key);
     if (!m) return { receipt: reason, hasResultLine: false };
@@ -63803,7 +64715,7 @@ provider=${opts.provider ?? "default"}` : void 0,
       const lines = (e.full ?? e.text).split("\n");
       for (let j2 = lines.length - 1; j2 >= 0; j2--) {
         const t = lines[j2].trim();
-        if (t.startsWith("\u7ED3\u679C\uFF1A")) return { receipt: `${reason}\uFF5C${truncate2(t, 160)}`, hasResultLine: true };
+        if (t.startsWith("\u7ED3\u679C\uFF1A")) return { receipt: `${reason}\uFF5C${truncate2(t, 160)}`, hasResultLine: true, outcome: parseOutcomePrefix(t) };
       }
       break;
     }
@@ -63863,7 +64775,7 @@ provider=${opts.provider ?? "default"}` : void 0,
       }
       appendDispatch({
         ts: Date.now(),
-        id: randomUUID13(),
+        id: randomUUID14(),
         tier: e.tier,
         target: "org-command",
         ...e.anchor ? { project_anchor: e.anchor } : {},
@@ -63894,7 +64806,7 @@ provider=${opts.provider ?? "default"}` : void 0,
     }
     for (const e of es2) {
       const lastRow = readDispatchLog().find((x) => x.id === e.id);
-      if (lastRow && (lastRow.status === "done" || lastRow.status === "failed")) {
+      if (lastRow && (lastRow.status === "done" || lastRow.status === "failed" || lastRow.status === "blocked" || lastRow.status === "question")) {
         console.warn(`[dispatch] S3-CAS \u8DF3\u8FC7\u6536\u53E3\uFF1A\u5355 ${e.id.slice(0, 8)} \u53F0\u8D26\u672B\u884C\u5DF2\u7EC8\u6001\uFF08${lastRow.status}\uFF09\uFF0C\u672C\u5F15\u7528\u4E3A\u6B8B\u7559\uFF08drain/\u53CC\u6302\uFF09`);
         continue;
       }
@@ -63963,6 +64875,7 @@ provider=${opts.provider ?? "default"}` : void 0,
         // 后续审计面可按世代分辨段链）；快照不透传（一次性基线，收口对比已消费）
         ...e.generation !== void 0 ? { generation: e.generation } : {}
       });
+      if (e.expectRuleId) this.cancelExpectationRule(e.expectRuleId, e.id);
       this.notifyDispatchClosed(e, status, refReceipt, key, opts?.interrupted);
       if (opts?.receiptMissing && status === "done") {
         try {
@@ -64052,7 +64965,7 @@ provider=${opts.provider ?? "default"}` : void 0,
           });
           appendDispatch({
             ts: Date.now(),
-            id: randomUUID13(),
+            id: randomUUID14(),
             tier: e.tier,
             target: "org-command",
             ...e.anchor ? { project_anchor: e.anchor } : {},
@@ -64063,7 +64976,7 @@ provider=${opts.provider ?? "default"}` : void 0,
           });
         }
         this.emitBoard(e.gid);
-        if (recordRouting) {
+        if (recordRouting && (status === "done" || status === "failed")) {
           recordRoutingResult(e.gid, key, status, receipt, void 0, this.isReviewerSeat(key) ? "reviewer" : void 0);
           if (status === "failed") this.escalateWorkerFailures(e.gid, key);
         }
@@ -64089,6 +65002,52 @@ provider=${opts.provider ?? "default"}` : void 0,
       } catch {
       }
     });
+    queueMicrotask(() => {
+      try {
+        this.markSleepS2OnClose(key, status);
+      } catch {
+      }
+    });
+  }
+  /** v8-M2-S2：worker 收口即睡判定（closeOpenDispatches 尾部微任务——drain 之后跑，
+   * 复用拉起已清标/新单已入在途则自然跳过）。会话不存在/外部/Leader/组挂起（org_parked
+   * 语义覆盖）不打标。 */
+  markSleepS2OnClose(key, status) {
+    const s = this.sessions.get(key);
+    if (!s || s.state.external || this.isLeaderSession(key)) return;
+    if (s.state.org_parked) return;
+    if ((this.openDispatches.get(key)?.length ?? 0) > 0) return;
+    if (s.state.sleep_s2) return;
+    s.state.sleep_s2 = { since: Date.now(), cause: "receipt-close" };
+    this.emitChainAudit("sleep-s2", `worker \u6536\u53E3\u5373\u7761\uFF08v8-M2-S2\uFF09\uFF1A\u4F1A\u8BDD ${key.slice(0, 8)} \u6536\u53E3 ${status} \u540E\u65E0\u5728\u9014\u5355\u2014\u2014S2 \u9A7B\u7559\uFF08\u8FDB\u7A0B\u81EA\u7136\u9000\u3001\u4E0D\u5360\u5E76\u53D1\u5E3D\uFF1B\u5524\u9192=\u6D3E\u5355\u590D\u7528/\u7528\u6237\u6D88\u606F\uFF09`);
+    this.emitUpdated(s, true);
+  }
+  /** v8-M2-S2 Leader 退休边：S1 无覆盖期望持续 30min → retire 进程只留账（设计 §2.2 :56）。
+   * 编制/leaderId/project_gid 全不动（与组挂起/成员退休语义分立——Leader 席位逻辑常驻，
+   * 唤醒＝W1/W2/W4 边沿走 resumeAgent 既有底座；用户消息任何端直达豁免冷却既有）。
+   * 清理面对齐 retireSession（退避定时器/unacked/wd 归 idle）但**不清归属不清编制**。 */
+  retireLeaderToS2(from, idleMin) {
+    const lid = this.leaderId;
+    if (!lid) return;
+    const s = this.sessions.get(lid);
+    if (!s || s.state.sleep_s2) return;
+    this.haltSessionStream(s);
+    if (s.rateLimitTimer) {
+      clearTimeout(s.rateLimitTimer);
+      s.rateLimitTimer = null;
+    }
+    this.persistRateLimitBackoff(lid, void 0, void 0);
+    s.state.sleep_s2 = { since: from, cause: "no-expectation-30min" };
+    this.transition(lid, "DONE", "retire-s2");
+    s.state.done_reason = `S2 \u6302\u8D77\uFF08\u65E0\u8986\u76D6\u671F\u671B ${idleMin}min\u2014\u2014\u6D3E\u5B8C\u5373\u7761\u5B88\u591C\u5B8C\u6BD5\uFF0C\u671F\u671B\u8D26\u7A7A\uFF09`;
+    s.state.action_summary = "\u5DF2\u6302\u8D77\uFF08S2\xB7\u96F6\u671F\u671B\u9A7B\u7559\uFF09\u2014\u2014\u4EFB\u4F55\u56DE\u62A5/\u89C4\u5219/\u6D88\u606F\u5373\u5524\u9192";
+    s.state.waiting_request = void 0;
+    s.state.waiting_started_at = void 0;
+    s.unacked = [];
+    s.wd.phase = "idle";
+    this.touchIfChanged(s.state, void 0, true);
+    this.emitChainAudit("sleep-s2", `Leader S2 \u9000\u4F11\uFF08v8-M2-S2\uFF09\uFF1A\u65E0\u8986\u76D6\u671F\u671B\u6301\u7EED ${idleMin}min\u2014\u2014\u8FDB\u7A0B\u505C\u53EA\u7559\u8D26\uFF08\u7F16\u5236/leaderId \u4FDD\u7559\uFF1B\u5524\u9192=W1 \u56DE\u62A5/W2 \u89C4\u5219 fire/W4 \u7528\u6237\u6D88\u606F\uFF0Cresume \u5E95\u5EA7\u65E2\u6709\uFF09`);
+    this.emitUpdated(s, true);
   }
   // ===== W-LEADFIX resume 熔断与自动恢复闸门 =====
   // 生产实证（2026-10-09 深夜，org Leader 0f6906c5）：Leader CLI 死后值守喂活/派单
@@ -64134,7 +65093,7 @@ provider=${opts.provider ?? "default"}` : void 0,
     const parkedPinned = !!s.state.pinned && !!s.state.saved && !s.agent;
     if (!tripped && !parkedPinned) return false;
     if (queueMessage !== void 0) {
-      s.unacked.push({ id: randomUUID13(), text: queueMessage, ts: Date.now() });
+      s.unacked.push({ id: randomUUID14(), text: queueMessage, ts: Date.now() });
       this.persistRestartLedger();
     }
     const why = tripped ? `\u6062\u590D\u8FDE\u7EED\u5931\u8D25 ${s.resumeFailStreak ?? "?"} \u6B21\u5DF2\u7194\u65AD\uFF0C\u7EA6 ${Math.max(1, Math.round(((s.resumeCooldownUntil ?? 0) - Date.now()) / 6e4))} \u5206\u949F\u540E\u81EA\u52A8\u91CD\u8BD5` : "\u4F1A\u8BDD\u4E3A\u7F6E\u9876\u4F11\u7720\uFF08\u70B9\u5361\u7247\u6309\u9700\u6062\u590D\uFF09";
@@ -64160,7 +65119,7 @@ provider=${opts.provider ?? "default"}` : void 0,
     const images = backlog.flatMap((m) => m.images ?? []).slice(0, 4);
     this.pushExternalLog(s.state.session_id, "system", `\u6062\u590D\u6210\u529F\uFF0C\u8865\u6295\u6392\u961F\u6D88\u606F ${backlog.length} \u6761`);
     if (s.agent) {
-      s.unacked.push({ id: randomUUID13(), text, images: images.length ? images : void 0, ts: Date.now(), hold: "turn" });
+      s.unacked.push({ id: randomUUID14(), text, images: images.length ? images : void 0, ts: Date.now(), hold: "turn" });
       s.agent.sendMessage(text, images.length ? images : void 0);
       this.persistRestartLedger();
     }
@@ -64181,7 +65140,7 @@ provider=${opts.provider ?? "default"}` : void 0,
    * cli_pid 双词再 parse；只在守卫判活缺 pid 时调用（boot 一次性，非常态热路径）。 */
   cliPidFromEventsTail(sid) {
     try {
-      const p = join64(this.cfg.dataDir, "events.ndjson");
+      const p = join66(this.cfg.dataDir, "events.ndjson");
       const size = statSync18(p).size;
       const fd2 = openSync5(p, "r");
       try {
@@ -64209,7 +65168,7 @@ provider=${opts.provider ?? "default"}` : void 0,
     {
       const byId = /* @__PURE__ */ new Map();
       try {
-        for (const line of readFileSync52(dispatchLogPath(), "utf-8").split("\n")) {
+        for (const line of readFileSync54(dispatchLogPath(), "utf-8").split("\n")) {
           const t = line.trim();
           if (!t) continue;
           try {
@@ -64459,6 +65418,109 @@ ${lines.join("\n")}
       return 0;
     }
   }
+  // ============ v8-M1 编排层最小闭环（E1 wake 腿＋E3 期望联动＋S1 收敛） ============
+  // 设计 docs/design/v8-orchestration-semantics.md §6 M1。三面全挂 CCR_WAKEUP 闸内
+  //（服务缺席即退化——index.ts 装配序保证 getWakeupService() 有值当且仅当闸开）。
+  /** E3 arm-on-dispatch：dispatchWorker 建卡成功边调用。参数推导纯函数在
+   * wakeup.ts（expectationArmParams——expiresIn=预计×3/triggerAfter=最小工期）。
+   * 尽力而为不阻断派单：arm 失败返回 null（覆盖不完备 → S1 不进，值守照旧——
+   * fail-safe 方向恒为「多醒」不「睡死」）。随手办/无 gid 不进本面。 */
+  armExpectationRule(input) {
+    if (!input.gid || !input.taskRef) return null;
+    try {
+      const svc2 = getWakeupService();
+      if (!svc2) return null;
+      const rule = svc2.arm(expectationArmParams(input.taskRef, { dispatchId: input.dispatchId, workerSid: input.workerSid, title: input.title }));
+      this.emitChainAudit("expect-arm", `\u5355 ${input.dispatchId.slice(0, 8)} \u671F\u671B\u89C4\u5219 ${rule.id} \u5DF2 arm\uFF08${input.taskRef}\u2192submitted\uFF0Cwake=both\uFF09\u2014\u2014\u6D3E\u5B8C\u5373\u7761\u7684\u5B88\u591C\u4F4D`);
+      return rule.id;
+    } catch (e) {
+      console.warn(`[v8-expect] arm \u5931\u8D25\uFF08\u4E0D\u963B\u65AD\u6D3E\u5355\uFF1BS1 \u5C06\u56E0\u8986\u76D6\u7F3A\u53E3\u4E0D\u8FDB\u5165\uFF09: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  }
+  /** E3：期望规则 id 补写在途记录（arm 在建卡成功边，晚于 pushOpenDispatch 登记——
+   * 本方法把 rule id 回填到对应在途条目，供收口 cancel 与 S1 覆盖判据消费）。 */
+  attachExpectationRule(workerSid, dispatchId, ruleId) {
+    const q2 = this.openDispatches.get(workerSid);
+    const e = q2?.find((x) => x.id === dispatchId);
+    if (!e) return;
+    e.expectRuleId = ruleId;
+  }
+  /** E3 cancel-on-receipt：closeOpenDispatches 收口边调用（尽力而为）。 */
+  cancelExpectationRule(ruleId, dispatchId) {
+    try {
+      const svc2 = getWakeupService();
+      if (!svc2) return;
+      if (svc2.cancel(ruleId)) {
+        this.emitChainAudit("expect-cancel", `\u5355 ${dispatchId.slice(0, 8)} \u671F\u671B\u89C4\u5219 ${ruleId} \u5DF2\u64A4\uFF08\u56DE\u62A5\u5230\u8FBE\u2014\u2014\u7B49\u5F85\u7ED3\u675F\uFF09`);
+      }
+    } catch {
+    }
+  }
+  /** S1 判据②：期望覆盖完备性（名下在途 gid 派单每笔都有 armed 期望规则）。
+   * 服务缺席 → complete:false（覆盖不可证——S1 不进，值守回到收敛前语义）。 */
+  expectationCoverage() {
+    const svc2 = getWakeupService();
+    if (!svc2) return { complete: false, total: 0, uncovered: [] };
+    try {
+      const armed = new Set(svc2.list().map((r) => r.id));
+      const uncovered = [];
+      let total = 0;
+      for (const q2 of this.openDispatches.values()) {
+        for (const e of q2) {
+          if (!e.gid) continue;
+          total++;
+          if (!e.expectRuleId || !armed.has(e.expectRuleId)) uncovered.push(e.id);
+        }
+      }
+      return { complete: uncovered.length === 0, total, uncovered };
+    } catch {
+      return { complete: false, total: 0, uncovered: [] };
+    }
+  }
+  /** E1 唤醒卡注入（WakeupService wake 回调的消费端——index.ts 装配）。目标解析与
+   * 双路径分叉复用 deliverCallbackToPM 先例：external→bridge.extInput 排队跟随；
+   * 托管→resumeAgent（suppressAutoResume 命中时入 unacked 补投账——唤醒卡锚定
+   * one-shot 规则 fire 事实，不可再生，与值守 prompt 的 renewable 语义分立）。
+   * 抛错=注入失败（service 侧回落手机腿兜底——双投先到先投）。 */
+  injectWakeupCard(batch) {
+    const targetId = this.leaderId ?? this.dutyTargetId();
+    if (!targetId) throw new Error("\u65E0\u5524\u9192\u76EE\u6807\uFF08leader \u7F3A\u5E2D\u4E14\u65E0\u5728\u518C PM\uFF09");
+    const from = Date.now();
+    let digest = "\uFF08\u503C\u5B88\u5FEB\u7167\u4E0D\u53EF\u8BFB\uFF09";
+    try {
+      const verdict = evaluateLeaderActionableWork(this.dutySnapshot(from));
+      digest = verdict.reason === "actionable" ? `\u5019\u9009 ${verdict.candidates.length} \u9879\uFF08\u6700\u8001\uFF1A${verdict.candidates[0].kind} ${truncate2(verdict.candidates[0].id, 14)}\uFF09` : `\u5019\u9009\u6E05\u7A7A\uFF08${verdict.reason}\uFF09`;
+    } catch {
+    }
+    const lines = batch.map((b) => `\xB7 ${b.taskRef ? `[task_ref:${b.taskRef}] ` : ""}${b.title}\u2014\u2014${truncate2(b.body, 120)}`);
+    const prompt = `[\u5524\u9192\u5361 \xB7 v8 W2 \u6761\u4EF6\u5524\u9192] ${batch.length} \u6761\u89C4\u5219\u6210\u7ACB\uFF1A
+${lines.join("\n")}
+\u503C\u5B88\u5019\u9009 digest\uFF1A${digest}
+\u8BF7\u6838\u9A8C\u6536\u5272/\u5904\u7F6E\u5BF9\u5E94\u4E8B\u9879\uFF08\u89C4\u5219 id\uFF1A${batch.map((b) => b.id).join("\u3001")}\uFF09\uFF1B\u672C\u5361\u4E3A\u4E8B\u4EF6\u9A71\u52A8\u5524\u9192\uFF0C\u65E0\u9700\u5E94\u7B54\u300C\u503C\u5B88\u300D\u3002`;
+    const t = this.sessions.get(targetId);
+    try {
+      this.pushExternalLog(targetId, "system", `[\u5524\u9192\u5361] ${batch.length} \u6761\u89C4\u5219\u6210\u7ACB\uFF08${batch.map((b) => b.taskRef ?? b.id.slice(0, 8)).join("\u3001")}\uFF09`);
+      if (t?.state.external) {
+        if (!this.bridge) throw new Error("\u5916\u90E8\u4F1A\u8BDD\u901A\u9053\u672A\u5C31\u7EEA\uFF08bridge \u672A\u6302\uFF09");
+        const r = this.bridge.extInput(targetId, prompt);
+        if (!r.ok) throw new Error(r.error ?? "\u5916\u90E8\u4F1A\u8BDD\u6CE8\u5165\u5931\u8D25");
+      } else if (t) {
+        if (this.suppressAutoResume(t, "\u5524\u9192\u5361", prompt)) {
+          throw new Error("\u5524\u9192\u76EE\u6807\u7194\u65AD/\u505C\u653E\uFF08\u5361\u5DF2\u5165 unacked \u8865\u6295\u8D26\u968F\u6062\u590D\u8865\u6295\uFF0C\u672C\u62CD\u672A\u6CE8\u5165\u2014\u2014\u624B\u673A\u817F\u515C\u5E95\uFF09");
+        }
+        this.resumeAgent(this.require(targetId), prompt);
+      } else {
+        throw new Error("\u5524\u9192\u76EE\u6807\u4F1A\u8BDD\u4E0D\u5728\u573A\uFF08\u91CD\u542F\u7A97/\u672A\u5EFA\uFF09");
+      }
+      this.dutySelfWakeLatch = true;
+      this.emitChainAudit("wake-card", `\u5524\u9192\u5361 ${batch.length} \u6761\u89C4\u5219 \u2192 ${targetId.slice(0, 8)}\uFF08${t?.state.external ? "extInput" : "resumeAgent"}\uFF09\uFF1A${batch.map((b) => b.taskRef ?? b.id.slice(0, 8)).join("\u3001")}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.emitChainAudit("wake-card-fail", `\u5524\u9192\u5361\u6CE8\u5165\u5931\u8D25\uFF08${truncate2(msg, 120)}\uFF09\u2014\u2014\u56DE\u843D\u624B\u673A\u817F\u515C\u5E95`);
+      throw err instanceof Error ? err : new Error(msg);
+    }
+  }
   notifyDispatchClosed(e, status, receipt, workerSessionId, interrupted = false) {
     if (status === "done" && !interrupted) {
       try {
@@ -64506,11 +65568,12 @@ ${lines.join("\n")}
       ts: Date.now()
     });
     const isInterruptedDone = interrupted && status === "done";
+    const ocLabel = status === "blocked" ? "blocked \u5F85\u91CD\u6392" : status === "question" ? "question \u5F85\u62CD\u677F" : "";
     this.upsertNotification("dispatch", e.id, void 0, {
-      title: isInterruptedDone ? `${e.tier} \u5355\u4E2D\u65AD\uFF08\u5F85\u91CD\u6D3E\uFF09` : `${e.tier} \u5355${status === "done" ? "\u5B8C\u6210" : "\u5931\u8D25"}`,
+      title: isInterruptedDone ? `${e.tier} \u5355\u4E2D\u65AD\uFF08\u5F85\u91CD\u6D3E\uFF09` : ocLabel ? `${e.tier} \u5355${ocLabel}` : `${e.tier} \u5355${status === "done" ? "\u5B8C\u6210" : "\u5931\u8D25"}`,
       body: truncate2(receipt, 160),
-      severity: isInterruptedDone ? "waiting" : status === "done" ? "done" : "error",
-      group: isInterruptedDone ? "action" : status === "done" ? "activity" : "action",
+      severity: isInterruptedDone ? "waiting" : ocLabel ? "waiting" : status === "done" ? "done" : "error",
+      group: isInterruptedDone ? "action" : ocLabel ? "action" : status === "done" ? "activity" : "action",
       actionable: status !== "done" || isInterruptedDone,
       sessionId: workerSessionId,
       domain: "dispatch",
@@ -64520,6 +65583,22 @@ ${lines.join("\n")}
       this.deliverCallbackToPM({ id: e.id, tier: e.tier, gid: e.gid, anchor: e.anchor, actor: e.actor, receiptPath: e.receiptPath }, receipt, workerSessionId, "relay-observe");
     }
     if (status === "failed") amendFailedReport(e.id);
+    if ((status === "blocked" || status === "question") && e.actor === "leader" && this.leaderId && this.leaderId !== workerSessionId) {
+      const sum = truncate2(receipt, 160);
+      const prompt = status === "blocked" ? `[\u6D3E\u5355 blocked \u56DE\u6267\xB7\u5F85\u91CD\u6392] \u4F60\u6D3E\u7684 ${e.tier} \u5355\uFF08${e.id.slice(0, 8)}${e.gid ? ` \xB7 \u7EC4 ${e.gid.slice(0, 8)}` : ""}\uFF09blocked \u5F85\u91CD\u6392\uFF1A${sum}
+\u8BF7\u51B3\u7B56\u91CD\u6392\uFF08\u4F9D\u8D56\u5C31\u7EEA\u540E redispatch \u539F\u5355/\u6362\u4EBA/\u6302 gate\uFF09\uFF0C\u5E76\u540C\u6B65\u4EFB\u52A1\u677F\u3002` : `[\u6D3E\u5355 question \u56DE\u6267\xB7escalation \u6307\u540D] \u4F60\u6D3E\u7684 ${e.tier} \u5355\uFF08${e.id.slice(0, 8)}${e.gid ? ` \xB7 \u7EC4 ${e.gid.slice(0, 8)}` : ""}\uFF09\u9700\u62CD\u677F\uFF1A${sum}
+\u8BF7\u88C1\u51B3\u4F5C\u7B54\uFF08\u81EA\u7B54\u6216\u8F6C\u8FBE\u7528\u6237\uFF09\uFF0C\u88C1\u51B3\u540E\u91CD\u6D3E/\u6536\u53E3\uFF0C\u5E76\u540C\u6B65\u4EFB\u52A1\u677F\u3002`;
+      this.emitChainAudit("outcome-escalate", `dispatch=${e.id.slice(0, 8)} outcome=${status} \u6307\u540D\u6CE8\u5165 PM\uFF08${status === "blocked" ? "\u5F85\u91CD\u6392" : "\u5F85\u62CD\u677F"}\uFF09\uFF1A${truncate2(receipt, 80)}`);
+      const ocLeader = this.sessions.get(this.leaderId);
+      if (!(ocLeader && this.suppressAutoResume(ocLeader, `\u6D3E\u5355 ${status} \u56DE\u6267`, prompt))) {
+        try {
+          this.pushExternalLog(this.leaderId, "system", `[\u6D3E\u5355 ${status} \u56DE\u6267] ${e.tier} \u5355 ${e.id.slice(0, 8)} ${status === "blocked" ? "blocked \u5F85\u91CD\u6392" : "\u9700\u62CD\u677F\uFF08escalation \u6307\u540D\uFF09"}\uFF1A${sum}`);
+          this.resumeAgent(this.require(this.leaderId), prompt);
+        } catch (err) {
+          console.warn(`[m4] \u6D3E\u5355 ${status} \u56DE\u6267\u6CE8\u5165 Leader \u5931\u8D25: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
     if (status !== "failed" || e.actor !== "leader" || !this.leaderId || this.leaderId === workerSessionId) return;
     const receiptPrompt = `[\u6D3E\u5355\u5931\u8D25\u56DE\u6267] \u4F60\u6D3E\u7684 ${e.tier} \u5355\uFF08${e.id.slice(0, 8)}${e.gid ? ` \xB7 \u7EC4 ${e.gid.slice(0, 8)}` : ""}\uFF09\u5931\u8D25\uFF1A${truncate2(receipt, 160)}
 \u8BF7\u51B3\u5B9A\u91CD\u6D3E / \u6362\u4EBA\u63A5\u66FF / \u653E\u5F03\uFF0C\u5E76\u540C\u6B65\u4EFB\u52A1\u677F\u3002`;
@@ -64557,7 +65636,7 @@ ${lines.join("\n")}
   // 直接写 notification ledger」），非 EventBus。
   appendDutyRound(r) {
     try {
-      appendFileSync10(join64(this.cfg.dataDir, "duty-rounds.ndjson"), `${JSON.stringify({
+      appendFileSync10(join66(this.cfg.dataDir, "duty-rounds.ndjson"), `${JSON.stringify({
         kind: "PM_DUTY_ROUND",
         v: 1,
         feed_id: r.feed_id,
@@ -64851,7 +65930,7 @@ ${lines.join("\n")}
       if (!e.id || e.drill === true) return;
       let rows = [];
       try {
-        for (const line of readFileSync52(dispatchLogPath(), "utf-8").split("\n")) {
+        for (const line of readFileSync54(dispatchLogPath(), "utf-8").split("\n")) {
           const t = line.trim();
           if (!t) continue;
           try {
@@ -64935,7 +66014,7 @@ ${lines.join("\n")}
     }
     const pmAlive = !!this.dutyTargetId();
     const rulesPath2 = rulesMirrorPath();
-    const orgMd = join64(orgDir(), "CLAUDE.md");
+    const orgMd = join66(orgDir(), "CLAUDE.md");
     return [
       `[cc-deck] \u672C\u673A\u6709 cc-deck \u56E2\u961F\u8C03\u5EA6\uFF08PM \u503C\u5B88\uFF1A${pmAlive ? "\u5728\u5C97 \u2713" : "\u5F53\u524D\u65E0\u5728\u5C97 PM"}\uFF09\u3002${groupsText}`,
       // 审查 B-P1-1 修正：值守链路=feedPM 喂活提醒（CCR_PM_DUTY env 门+产品门控制），
@@ -65016,6 +66095,60 @@ ${lines.join("\n")}
     } catch {
     }
   }
+  // ---------- W2-6（DEV-104）：审查回执结构化四段式 → 机械返修单注入 ----------
+  // 落盘边（ws-server /api/deliver 的 review-*.md 登记）调本方法：cc-review 块解析
+  // → 两键寻址交付会话 → notifyConfirm 既有通道注入（PR 评论回流同款，不新建通道）。
+  // 全模式尽力而为不阻断（deliver 主路径零依赖本方法成功）；全模式 chain-audit 一行
+  // 留痕（含降级路径——卡面红线「审查者不按格式写→原文注入不阻断」的可观测面）。
+  // 幂等（I2）：review-rework-cursor 按回执绝对路径记一行——deliver 重放只投一次。
+  injectReviewRework(receiptPath) {
+    const name = receiptPath.split(/[\\/]/).pop() ?? receiptPath;
+    try {
+      if (readReviewReworkCursor()[receiptPath]) {
+        return { mode: "dup", detail: "\u5E42\u7B49\u8DF3\u8FC7\uFF08cursor \u5728\u518C\u2014\u2014deliver \u91CD\u653E\u540C\u56DE\u6267\u4E0D\u91CD\u6295\uFF09", findings: 0 };
+      }
+      let text = "";
+      try {
+        text = readFileSync54(receiptPath, "utf-8");
+      } catch {
+        return { mode: "skip", detail: "\u56DE\u6267\u4E0D\u53EF\u8BFB\uFF08\u767B\u8BB0\u8FB9\u7ADE\u6001/\u8DEF\u5F84\u5DF2\u53D8\uFF09\u2014\u2014\u4E0D\u963B\u65AD", findings: 0 };
+      }
+      const parsed = parseReviewFindings(text);
+      const msg = parsed.structured ? buildReviewReworkMessage(name, parsed.findings) : buildDegradedReworkMessage(name, text);
+      const target = resolveReviewReworkTarget(text);
+      if (target && this.notifyConfirm(target.sessionId, msg)) {
+        const mode = parsed.structured ? "structured" : "degraded";
+        this.emitChainAudit("review-rework-inject", `${mode}\uFF5C${name} \u2192 \u4EA4\u4ED8\u4F1A\u8BDD ${target.sessionId.slice(0, 12)}\uFF08via ${target.via}\uFF0C\u5355 ${target.dispatchId.slice(0, 8)}${parsed.structured ? `\uFF0C\u6761\u76EE ${parsed.findings.length}\uFF08${parsed.blocks} \u5757\uFF09` : "\uFF0C\u539F\u6587\u964D\u7EA7\u6CE8\u5165"}\uFF09`);
+        appendReviewReworkCursor(receiptPath, { ts: Date.now(), mode, via: target.via, ...parsed.structured ? { findings: parsed.findings.length } : {} });
+        console.log(`[review-rework] ${mode} \u6CE8\u5165 ${target.sessionId.slice(0, 12)}\uFF08${name}\uFF0Cvia ${target.via}${parsed.structured ? `\uFF0C${parsed.findings.length} \u6761` : "\uFF0C\u964D\u7EA7\u539F\u6587"}\uFF09`);
+        return { mode, detail: `\u5DF2\u6CE8\u5165\u4EA4\u4ED8\u4F1A\u8BDD ${target.sessionId.slice(0, 12)}\uFF08via ${target.via}\uFF09`, findings: parsed.structured ? parsed.findings.length : 0 };
+      }
+      const pmTxt = `\u5BA1\u67E5\u56DE\u6267 PM \u56DE\u843D\uFF5C${name}\uFF08${parsed.structured ? `\u7ED3\u6784\u5316 ${parsed.findings.length} \u6761` : "\u964D\u7EA7\uFF1A\u65E0\u7ED3\u6784\u5316\u5757\uFF0C\u539F\u6587\u4EBA\u8BFB"}\uFF09\u2014\u2014\u4EA4\u4ED8\u4F1A\u8BDD\u673A\u68B0\u5BFB\u5740\u672A\u547D\u4E2D\uFF08${target ? "\u627F\u63A5\u4F1A\u8BDD\u4E0D\u5728\u518C" : "\u4E24\u952E\u672A\u547D\u4E2D/\u5355\u4E0D\u5728\u9014"}\uFF09\uFF0C\u8FD4\u4FEE\u6620\u5C04\u8F6C PM \u5206\u8BCA`;
+      if (this.leaderId && this.notifyConfirm(this.leaderId, pmTxt)) {
+        this.emitChainAudit("review-rework-inject", `pm-fallback\uFF5C${name} \u2192 leader \u5B9A\u5411\uFF08${target ? "\u627F\u63A5\u4F1A\u8BDD\u4E0D\u5728\u518C" : "\u5BFB\u5740\u672A\u547D\u4E2D"}\uFF09`);
+      } else {
+        this.upsertNotification("system", `review-rework-${name}`, this.leaderId ?? "leaderless", {
+          title: "\u5BA1\u67E5\u56DE\u6267 PM \u56DE\u843D",
+          body: pmTxt.slice(0, 300),
+          severity: "waiting",
+          group: "attention",
+          actionable: true,
+          domain: "dispatch",
+          returnPath: "/"
+        });
+        this.emitChainAudit("review-rework-inject", `pm-fallback\uFF5C${name} \u2192 \u901A\u77E5\u8D26\u515C\u5E95\uFF08leader \u4E0D\u5728\u5C97\uFF09`);
+      }
+      appendReviewReworkCursor(receiptPath, { ts: Date.now(), mode: "pm-fallback", ...parsed.structured ? { findings: parsed.findings.length } : {} });
+      console.log(`[review-rework] pm-fallback\uFF08${name}\uFF0C${target ? "\u627F\u63A5\u4F1A\u8BDD\u4E0D\u5728\u518C" : "\u5BFB\u5740\u672A\u547D\u4E2D"}\uFF09`);
+      return { mode: "pm-fallback", detail: target ? "\u627F\u63A5\u4F1A\u8BDD\u4E0D\u5728\u518C\uFF0C\u56DE\u843D PM" : "\u4EA4\u4ED8\u4F1A\u8BDD\u5BFB\u5740\u672A\u547D\u4E2D\uFF0C\u56DE\u843D PM", findings: parsed.structured ? parsed.findings.length : 0 };
+    } catch (e) {
+      try {
+        this.emitChainAudit("review-rework-inject", `fail\uFF5C${name}\uFF1A${e instanceof Error ? e.message : String(e)}`);
+      } catch {
+      }
+      return { mode: "fail", detail: `\u5F02\u5E38\u4E0D\u963B\u65AD\uFF1A${e instanceof Error ? e.message : String(e)}`, findings: 0 };
+    }
+  }
   dutyLostTimer = null;
   lastPmLostAlertAt = 0;
   /** P2 断档可观测（用户=最终兜底人）：值守 PM 帧龄超阈（CCR_DUTY_LOST_MIN 缺省 20min）
@@ -65070,8 +66203,8 @@ ${lines.join("\n")}
     if (!dutyEnabled() || !this.leaderId) return;
     if (readPluginConfig().duty === false) {
       this.appendDutyRound({
-        feed_id: randomUUID13(),
-        feed_generation: randomUUID13(),
+        feed_id: randomUUID14(),
+        feed_generation: randomUUID14(),
         trigger: [trigger],
         result: "disabled",
         reason: "global_switch",
@@ -65083,8 +66216,8 @@ ${lines.join("\n")}
     const targetId = this.dutyTargetId();
     if (!targetId) {
       this.appendDutyRound({
-        feed_id: randomUUID13(),
-        feed_generation: randomUUID13(),
+        feed_id: randomUUID14(),
+        feed_generation: randomUUID14(),
         trigger: [trigger],
         result: "sleep",
         reason: "no_pm_target",
@@ -65123,12 +66256,25 @@ ${lines.join("\n")}
       return;
     }
     this.noTargetStreak = 0;
+    if (opts?.self && this.dutySelfWakeLatch && !opts?.continuation) {
+      this.appendDutyRound({
+        feed_id: randomUUID14(),
+        feed_generation: randomUUID14(),
+        trigger: [trigger],
+        result: "sleep",
+        reason: "self_trigger",
+        detail: "\u76EE\u6807\u81EA\u8EAB CLI Stop \u81EA\u62A5\u4E0D\u5524\u5DF1\uFF08E4 I5 \u786C\u95F8\u2014\u2014\u4E0A\u6B21\u4E3A\u5524\u9192\u5361\u6CE8\u5165\uFF0C\u7B2C\u4E00\u65B9\u81EA\u62A5\u662F\u6258\u7BA1 turn_end \u7684\u8865\u5145\u8FB9\u975E\u65B0\u4E8B\u4EF6\uFF09\uFF1B\u4E0B\u4E00\u5916\u90E8\u8FB9\u6CBF\u6062\u590D\u5582\u6D3B",
+        from: Date.now()
+      });
+      return;
+    }
+    if (trigger !== "turn_end" && !opts?.self) this.dutySelfWakeLatch = false;
     if (!opts?.continuation) {
       const lastUser = lastRealUserMessageAt(this.cfg.dataDir, targetId);
       if (lastUser !== null && from0 - lastUser < dutyUserActiveMin() * 6e4) {
         this.appendDutyRound({
-          feed_id: randomUUID13(),
-          feed_generation: randomUUID13(),
+          feed_id: randomUUID14(),
+          feed_generation: randomUUID14(),
           trigger: [trigger],
           result: "sleep",
           reason: "user_active",
@@ -65149,12 +66295,14 @@ ${lines.join("\n")}
     const leader = this.sessions.get(targetId);
     if (leader?.state.status === "WORKING") return;
     const from = Date.now();
-    const feedId = randomUUID13();
-    const generation = randomUUID13();
+    const feedId = randomUUID14();
+    const generation = randomUUID14();
     this.dutyEpoch += 1;
     let verdict;
+    let snap = null;
     try {
-      verdict = evaluateLeaderActionableWork(this.dutySnapshot(from));
+      snap = this.dutySnapshot(from);
+      verdict = evaluateLeaderActionableWork(snap);
     } catch (e) {
       this.appendDutyRound({
         feed_id: feedId,
@@ -65171,16 +66319,34 @@ ${lines.join("\n")}
       top_items: verdict.candidates.slice(0, 3).map((c) => ({ kind: c.kind, id: c.id, ...c.age_ms !== void 0 ? { age_ms: c.age_ms } : {} }))
     };
     if (verdict.reason !== "actionable") {
+      const s12 = evaluateS1Convergence(verdict.reason, snap?.pending_user_confirms?.length ?? 0, this.expectationCoverage());
+      try {
+        const noExpect = s12.s1 && this.expectationCoverage().total === 0;
+        const winMs = envMs("CCR_S2_RETIRE_MS", 30 * 6e4);
+        if (noExpect && winMs > 0) {
+          if (!this.s2NoExpectSince) {
+            this.s2NoExpectSince = from;
+          } else if (from - this.s2NoExpectSince >= winMs) {
+            this.retireLeaderToS2(from, Math.round((from - this.s2NoExpectSince) / 6e4));
+            this.s2NoExpectSince = null;
+          }
+        } else {
+          this.s2NoExpectSince = null;
+        }
+      } catch {
+      }
       this.dutyFeed = transitionDutyFeedCount(this.dutyFeed, "idle").state;
       this.appendDutyRound({
         feed_id: feedId,
         feed_generation: generation,
         trigger: [trigger],
         result: "sleep",
-        reason: verdict.reason,
+        reason: s12.s1 ? "s1_covered" : verdict.reason,
         blocked: verdict.blocked,
         observed,
-        from
+        from,
+        ...s12.s1 ? { detail: `S1 \u6253\u76F9\uFF08v8-M1\uFF09\uFF1A\u4E09\u5224\u636E\u6EE1\u8DB3\uFF08${s12.why}\uFF1B\u57FA\u7840\u7761\u56E0 ${verdict.reason}\uFF09\u2014\u2014\u671F\u671B\u8D26\u5B88\u591C\uFF0C\u96F6\u6CE8\u5165\u96F6\u56DE\u5408\uFF1B\u5524\u9192\u8FB9\u6CBF=W1 \u56DE\u62A5/W2 \u89C4\u5219 fire/W4 \u624B\u52A8` } : {}
+        /* P3-5（r2）：detail 带原 reason（all_running/blocked/empty 被 s1_covered 覆写后，DL-P0-3 分档账单仍可辨基础睡因） */
       });
       try {
         if ((verdict.blocked ?? []).some((b) => b.reason === "user_confirm")) {
@@ -65392,7 +66558,7 @@ ${lines.join("\n")}
       const FULL_FORM = /^[0-9a-f]{32}$/;
       const shortPrefixes = new Set(reviewedRaw.filter((k3) => !FULL_FORM.test(k3) && /^[0-9a-f]{6,31}$/.test(k3)));
       const out = listAcceptances(50).filter((s) => !s.submitted).map((s) => {
-        const p = join64(dir, `${s.id}.json`);
+        const p = join66(dir, `${s.id}.json`);
         let mtime = 0;
         try {
           mtime = statSync18(p).mtimeMs;
@@ -65848,7 +67014,7 @@ ${lines.join("\n")}
   auditOrgCommand(actor, device, action, anchor, tier, ok2, receipt) {
     appendDispatch({
       ts: Date.now(),
-      id: randomUUID13(),
+      id: randomUUID14(),
       tier,
       target: "org-command",
       ...anchor ? { project_anchor: anchor } : {},
@@ -65869,7 +67035,7 @@ ${lines.join("\n")}
     try {
       appendDispatch({
         ts: Date.now(),
-        id: randomUUID13(),
+        id: randomUUID14(),
         tier: "\u968F\u624B\u529E",
         target: "org-command",
         ...projectScope !== "global" ? { project_anchor: projectScope } : {},
@@ -65888,7 +67054,7 @@ ${lines.join("\n")}
     try {
       appendDispatch({
         ts: Date.now(),
-        id: randomUUID13(),
+        id: randomUUID14(),
         tier: "\u968F\u624B\u529E",
         target: "org-command",
         ...scope.startsWith("project:") ? { project_anchor: scope.slice(8) } : {},
@@ -65972,9 +67138,9 @@ ${lines.join("\n")}
         }
         case "auth-bypass": {
           const on2 = bool("on");
-          const file = join64(this.cfg.dataDir, "permission-auth.json");
+          const file = join66(this.cfg.dataDir, "permission-auth.json");
           if (on2) {
-            writeFileSync31(file, JSON.stringify({ bypass_authorized: true, authorized_by: str2("by") || "org-cli", scope: "org-dispatch+create", updated_at: Date.now() }, null, 2) + "\n", "utf-8");
+            writeFileSync33(file, JSON.stringify({ bypass_authorized: true, authorized_by: str2("by") || "org-cli", scope: "org-dispatch+create", updated_at: Date.now() }, null, 2) + "\n", "utf-8");
           } else {
             try {
               rmSync9(file, { force: true });
@@ -66222,7 +67388,7 @@ ${lines.join("\n")}
           if (!id2) {
             appendDispatch({
               ts: Date.now(),
-              id: randomUUID13(),
+              id: randomUUID14(),
               tier: "\u6682\u7F13",
               target: "org-leader",
               status: "done",
@@ -66264,7 +67430,7 @@ ${lines.join("\n")}
               }
             }
           }
-          const id2 = randomUUID13();
+          const id2 = randomUUID14();
           appendDispatch({
             ts: Date.now(),
             id: id2,
@@ -66401,16 +67567,16 @@ ${lines.join("\n")}
           }
           try {
             const sandbox = !!process.env.CCR_ORG_DIR;
-            const p2 = sandbox ? join64(orgDir(), "agent-teams-settings.json") : join64(homedir21(), ".claude", "settings.json");
+            const p2 = sandbox ? join66(orgDir(), "agent-teams-settings.json") : join66(homedir21(), ".claude", "settings.json");
             let cur = {};
             try {
-              cur = JSON.parse(readFileSync52(p2, "utf-8"));
+              cur = JSON.parse(readFileSync54(p2, "utf-8"));
             } catch {
             }
             const env = { ...cur.env ?? {}, [VAR]: "1" };
             const next = { ...cur, env };
-            mkdirSync29(dirname16(p2), { recursive: true });
-            writeFileSync31(p2, JSON.stringify(next, null, 2) + "\n", "utf-8");
+            mkdirSync31(dirname16(p2), { recursive: true });
+            writeFileSync33(p2, JSON.stringify(next, null, 2) + "\n", "utf-8");
             return { ok: true, data: { enabled: true, written: p2, hint: `\u5DF2\u5199\u5165 ${sandbox ? "\u6C99\u76D2\u955C\u50CF" : "~/.claude/settings.json"} env\u2014\u2014\u65B0\u5F00 CLI \u4F1A\u8BDD\u751F\u6548\uFF1B\u5F53\u524D\u5DF2\u5F00\u4F1A\u8BDD\u4E0D\u7EE7\u627F\uFF08Windows Terminal \u540C\u9650\uFF0C\u9700\u65B0\u4F1A\u8BDD\uFF09` } };
           } catch (e) {
             return { ok: false, error: `settings.json \u5199\u5165\u5931\u8D25: ${e instanceof Error ? e.message : String(e)}` };
@@ -66541,7 +67707,7 @@ ${lines.join("\n")}
             if (!SUBAGENT_KINDS.includes(kind)) return { ok: false, error: `kind \u53EA\u6536 ${SUBAGENT_KINDS.join("|")}` };
             const title = str2("title");
             if (!title) return { ok: false, error: "title \u5FC5\u586B" };
-            const id2 = "sa-" + randomUUID13().slice(0, 8);
+            const id2 = "sa-" + randomUUID14().slice(0, 8);
             const gid = str2("gid");
             appendSubagentRow({ ts: Date.now(), id: id2, kind, title: truncate2(title, 120), parent_sid: str2("parent_sid"), status: "running", registered_at: Date.now(), ...gid ? { gid } : {} }, this.cfg.dataDir);
             return { ok: true, data: { id: id2 } };
@@ -66562,7 +67728,7 @@ ${lines.join("\n")}
                 text: `[\u5B50\u4EE3\u7406\xB7${row.kind}] ${truncate2(row.title, 60)}\uFF5C\u7ED3\u8BBA\uFF1A${truncate2(row.summary ?? "", 120)}\uFF5C\u4EA7\u7269=${row.artifact_path ?? "\u65E0"}\uFF5C${row.id}`,
                 tags: ["\u5B50\u4EE3\u7406", row.kind]
               });
-              appendDispatch({ ts: Date.now(), id: randomUUID13(), tier: "\u968F\u624B\u529E", target: "org-command", session_id: "", status: lr2.ok ? "done" : "failed", receipt: truncate2(`subagent lesson \u56DE\u6D41 \xB7 ${row.id}\uFF1A${lr2.ok ? "\u5DF2\u56DE\u6D41" : `\u5931\u8D25 ${lr2.error}`}`, 160), actor: "system" });
+              appendDispatch({ ts: Date.now(), id: randomUUID14(), tier: "\u968F\u624B\u529E", target: "org-command", session_id: "", status: lr2.ok ? "done" : "failed", receipt: truncate2(`subagent lesson \u56DE\u6D41 \xB7 ${row.id}\uFF1A${lr2.ok ? "\u5DF2\u56DE\u6D41" : `\u5931\u8D25 ${lr2.error}`}`, 160), actor: "system" });
             }
             return { ok: true, data: { id: id2, status: row.status } };
           }
@@ -66600,7 +67766,7 @@ ${lines.join("\n")}
             prompt
           ].join("\n");
           const ack = this.handleCommand(
-            { command_id: `xdr-${randomUUID13()}`, ts: Date.now(), type: "COMMAND_XMSG", payload: { op: "send", dev, text } },
+            { command_id: `xdr-${randomUUID14()}`, ts: Date.now(), type: "COMMAND_XMSG", payload: { op: "send", dev, text } },
             "org-dispatch-remote"
           );
           if (!ack.ok) return { ok: false, error: ack.error ?? "xmsg \u53D1\u9001\u5931\u8D25" };
@@ -66609,7 +67775,7 @@ ${lines.join("\n")}
         // X1：xmsg 状态查询的 HTTP 面（org --remote / ccops 轮询共用；只读非决议类）
         case "xmsg-status": {
           const ack = this.handleCommand(
-            { command_id: `xs-${randomUUID13()}`, ts: Date.now(), type: "COMMAND_XMSG", payload: { op: "status", msg_id: str2("msg_id") } },
+            { command_id: `xs-${randomUUID14()}`, ts: Date.now(), type: "COMMAND_XMSG", payload: { op: "status", msg_id: str2("msg_id") } },
             "org-http"
           );
           if (!ack.ok) return { ok: false, error: ack.error ?? "\u67E5\u8BE2\u5931\u8D25" };
@@ -66662,7 +67828,7 @@ ${lines.join("\n")}
             if (m.ok) {
               const okw = appendDispatch({
                 ts: Date.now(),
-                id: `ovr-${randomUUID13()}`,
+                id: `ovr-${randomUUID14()}`,
                 tier: "\u968F\u624B\u529E",
                 target: `card:${gid}:${str2("entry_id")}`,
                 status: "done",
@@ -67001,7 +68167,7 @@ ${lines.join("\n")}
           }).slice(-30).reverse();
           const receipts = receiptsRows.map((e) => ({
             ...e,
-            consumed: e.status === "done" || e.status === "failed",
+            consumed: e.status === "done" || e.status === "failed" || e.status === "blocked" || e.status === "question",
             // W-DISPATCHFIX 验收③：派单单态同源真活性——claimed（dispatched/running）
             // 行带承接 worker 真态；dead=「失联」（非「在跑」——1119 夜在审假态根治）。
             // queued/终态行不带（无承接者/已收口）。
@@ -67052,7 +68218,7 @@ ${lines.join("\n")}
           const tail2 = Number.isFinite(tailRaw) ? Math.max(1, Math.min(Math.trunc(tailRaw), 100)) : 20;
           const rows = [];
           try {
-            for (const line of readFileSync52(dispatchLogPath(), "utf-8").split("\n")) {
+            for (const line of readFileSync54(dispatchLogPath(), "utf-8").split("\n")) {
               const t = line.trim();
               if (!t) continue;
               try {
@@ -67072,7 +68238,7 @@ ${lines.join("\n")}
           const ids = [...byId.entries()].sort((a, b) => Math.max(...b[1].map((x) => x.ts ?? 0)) - Math.max(...a[1].map((x) => x.ts ?? 0))).slice(0, tail2);
           let auditLines = [];
           try {
-            auditLines = readFileSync52(join64(this.cfg.dataDir, "chain-audit.jsonl"), "utf-8").split("\n").filter((l) => l.trim()).map((l) => {
+            auditLines = readFileSync54(join66(this.cfg.dataDir, "chain-audit.jsonl"), "utf-8").split("\n").filter((l) => l.trim()).map((l) => {
               try {
                 return JSON.parse(l);
               } catch {
@@ -67654,7 +68820,7 @@ ${lines.join("\n")}
       }
       appendDispatch({
         ts: Date.now(),
-        id: randomUUID13(),
+        id: randomUUID14(),
         tier: "\u770B\u95E8\u72D7",
         target: "board-mirror",
         status: "done",
@@ -67792,6 +68958,15 @@ ${lines.join("\n")}
       void this.dispatchWorker({ ...input, queue_replay: dispatchId, retry_of: dispatchId });
     });
   }
+  /** relfix-gateorder：S2 目录锁查询单点（帽满入队分支与主流程锁共用——同活单集/
+   * 归一化/段链排除口径，防两处漂移）。selfId=重放/重入单的自身段链 id：排除自己
+   *（同单段链不是第二张单——T3 语义由「排除」而非「豁免」保住）。活单集=台账收敛
+   * 视图 dispatched/running/queued 三态，零常驻状态。 */
+  anchorLockClash(anchor, selfId) {
+    const normAnchor3 = (p) => p.replace(/\/+$/, "").toLowerCase();
+    const mine = normAnchor3(anchor);
+    return readDispatchLog().find((e) => (e.status === "dispatched" || e.status === "running" || e.status === "queued") && typeof e.project_anchor === "string" && normAnchor3(e.project_anchor) === mine && e.id !== selfId);
+  }
   /** W-DISPATCHFIX 验收④：同 slug 去重闸（dispatchWorker 两调用点共用——全局帽
    * 排队分支[入队前]与主流程[trigger_key 闸后]）。查重域=台账收敛视图（queued 行也
    * 带 slug——入队即锚）∪ 内存队列项兜底。命中→响亮拒收（failed 行记因+
@@ -67807,7 +68982,7 @@ ${lines.join("\n")}
       const orphan = this.headlessOrphanBySlug(slug);
       if (orphan) {
         const msg2 = `\u540C slug \u62D2\u6536\uFF08headless \u5B64\u513F\u5728\u8DD1\uFF09\uFF1Aslug=${slug} \u7684 headless \u5355 ${orphan.id.slice(0, 8)} \u8FDB\u7A0B pid=${orphan.pid} \u4ECD\u6D3B\uFF08\u884C\u6001 ${orphan.status}\u2014\u2014\u884C\u6001\u5F02\u5E38\u4E5F\u4E0D\u653E\u884C\uFF0C\u9632\u540C\u6811\u53CC\u8DD1\uFF09\uFF0C\u786E\u8BA4\u5B64\u513F\u72B6\u6001\uFF08\u6536\u53E3/\u6536\u5272\uFF09\u6216\u6362 --slug \u91CD\u6D3E`;
-        appendDispatch({ ts: Date.now(), id: randomUUID13(), tier, target: "dispatch-gate", status: "failed", receipt: truncate2(msg2, 200), session_id: "", ...anchor ? { project_anchor: anchor } : {}, actor, failure_reason: "logic_error", slug, trigger_key: triggerKey });
+        appendDispatch({ ts: Date.now(), id: randomUUID14(), tier, target: "dispatch-gate", status: "failed", receipt: truncate2(msg2, 200), session_id: "", ...anchor ? { project_anchor: anchor } : {}, actor, failure_reason: "logic_error", slug, trigger_key: triggerKey });
         this.emitChainAudit("dispatch-slug-dup", `\u540C slug \u62D2\u6536\uFF08headless \u5B64\u513F\uFF09\uFF1Aslug=${slug} \u5355 ${orphan.id.slice(0, 8)} pid=${orphan.pid} \u6D3B\uFF08\u884C\u6001 ${orphan.status}\uFF09\u2014\u2014\u672C\u5355\u672A\u6D3E\u53D1`);
         console.warn(`[dispatch] slug-dup-reject(headless-orphan) slug=${slug} pid=${orphan.pid} row=${orphan.id.slice(0, 8)} status=${orphan.status}`);
         return { ok: false, error: msg2, duplicate_of: orphan.id };
@@ -67816,7 +68991,7 @@ ${lines.join("\n")}
     }
     const last = readDispatchLog().find((e) => e.id === dup);
     const msg = `\u540C slug \u5728\u9014\u62D2\u6536\uFF1Aslug=${slug} \u5DF2\u6709\u5728\u9014\u5355 ${dup.slice(0, 8)}\uFF08${last?.status ?? "queued\uFF08\u961F\u5217\u4E2D\uFF09"}\uFF09\u2014\u2014\u540C\u6811\u53CC\u6D3E=\u649E\u8F66\u4E8B\u6545\u6E90\uFF081101 \u5B9A\u6027 P0\uFF09\uFF0C\u7B49\u8BE5\u5355\u7EC8\u6001\u6216\u6362 --slug \u91CD\u6D3E`;
-    appendDispatch({ ts: Date.now(), id: randomUUID13(), tier, target: "dispatch-gate", status: "failed", receipt: truncate2(msg, 200), session_id: "", ...anchor ? { project_anchor: anchor } : {}, actor, failure_reason: "logic_error", slug, trigger_key: triggerKey });
+    appendDispatch({ ts: Date.now(), id: randomUUID14(), tier, target: "dispatch-gate", status: "failed", receipt: truncate2(msg, 200), session_id: "", ...anchor ? { project_anchor: anchor } : {}, actor, failure_reason: "logic_error", slug, trigger_key: triggerKey });
     this.emitChainAudit("dispatch-slug-dup", `\u540C slug \u62D2\u6536\uFF1Aslug=${slug} \u5728\u9014\u5355 ${dup.slice(0, 8)}\u2014\u2014\u672C\u5355\u672A\u6D3E\u53D1\uFF08\u677F\u9762\u96F6\u91CD\u590D\u8BB0\u8D26\uFF09`);
     console.warn(`[dispatch] slug-dup-reject slug=${slug} in_flight=${dup.slice(0, 8)} title=${truncate2(input.title?.trim() || input.prompt.split("\n")[0] || "", 40)}`);
     return { ok: false, error: msg, duplicate_of: dup };
@@ -67830,11 +69005,17 @@ ${lines.join("\n")}
       const cap = workerConcurrencyCap();
       const sg2 = this.slugDupGate(input, "\u6B63\u7ECF\u7ACB\u9879", input.anchor, input.actor?.trim() || "leader", dispatchTriggerKey(input));
       if (sg2) return sg2;
+      if (!input.gid) {
+        const clash = this.anchorLockClash(input.anchor, input.queue_replay);
+        if (clash) {
+          return { ok: false, error: `\u76EE\u5F55\u9501\uFF1A\u951A ${input.anchor} \u5DF2\u6709\u5728\u5236\u6D3E\u5355\uFF08\u5355\u53F7 ${clash.id.slice(0, 8)}\uFF0C${clash.status}\uFF0C${clash.title ? `\u300C${truncate2(clash.title, 30)}\u300D` : "\u89C1\u53F0\u8D26"}\uFF09\u2014\u2014\u540C\u76EE\u5F55\u5E76\u884C\u5199\u4F1A\u4E92\u76F8\u6C61\u67D3\uFF080927 \u574F\u5305\u6559\u8BAD\uFF09\uFF0C\u7B49\u5176\u5B8C\u6210/\u5931\u8D25\u540E\u53EF\u518D\u6D3E\uFF0C\u6216\u6362\u951A\u76EE\u5F55` };
+        }
+      }
       const realActive = this.realActiveManagedCount();
       const poolEmpty = realActive === 0;
-      const dispatchId2 = randomUUID13();
+      const dispatchId2 = input.queue_replay ?? randomUUID14();
       const item = { dispatch_id: dispatchId2, enqueued_at: Date.now(), input: { ...input } };
-      this.dispatchQueueItems = [...this.dispatchQueueItems, item];
+      this.dispatchQueueItems = input.queue_replay ? [item, ...this.dispatchQueueItems.filter((x) => x.dispatch_id !== dispatchId2)] : [...this.dispatchQueueItems.filter((x) => x.dispatch_id !== dispatchId2), item];
       if (!saveDispatchQueue(this.dispatchQueueItems)) console.warn("[dispatch-queue] \u5168\u5C40\u5E3D\u6392\u961F\u843D\u76D8\u5931\u8D25\uFF08\u5185\u5B58\u961F\u5217\u6709\u6548\uFF0C\u91CD\u542F\u8BE5\u5355\u4E22\u5931\uFF09");
       const titleSeg = `\u3010${(input.title?.trim() || input.prompt.split("\n")[0] || "\u65E0\u9898").slice(0, 40)}\u3011`;
       appendDispatch({ ts: Date.now(), id: dispatchId2, tier: "\u6B63\u7ECF\u7ACB\u9879", target: "cap-queue", status: "queued", event: "dispatch-queued", receipt: truncate2(poolEmpty ? `${titleSeg}\u5168\u5C40\u5E3D\u663E\u793A\u89E6\u9876\uFF08${this.activeManagedCount()}/${cap}\uFF09\u4F46\u771F\u6D3B\u6027 worker=0\uFF08\u6C60\u7A7A\u7A97\u2014\u2014\u6B7B\u4F1A\u8BDD\u5360\u4F4D\uFF09\u2014\u2014\u81EA\u52A8\u62C9\u8D77 headless \u6D88\u8D39\u8005` : `${titleSeg}\u5168\u5C40\u5E76\u53D1\u89E6\u9876\uFF08\u771F\u6D3B ${realActive}/${cap}\uFF09\u2014\u2014\u5E2D\u4F4D\u5FD9\u6392\u961F\u7B49\u5F85\u7A7A\u4F4D\uFF08429 \u9650\u6D41\u6CBB\u7406\uFF09`, 200), session_id: "", project_anchor: input.anchor, ...input.actor ? { actor: input.actor } : {}, ...input.slug ? { slug: input.slug } : {}, trigger_key: dispatchTriggerKey(input) });
@@ -67889,21 +69070,19 @@ ${lines.join("\n")}
     if (!anchorSt.isDirectory()) {
       return { ok: false, error: `\u951A\u8DEF\u5F84\u4E0D\u662F\u76EE\u5F55: ${anchor}\uFF08\u662F\u4E2A\u6587\u4EF6\u2014\u2014\u6D3E\u5355\u9700\u8981\u76EE\u5F55\u951A\uFF0C\u8BF7\u6838\u5BF9\u8DEF\u5F84\u62FC\u5199\uFF09` };
     }
-    if (!input.queue_replay && !input.redispatch_of && !input.gid) {
-      const normAnchor3 = (p) => p.replace(/\/+$/, "").toLowerCase();
-      const mine = normAnchor3(anchor);
-      const clash = readDispatchLog().find((e) => (e.status === "dispatched" || e.status === "running" || e.status === "queued") && typeof e.project_anchor === "string" && normAnchor3(e.project_anchor) === mine);
+    if (!input.redispatch_of && !input.gid) {
+      const clash = this.anchorLockClash(anchor, input.queue_replay);
       if (clash) {
         return { ok: false, error: `\u76EE\u5F55\u9501\uFF1A\u951A ${anchor} \u5DF2\u6709\u5728\u5236\u6D3E\u5355\uFF08\u5355\u53F7 ${clash.id.slice(0, 8)}\uFF0C${clash.status}\uFF0C${clash.title ? `\u300C${truncate2(clash.title, 30)}\u300D` : "\u89C1\u53F0\u8D26"}\uFF09\u2014\u2014\u540C\u76EE\u5F55\u5E76\u884C\u5199\u4F1A\u4E92\u76F8\u6C61\u67D3\uFF080927 \u574F\u5305\u6559\u8BAD\uFF09\uFF0C\u7B49\u5176\u5B8C\u6210/\u5931\u8D25\u540E\u53EF\u518D\u6D3E\uFF0C\u6216\u6362\u951A\u76EE\u5F55` };
       }
     }
-    let dispatchId = input.queue_replay ?? randomUUID13();
+    let dispatchId = input.queue_replay ?? randomUUID14();
     if (input.redispatch_of && !input.queue_replay) {
       const root = input.redispatch_of.trim().replace(/#r\d+$/, "");
       if (!root) return { ok: false, error: "redispatch_of \u5FC5\u586B\u539F\u5355 dispatch_id" };
       const prev = readDispatchLog().find((e) => e.id === root);
       if (!prev) return { ok: false, error: `\u91CD\u6295\u539F\u5355\u4E0D\u5B58\u5728: ${input.redispatch_of.slice(0, 8)}\uFF08\u6838\u5BF9\u53F0\u8D26 id\uFF09` };
-      if (prev.status !== "done" && prev.status !== "failed")
+      if (prev.status !== "done" && prev.status !== "failed" && prev.status !== "blocked" && prev.status !== "question")
         return { ok: false, error: `\u539F\u5355 ${root.slice(0, 8)} \u4ECD\u5728\u9014\uFF08${prev.status}\uFF09\uFF0C\u4E0D\u53EF\u91CD\u6295\uFF08\u7B49\u7EC8\u6001\u6216\u5148\u505C\u5355\uFF09` };
       dispatchId = root;
     }
@@ -67920,7 +69099,7 @@ ${lines.join("\n")}
       const dup = findInFlightByTriggerKey(triggerKey);
       if (dup) {
         const msg = `\u5E42\u7B49\u547D\u4E2D\uFF08\u5DF2\u6709\u5728\u9014\u5355 ${dup.slice(0, 8)}\uFF09\uFF1A\u540C trigger_key ${triggerKey} \u5728\u9014\uFF08${(input.title?.trim() || input.prompt.split("\n")[0] || "").slice(0, 40)}\uFF09\uFF0C\u4E8C\u6B21\u6D3E\u5355\u62D2\u7EDD\u2014\u2014\u57DF\u56FE I2 \u5165\u53E3\u5E42\u7B49\uFF1B\u7B49\u8BE5\u5355\u7EC8\u6001\u3001\u6362\u9898\u540D\u91CD\u6D3E\uFF0C\u6216 dispatchIdempotency=off \u56DE\u9000`;
-        appendDispatch({ ts: Date.now(), id: randomUUID13(), tier, target: "dispatch-gate", status: "failed", receipt: truncate2(msg, 200), session_id: "", ...anchor ? { project_anchor: anchor } : {}, actor, failure_reason: "logic_error", trigger_key: triggerKey });
+        appendDispatch({ ts: Date.now(), id: randomUUID14(), tier, target: "dispatch-gate", status: "failed", receipt: truncate2(msg, 200), session_id: "", ...anchor ? { project_anchor: anchor } : {}, actor, failure_reason: "logic_error", trigger_key: triggerKey });
         console.warn(`[dispatch] idempotent-reject trigger_key=${triggerKey} in_flight=${dup.slice(0, 8)} title=${truncate2(input.title?.trim() || input.prompt.split("\n")[0] || "", 40)}`);
         return { ok: false, error: msg, duplicate_of: dup };
       }
@@ -68141,7 +69320,51 @@ ${lines.join("\n")}
         contCardId = null;
       }
     }
-    const taskRefId = input.gid ? input.entry_id ?? contCardId ?? `t-${randomUUID13().slice(0, 8)}` : "";
+    let adoptCard = null;
+    if (input.gid && !input.entry_id && !contCardId) {
+      try {
+        const rawTitle = input.title?.trim() || input.prompt.split("\n")[0].slice(0, 60) || "";
+        const titleKey = rawTitle.replace(/\s+/g, " ").trim().toLowerCase();
+        if (titleKey) {
+          const board = loadBoard(input.gid);
+          const normText = (s2) => (s2 || "").replace(/\s+/g, " ").trim().toLowerCase();
+          const byOldest = (a, b) => Number(a.ts || 0) - Number(b.ts || 0);
+          const pool = board.entries.filter((x) => x.status === "backlog" || x.status === "submitted");
+          const allowDrift = titleKey.length >= 6;
+          const stale = pool.filter((x) => normText(x.text) === titleKey).sort(byOldest)[0] ?? (allowDrift ? board.entries.filter((x) => x.status === "backlog" && (() => {
+            const t = normText(x.text);
+            return t.startsWith(titleKey) && t.length - titleKey.length <= 12;
+          })()).sort(byOldest)[0] : void 0);
+          if (stale) {
+            let prevTerm = null;
+            if (stale.dispatch_id) {
+              const rows = readDispatchLog(void 0, 2e4).filter((r) => r.id === stale.dispatch_id);
+              const last = rows[rows.length - 1];
+              prevTerm = last ? { status: String(last.status || "") } : null;
+            }
+            const adoptable = !stale.dispatch_id || !!(prevTerm && (prevTerm.status === "done" || prevTerm.status === "failed" || prevTerm.status === "blocked" || prevTerm.status === "question"));
+            const ready2 = computeReady(stale, board);
+            if (adoptable && !ready2.ready) {
+              this.emitChainAudit("board-adopt", `\u63A5\u5361\u8DF3\u8FC7\uFF1A${stale.id} \u9898\u540D\u547D\u4E2D\u4F46\u672A\u5C31\u7EEA\uFF08${[...ready2.reasons, ...ready2.gate_reason ? [`gate \u672A\u8FC7: ${ready2.gate_reason}`] : []].join("\uFF1B").slice(0, 120)}\uFF09\u2014\u2014\u5F00\u65B0\u5361\uFF0C\u65E7\u5361\u7559 gate \u5F85\u4EBA`);
+            }
+            if (adoptable && ready2.ready) {
+              const prevDesc = !stale.dispatch_id ? "\u65E0\u6D3E\u5355\u53F2\uFF08\u88F8\u5361\uFF09" : `\u5DF2\u7EC8\u6001\uFF08${prevTerm.status}\uFF09`;
+              const prevNote = stale.note ? stale.note + "\n" : "";
+              adoptCard = {
+                id: stale.id,
+                text: stale.text,
+                // 陈卡原文本保留（接卡不覆写 text——boardlife 误接教训）
+                prevDesc,
+                note: prevNote + `[boardfix \u7EED\u5355\u63A5\u5361 ${(/* @__PURE__ */ new Date()).toLocaleDateString("zh-CN")}] \u65E7\u5355 ${String(stale.dispatch_id || "\u65E0").slice(0, 8)} ${prevDesc}\uFF0C\u672C\u5361\u63A5\u7EED\u5355 ${dispatchId.slice(0, 8)}\u2014\u2014\u4E0D\u53E6\u5F00\u65B0\u5361`
+              };
+            }
+          }
+        }
+      } catch {
+      }
+    }
+    const taskRefId = input.gid ? input.entry_id ?? contCardId ?? adoptCard?.id ?? `t-${randomUUID14().slice(0, 8)}` : "";
+    let claimEntryId = input.entry_id ?? adoptCard?.id;
     const taskRefHead = taskRefId ? `[task_ref:${taskRefId}] [gid:${input.gid}] ${truncate2(input.title?.trim() || input.prompt.split("\n")[0] || "", 60)}
 ` : "";
     const dispatchEngine = (veteran ? this.sessions.get(veteran)?.state.engine : void 0) ?? planned.engine ?? "claude";
@@ -68214,7 +69437,7 @@ ${lines.join("\n")}
         const veteranAlive = veteranSession.state.status === "DONE" && !!veteranAgent && this.agentStreamAlive(veteranSession);
         if (veteranAlive && veteranAgent) {
           const vs2 = veteranSession;
-          const wakeId = randomUUID13();
+          const wakeId = randomUUID14();
           vs2.unacked.push({ id: wakeId, text: dispatchPrompt, ts: Date.now(), hold: "turn" });
           veteranAgent.sendMessage(dispatchPrompt);
           this.transition(vs2.state.session_id, "WORKING", "dispatch");
@@ -68315,47 +69538,12 @@ ${msg2}`);
     appendDispatch({ ts: Date.now(), id: dispatchId, tier, target: sessionId, status: "running", session_id: sessionId, project_anchor: anchor, actor, ...input.slug ? { slug: input.slug } : {}, ...engineFields, generation: dispatchGeneration, trigger_key: triggerKey });
     console.log(`[dispatch] running id=${dispatchId.slice(0, 8)} sid=${sessionId.slice(0, 14)} role=${role}`);
     const receiptRel = /~\/\.cc-deck\/artifacts\/(w-[a-z0-9-]+\.md)/i.exec(input.prompt)?.[1];
-    const receiptPath = receiptRel ? join64(artifactsDir(), receiptRel.split("/").pop() ?? "") : void 0;
+    const receiptPath = receiptRel ? join66(artifactsDir(), receiptRel.split("/").pop() ?? "") : void 0;
     this.pushOpenDispatch(sessionId, { id: dispatchId, tier, gid: input.gid, anchor, actor, ...engineFields, ...receiptPath ? { receiptPath } : {}, ...input.retry_of ? { retry_of: input.retry_of } : {}, ...input.slug ? { slug: input.slug } : {}, generation: dispatchGeneration, ...taskSnapshot ? { task_snapshot: taskSnapshot } : {} });
     if (input.gid) {
-      let claimEntryId = input.entry_id;
-      if (!claimEntryId) {
-        try {
-          const rawTitle = input.title?.trim() || input.prompt.split("\n")[0].slice(0, 60) || "";
-          const titleKey = rawTitle.replace(/\s+/g, " ").trim().toLowerCase();
-          if (titleKey) {
-            const board = loadBoard(input.gid);
-            const normText = (s2) => (s2 || "").replace(/\s+/g, " ").trim().toLowerCase();
-            const byOldest = (a, b) => Number(a.ts || 0) - Number(b.ts || 0);
-            const pool = board.entries.filter((x) => x.status === "backlog" || x.status === "submitted");
-            const allowDrift = titleKey.length >= 6;
-            const stale = pool.filter((x) => normText(x.text) === titleKey).sort(byOldest)[0] ?? (allowDrift ? board.entries.filter((x) => x.status === "backlog" && (() => {
-              const t = normText(x.text);
-              return t.startsWith(titleKey) && t.length - titleKey.length <= 12;
-            })()).sort(byOldest)[0] : void 0);
-            if (stale) {
-              let prevTerm = null;
-              if (stale.dispatch_id) {
-                const rows = readDispatchLog(void 0, 2e4).filter((r) => r.id === stale.dispatch_id);
-                const last = rows[rows.length - 1];
-                prevTerm = last ? { status: String(last.status || "") } : null;
-              }
-              const adoptable = !stale.dispatch_id || !!(prevTerm && (prevTerm.status === "done" || prevTerm.status === "failed"));
-              const ready2 = computeReady(stale, board);
-              if (adoptable && !ready2.ready) {
-                this.emitChainAudit("board-adopt", `\u63A5\u5361\u8DF3\u8FC7\uFF1A${stale.id} \u9898\u540D\u547D\u4E2D\u4F46\u672A\u5C31\u7EEA\uFF08${[...ready2.reasons, ...ready2.gate_reason ? [`gate \u672A\u8FC7: ${ready2.gate_reason}`] : []].join("\uFF1B").slice(0, 120)}\uFF09\u2014\u2014\u5F00\u65B0\u5361\uFF0C\u65E7\u5361\u7559 gate \u5F85\u4EBA`);
-              }
-              if (adoptable && ready2.ready) {
-                claimEntryId = stale.id;
-                const prevDesc = !stale.dispatch_id ? "\u65E0\u6D3E\u5355\u53F2\uFF08\u88F8\u5361\uFF09" : `\u5DF2\u7EC8\u6001\uFF08${prevTerm.status}\uFF09`;
-                const prevNote = stale.note ? stale.note + "\n" : "";
-                upsertBoardEntry(input.gid, { id: stale.id, text: stale.text, note: prevNote + `[boardfix \u7EED\u5355\u63A5\u5361 ${(/* @__PURE__ */ new Date()).toLocaleDateString("zh-CN")}] \u65E7\u5355 ${String(stale.dispatch_id || "\u65E0").slice(0, 8)} ${prevDesc}\uFF0C\u672C\u5361\u63A5\u7EED\u5355 ${dispatchId.slice(0, 8)}\u2014\u2014\u4E0D\u53E6\u5F00\u65B0\u5361` });
-                this.emitChainAudit("board-adopt", `\u91CD\u6D3E\u63A5\u5361\uFF1A${stale.id}\uFF08\u9898\u540D\u5339\u914D backlog \u9648\u5361\uFF0C\u65E7\u5355${prevDesc}\uFF09\u63A5\u7EED\u5355 ${dispatchId.slice(0, 8)}\uFF0Cnote \u7559\u75D5`);
-              }
-            }
-          }
-        } catch {
-        }
+      if (adoptCard && claimEntryId === adoptCard.id) {
+        upsertBoardEntry(input.gid, { id: adoptCard.id, text: adoptCard.text, note: adoptCard.note });
+        this.emitChainAudit("board-adopt", `\u91CD\u6D3E\u63A5\u5361\uFF1A${adoptCard.id}\uFF08\u9898\u540D\u5339\u914D backlog \u9648\u5361\uFF0C\u65E7\u5355${adoptCard.prevDesc}\uFF09\u63A5\u7EED\u5355 ${dispatchId.slice(0, 8)}\uFF0Cnote \u7559\u75D5`);
       }
       if (contCardId) {
         const prevCard = loadBoard(input.gid).entries.find((x) => x.id === contCardId);
@@ -68403,6 +69591,10 @@ ${msg2}`);
         }
         throw new Error(`worktree \u88AB\u4ED6\u5355\u6D3B\u9501\u5360\u7528\uFF08\u539F\u5B50\u8BA4\u9886\u5224\u8D1F\uFF09: ${input.worktree}`);
       }
+    }
+    if (input.gid) {
+      const expectRuleId = this.armExpectationRule({ gid: input.gid, taskRef: contCardId ?? claimEntryId ?? taskRefId, dispatchId, workerSid: sessionId, title: input.title });
+      if (expectRuleId) this.attachExpectationRule(sessionId, dispatchId, expectRuleId);
     }
     return { ok: true, dispatch_id: dispatchId, session_id: sessionId, ...perm ? { permission: { normalized: perm.normalized_mode ?? "", effective: perm.effective_mode, native_mode: perm.native_mode, reason: perm.reason } } : {} };
   }
@@ -68482,7 +69674,7 @@ ${msg2}`);
   buildSinceLastBlock(anchorDir, selfDispatchId) {
     try {
       const all = [];
-      for (const line of readFileSync52(dispatchLogPath(), "utf-8").split("\n")) {
+      for (const line of readFileSync54(dispatchLogPath(), "utf-8").split("\n")) {
         if (!line.trim()) continue;
         try {
           all.push(JSON.parse(line));
@@ -68940,7 +70132,7 @@ ${out}`;
       return { spawned: false, reason: "engine" };
     }
     if (process.env.CCR_HEADLESS_CLAUDE) {
-      if (!existsSync42(process.env.CCR_HEADLESS_CLAUDE)) {
+      if (!existsSync44(process.env.CCR_HEADLESS_CLAUDE)) {
         this.escalateHeadlessFailure(next, trigger, `CCR_HEADLESS_CLAUDE \u8986\u76D6\u4F4D\u4E0D\u5B58\u5728: ${process.env.CCR_HEADLESS_CLAUDE}`);
         return { spawned: false, reason: "bad-override" };
       }
@@ -68952,10 +70144,10 @@ ${out}`;
       }
     }
     const bin = process.env.CCR_HEADLESS_CLAUDE || resolveClaudeCliPath() || "claude";
-    const logDir = join64(this.cfg.dataDir, "headless-workers");
-    const logPath = join64(logDir, `${next.dispatch_id.slice(0, 8)}-${Date.now()}.log`);
+    const logDir = join66(this.cfg.dataDir, "headless-workers");
+    const logPath = join66(logDir, `${next.dispatch_id.slice(0, 8)}-${Date.now()}.log`);
     try {
-      mkdirSync29(logDir, { recursive: true });
+      mkdirSync31(logDir, { recursive: true });
     } catch {
     }
     const cwd = input.worktree || input.anchor;
@@ -68977,11 +70169,11 @@ ${out}`;
         return { spawned: false, reason: "worktree-busy" };
       }
     }
-    const rcPath = join64(logDir, `${next.dispatch_id.slice(0, 8)}.rc`);
+    const rcPath = join66(logDir, `${next.dispatch_id.slice(0, 8)}.rc`);
     const shellCmd = `${JSON.stringify(bin)} -p --dangerously-skip-permissions; __cc_rc=$?; printf '%s' "$__cc_rc" > ${JSON.stringify(rcPath)} 2>/dev/null; exit "$__cc_rc"`;
     try {
       child = spawn6("/bin/sh", ["-c", shellCmd], {
-        cwd: existsSync42(cwd) ? cwd : process.env.HOME || cwd,
+        cwd: existsSync44(cwd) ? cwd : process.env.HOME || cwd,
         detached: true,
         stdio: ["pipe", logFd ?? "ignore", logFd ?? "ignore"],
         env: { ...process.env }
@@ -69007,7 +70199,7 @@ ${out}`;
     if (gid) {
       try {
         const board = loadBoard(gid);
-        const taskRefId = input.entry_id ?? findContCard(board.entries || [], String(input.title || "")) ?? `t-${randomUUID13().slice(0, 8)}`;
+        const taskRefId = input.entry_id ?? findContCard(board.entries || [], String(input.title || "")) ?? `t-${randomUUID14().slice(0, 8)}`;
         const prev = board.entries.find((x) => x.id === taskRefId);
         upsertBoardEntry(gid, prev ? { id: prev.id, text: prev.text, status: "claimed", owner_session: "", dispatch_id: next.dispatch_id, note: `${prev.note ? prev.note + " " : ""}[dispatchfix] \u6C60\u7A7A\u7A97 headless \u6D88\u8D39\uFF08dispatch=${next.dispatch_id.slice(0, 8)}\uFF09` } : { id: taskRefId, text: input.title?.trim() || input.prompt.split("\n")[0].slice(0, 60), status: "claimed", owner_session: "", dispatch_id: next.dispatch_id });
         this.emitBoard(gid);
@@ -69070,7 +70262,7 @@ ${out}`;
    * handler 直读 code 用不上它；重启后（handler 不在）这是 exit 语义唯一证据。 */
   readHeadlessRc(dispatchId) {
     try {
-      const raw = readFileSync52(join64(this.cfg.dataDir, "headless-workers", `${dispatchId.slice(0, 8)}.rc`), "utf-8").trim();
+      const raw = readFileSync54(join66(this.cfg.dataDir, "headless-workers", `${dispatchId.slice(0, 8)}.rc`), "utf-8").trim();
       if (raw === "" || !/^\d+$/.test(raw)) return void 0;
       return Number(raw);
     } catch {
@@ -69213,11 +70405,11 @@ ${out}`;
       if (!terminalIds.size) return 0;
       for (const name of readdirSync17(wtRoot)) {
         if (!name.includes("cc-deck-w")) continue;
-        const dir = join64(wtRoot, name);
-        const p = join64(dir, ".cc-deck-lock");
-        if (!existsSync42(p)) continue;
+        const dir = join66(wtRoot, name);
+        const p = join66(dir, ".cc-deck-lock");
+        if (!existsSync44(p)) continue;
         try {
-          const lock = JSON.parse(readFileSync52(p, "utf-8"));
+          const lock = JSON.parse(readFileSync54(p, "utf-8"));
           if (!lock.dispatch_id || !terminalIds.has(lock.dispatch_id)) continue;
           if (worktreeDirty(dir)) continue;
           rmSync9(p, { force: true });
@@ -69235,7 +70427,7 @@ ${out}`;
   // 判据统一走 backoffUntilOf 合并读（内存 ∨ 持久侧账）。
   rateLimitBackoffPersisted = /* @__PURE__ */ new Map();
   rlBackoffPath() {
-    return join64(this.cfg.dataDir, "rate-limit-backoff.json");
+    return join66(this.cfg.dataDir, "rate-limit-backoff.json");
   }
   persistRateLimitBackoff(sid, until, streak) {
     try {
@@ -69245,13 +70437,13 @@ ${out}`;
       for (const [k3, v] of this.rateLimitBackoffPersisted) {
         if (v.until > Date.now()) obj[k3] = v;
       }
-      writeFileSync31(this.rlBackoffPath(), JSON.stringify(obj), "utf-8");
+      writeFileSync33(this.rlBackoffPath(), JSON.stringify(obj), "utf-8");
     } catch {
     }
   }
   loadRateLimitBackoff() {
     try {
-      const raw = JSON.parse(readFileSync52(this.rlBackoffPath(), "utf-8"));
+      const raw = JSON.parse(readFileSync54(this.rlBackoffPath(), "utf-8"));
       const now = Date.now();
       for (const [sid, v] of Object.entries(raw)) {
         if (v && typeof v.until === "number" && v.until > now) {
@@ -69278,7 +70470,7 @@ ${out}`;
     return this.dispatchQueueItems.length;
   }
   enqueueCapDispatch(input, g2, tier, anchor, actor, engineFields) {
-    const dispatchId = input.queue_replay ?? randomUUID13();
+    const dispatchId = input.queue_replay ?? randomUUID14();
     const enqueuedAt = Date.now();
     const item = { dispatch_id: dispatchId, enqueued_at: enqueuedAt, input: { ...input } };
     if (this.dispatchQueueItems.length >= 200) {
@@ -69603,25 +70795,25 @@ ${out}`;
   // 但未实现——闸从未落任何账）。boot 由 recoverPendingReceiptChecks 补跑（TTL 10min：
   // 过期单不再报——超过窗的旧单人工核，防重启风暴后陈账轰炸）
   pendingReceiptChecksPath() {
-    return join64(this.cfg.dataDir, "pending-receipt-checks.json");
+    return join66(this.cfg.dataDir, "pending-receipt-checks.json");
   }
   loadPendingReceiptChecks() {
     try {
-      return JSON.parse(readFileSync52(this.pendingReceiptChecksPath(), "utf-8"));
+      return JSON.parse(readFileSync54(this.pendingReceiptChecksPath(), "utf-8"));
     } catch {
       return [];
     }
   }
   savePendingReceiptChecks(list) {
     try {
-      writeFileSync31(this.pendingReceiptChecksPath(), JSON.stringify(list), "utf-8");
+      writeFileSync33(this.pendingReceiptChecksPath(), JSON.stringify(list), "utf-8");
     } catch {
     }
   }
   runReceiptCheck(entry) {
     try {
       const artsDir = artifactsDir();
-      const precise = !!entry.receiptPath && existsSync42(entry.receiptPath);
+      const precise = !!entry.receiptPath && existsSync44(entry.receiptPath);
       if (precise) {
         if (this.receiptTailLineOk(entry.receiptPath)) {
           try {
@@ -69665,7 +70857,7 @@ ${out}`;
         this.notifyLeaderSystem(`dispatch ${entry.id.slice(0, 8)} \u56DE\u6267\u5728\u4F46\u5C3E\u884C\u4E0D\u5408\u89C4\uFF08\u7F3A\u519B\u89C4\u884C\uFF09\u2014\u2014\u5DF2\u50AC\u4FEE\uFF0C\u5361\u7559\u539F\u6001`);
         return;
       }
-      const hit = !entry.receiptPath ? existsSync42(artsDir) && readdirSync17(artsDir).some((f) => f.startsWith("w-") && f.endsWith(".md")) : false;
+      const hit = !entry.receiptPath ? existsSync44(artsDir) && readdirSync17(artsDir).some((f) => f.startsWith("w-") && f.endsWith(".md")) : false;
       if (!hit) {
         this.upsertNotification("system", `receipt-gate-${entry.id}`, this.leaderId ?? "leaderless", {
           title: "\u6536\u53E3\u65E0\u56DE\u6267",
@@ -69777,7 +70969,7 @@ ${out}`;
       if (priorRoundGids === null) {
         priorRoundGids = /* @__PURE__ */ new Set();
         try {
-          const raw = readFileSync52(join64(orgDir(), "headcount-trim-journal.ndjson"), "utf-8");
+          const raw = readFileSync54(join66(orgDir(), "headcount-trim-journal.ndjson"), "utf-8");
           for (const line of raw.split("\n")) {
             const t = line.trim();
             if (!t) continue;
@@ -69859,12 +71051,12 @@ ${out}`;
     if (!opts?.dryRun && totalTrimmed > 0) {
       try {
         const d2 = orgDir();
-        mkdirSync29(d2, { recursive: true });
-        writeFileSync31(join64(d2, "headcount-trim-report.json"), JSON.stringify({ ts: now, groups }, null, 2) + "\n", "utf-8");
+        mkdirSync31(d2, { recursive: true });
+        writeFileSync33(join66(d2, "headcount-trim-report.json"), JSON.stringify({ ts: now, groups }, null, 2) + "\n", "utf-8");
       } catch {
       }
       for (const x of groups) {
-        appendJournal(join64(orgDir(), "headcount-trim-journal.ndjson"), { ts: now, gid: x.gid, name: x.name, before: x.before, after: x.after, trimmed: x.trimmed, via: opts?.viaConfirm ? "confirm" : opts?.auto ? "auto" : opts?.onlyGid ? "capacity" : "manual", ...opts?.keepIdleMs ? { keep_idle_ms: opts.keepIdleMs } : {} });
+        appendJournal(join66(orgDir(), "headcount-trim-journal.ndjson"), { ts: now, gid: x.gid, name: x.name, before: x.before, after: x.after, trimmed: x.trimmed, via: opts?.viaConfirm ? "confirm" : opts?.auto ? "auto" : opts?.onlyGid ? "capacity" : "manual", ...opts?.keepIdleMs ? { keep_idle_ms: opts.keepIdleMs } : {} });
         console.log(`[headcount-trim] ${x.name}: ${x.before} \u2192 ${x.after} \u5E2D\uFF08\u88C1 ${x.trimmed.length}\uFF09`);
       }
       this.upsertNotification("system", `headcount-trim-${now}`, String(now), {
@@ -69965,6 +71157,7 @@ ${out}`;
   // 正交：他组标记与归属不误伤）。unacked 即弃（中断语义，防复活后看门狗恢复重放挂起前的旧指令）
   retireSession(s, gid, mode) {
     this.haltSessionStream(s);
+    s.state.sleep_s2 = void 0;
     if (mode === "parked") {
       s.state.org_parked = gid;
     } else if (mode === "disbanded") {
@@ -70336,10 +71529,10 @@ ${out}`;
   // 事故即达 PM）。offset 内存记忆（重启重放容忍重复审计行，通知靠 stableKey 去重）。
   harvestViolationOffset = 0;
   harvestViolationScan() {
-    const p = join64(this.cfg.dataDir, "harvest-violations.ndjson");
+    const p = join66(this.cfg.dataDir, "harvest-violations.ndjson");
     let raw;
     try {
-      raw = readFileSync52(p, "utf-8");
+      raw = readFileSync54(p, "utf-8");
     } catch {
       return;
     }
@@ -70640,7 +71833,7 @@ ${out}`;
       lane === "ended" ? `\u770B\u95E8\u72D7\u63A5\u7BA1\uFF1A\u4F1A\u8BDD\u6D41\u5DF2\u65AD\u5F00\u4E14 ${Math.round(stalled / 6e4)} \u5206\u949F\u65E0\u8FDB\u5C55\uFF08\u72B6\u6001\u672A\u6536\u5C3E\uFF09\uFF0C\u6B63\u5728\u81EA\u52A8\u6062\u590D` : `\u770B\u95E8\u72D7\u63A5\u7BA1\uFF1A\u4F1A\u8BDD\u6D41\u5DF2 ${Math.round(stalled / 6e4)} \u5206\u949F\u65E0\u8FDB\u5C55\uFF08\u8FDB\u7A0B\u6811 CPU \u7A7A\u95F2\u786E\u8BA4\uFF09\uFF0C\u6B63\u5728\u81EA\u52A8\u6062\u590D`
     );
     const takeoverReceipt = truncate2(lane === "ended" ? `\u770B\u95E8\u72D7\u63A5\u7BA1\uFF1A\u6D41\u5DF2\u65AD\u5F00 ${Math.round(stalled / 6e4)} \u5206\u949F\u65E0\u8FDB\u5C55\uFF0C\u81EA\u52A8\u6062\u590D` : `\u770B\u95E8\u72D7\u63A5\u7BA1\uFF1A${Math.round(stalled / 6e4)} \u5206\u949F\u65E0\u8FDB\u5C55\uFF08CPU \u7A7A\u95F2\u786E\u8BA4\uFF09\uFF0C\u6740\u6811\u6062\u590D`, 200);
-    const takeoverId = randomUUID13();
+    const takeoverId = randomUUID14();
     appendDispatch({
       ts: Date.now(),
       id: takeoverId,
@@ -70669,7 +71862,7 @@ ${out}`;
         );
         this.notifyConfirm(sid, `\u4F1A\u8BDD\u300C${s.state.title || sid.slice(0, 8)}\u300D\u6D41\u4E2D\u65AD\uFF0C\u81EA\u52A8\u6062\u590D\u5DF2\u8FBE\u4E0A\u9650\uFF0C\u8BF7\u624B\u52A8\u5904\u7406`);
         const gaveUpReceipt = truncate2(`\u770B\u95E8\u72D7\uFF1A1 \u5C0F\u65F6\u5185\u81EA\u6108 ${s.wd.recoveries.length} \u6B21\u8FBE\u4E0A\u9650\uFF0C\u505C\u6B62\u81EA\u52A8\u5E72\u9884`, 200);
-        const gaveUpId = randomUUID13();
+        const gaveUpId = randomUUID14();
         appendDispatch({
           ts: Date.now(),
           id: gaveUpId,
@@ -70866,14 +72059,14 @@ ${experienceBlock}
 
 // src/ws-server.ts
 import { createServer } from "node:http";
-import { randomUUID as randomUUID15 } from "node:crypto";
-import { readFileSync as readFileSync60, writeFileSync as writeFileSync36, mkdirSync as mkdirSync34, existsSync as existsSync47, readdirSync as readdirSync23, statSync as statSync24, rmSync as rmSync11 } from "node:fs";
-import { join as join72, dirname as dirname17, sep as sep8 } from "node:path";
+import { randomUUID as randomUUID16 } from "node:crypto";
+import { readFileSync as readFileSync64, writeFileSync as writeFileSync39, mkdirSync as mkdirSync36, existsSync as existsSync49, readdirSync as readdirSync24, statSync as statSync25, rmSync as rmSync11 } from "node:fs";
+import { join as join76, dirname as dirname17, sep as sep8 } from "node:path";
 import { homedir as homedir26, networkInterfaces as networkInterfaces2 } from "node:os";
 
 // src/recall.ts
-import { closeSync as closeSync6, openSync as openSync6, readFileSync as readFileSync53, readdirSync as readdirSync18, readSync as readSync5, statSync as statSync19 } from "node:fs";
-import { join as join65 } from "node:path";
+import { closeSync as closeSync6, openSync as openSync6, readFileSync as readFileSync55, readdirSync as readdirSync18, readSync as readSync5, statSync as statSync19 } from "node:fs";
+import { join as join67 } from "node:path";
 var RECALL_KINDS = ["session", "card", "dispatch", "receipt"];
 var RECALL_DISPATCH_MAX = 5e4;
 function clip2(s, n) {
@@ -70910,10 +72103,10 @@ function buildCtx(sessions) {
   const dir = orgDir();
   const boards = [];
   try {
-    for (const f of readdirSync18(join65(dir, "boards"))) {
+    for (const f of readdirSync18(join67(dir, "boards"))) {
       if (!f.endsWith(".json")) continue;
       try {
-        const raw = JSON.parse(readFileSync53(join65(dir, "boards", f), "utf-8"));
+        const raw = JSON.parse(readFileSync55(join67(dir, "boards", f), "utf-8"));
         if (Array.isArray(raw.entries)) {
           boards.push({ gid: f.replace(/\.json$/, ""), entries: raw.entries });
         }
@@ -70930,7 +72123,7 @@ function buildCtx(sessions) {
   const dispatches = readDispatchLogFile(dir, RECALL_DISPATCH_MAX);
   try {
     const byId = new Map(dispatches.map((d2) => [d2.id, d2]));
-    const raw = readFileSync53(join65(dir, "dispatch-log.ndjson"), "utf-8");
+    const raw = readFileSync55(join67(dir, "dispatch-log.ndjson"), "utf-8");
     const seen = /* @__PURE__ */ new Set();
     for (const line of raw.split("\n")) {
       const t = line.trim();
@@ -70959,7 +72152,7 @@ function summaryOfDispatch(d2) {
   return clip2(`${d2.title || d2.id}\uFF08${d2.status}\uFF0C\u627F\u63A5 ${String(d2.session_id).slice(0, 8)}\uFF09`, 80);
 }
 function summaryOfReceipt(fileName) {
-  const head = readHead(join65(artifactsDir(), fileName));
+  const head = readHead(join67(artifactsDir(), fileName));
   if (!head) return clip2(fileName, 80);
   const lines = head.split("\n").map((l) => l.trim());
   const h = lines.find((l) => l.startsWith("# "))?.replace(/^#\s+/, "");
@@ -71038,7 +72231,7 @@ function resolveDispatch(id2, ctx) {
   if (slug) {
     const f = `w-${slug}.md`;
     try {
-      statSync19(join65(artifactsDir(), f));
+      statSync19(join67(artifactsDir(), f));
       related.push(refOfReceipt(f));
     } catch {
     }
@@ -71049,7 +72242,7 @@ function resolveReceipt(id2, ctx) {
   const f = receiptFileNameOf(id2);
   if (!f) return null;
   try {
-    statSync19(join65(artifactsDir(), f));
+    statSync19(join67(artifactsDir(), f));
   } catch {
     return null;
   }
@@ -71073,7 +72266,7 @@ function detectKind(id2, ctx) {
   const f = receiptFileNameOf(id2);
   if (f) {
     try {
-      statSync19(join65(artifactsDir(), f));
+      statSync19(join67(artifactsDir(), f));
       return "receipt";
     } catch {
     }
@@ -71106,11 +72299,11 @@ function recallResolve(id2, opts) {
 }
 
 // src/design-docs.ts
-import { readFileSync as readFileSync54, readdirSync as readdirSync19, statSync as statSync20 } from "node:fs";
-import { join as join66, resolve as resolve10, sep as sep7 } from "node:path";
+import { readFileSync as readFileSync56, readdirSync as readdirSync19, statSync as statSync20 } from "node:fs";
+import { join as join68, resolve as resolve10, sep as sep7 } from "node:path";
 var DESIGN_DIR_SEGMENTS = ["docs", "system-design"];
 function designDir(webRoot) {
-  return join66(webRoot, ...DESIGN_DIR_SEGMENTS);
+  return join68(webRoot, ...DESIGN_DIR_SEGMENTS);
 }
 var DESIGN_EXT_RE = /\.(html|json|png|svg)$/i;
 var listCache = /* @__PURE__ */ new Map();
@@ -71124,7 +72317,7 @@ function dirFingerprint(dir) {
       return;
     }
     for (const name of entries.sort()) {
-      const p = join66(d2, name);
+      const p = join68(d2, name);
       try {
         const st2 = statSync20(p);
         parts.push(`${name}:${st2.mtimeMs}:${st2.size}:${st2.isDirectory()}`);
@@ -71138,7 +72331,7 @@ function dirFingerprint(dir) {
 }
 function readTitle(file, fallback) {
   try {
-    const head = readFileSync54(file, { encoding: "utf8", flag: "r" }).slice(0, 24576);
+    const head = readFileSync56(file, { encoding: "utf8", flag: "r" }).slice(0, 24576);
     const m = head.match(/<title>([^<]{1,120})<\/title>/i);
     const t = m?.[1]?.trim();
     return t || fallback;
@@ -71164,7 +72357,7 @@ function listDesignDocs(webRoot) {
   const groups = [{ dir: root, group: "\u5168\u5C40" }];
   try {
     for (const name of readdirSync19(root).sort()) {
-      const p = join66(root, name);
+      const p = join68(root, name);
       try {
         if (statSync20(p).isDirectory()) groups.push({ dir: p, group: name });
       } catch {
@@ -71186,7 +72379,7 @@ function listDesignDocs(webRoot) {
       list.push({
         path: "/design/" + relSegs.map(encodeURIComponent).join("/"),
         group,
-        title: readTitle(join66(dir, f), f.replace(/\.html$/i, "")),
+        title: readTitle(join68(dir, f), f.replace(/\.html$/i, "")),
         tags: tokenize([...relSegs])
       });
     }
@@ -71210,17 +72403,17 @@ function resolveDesignFile(webRoot, relPath) {
 }
 
 // src/devices.ts
-import { readFileSync as readFileSync55, mkdirSync as mkdirSync30 } from "node:fs";
-import { join as join67 } from "node:path";
+import { readFileSync as readFileSync57, mkdirSync as mkdirSync32 } from "node:fs";
+import { join as join69 } from "node:path";
 import { createHash as createHash5 } from "node:crypto";
 var MAX_DEVICES = 12;
 var RETAIN_MS = 30 * 24 * 36e5;
 function devicesPath(dataDir3) {
-  return join67(dataDir3, "relay-devices.json");
+  return join69(dataDir3, "relay-devices.json");
 }
 function readDevices(dataDir3) {
   try {
-    const raw = JSON.parse(readFileSync55(devicesPath(dataDir3), "utf-8"));
+    const raw = JSON.parse(readFileSync57(devicesPath(dataDir3), "utf-8"));
     return Array.isArray(raw.devices) ? raw.devices.filter((d2) => d2 && typeof d2.id === "string") : [];
   } catch {
     return [];
@@ -71248,7 +72441,7 @@ function touchDevice(dataDir3, ua, devName) {
   }
   const kept2 = list.filter((d2) => now - d2.last_seen < RETAIN_MS).sort((a, b) => b.last_seen - a.last_seen).slice(0, MAX_DEVICES);
   try {
-    mkdirSync30(dataDir3, { recursive: true });
+    mkdirSync32(dataDir3, { recursive: true });
     atomicWriteJson(devicesPath(dataDir3), JSON.stringify({ devices: kept2 }, null, 2) + "\n");
   } catch {
   }
@@ -71258,83 +72451,349 @@ function listDevices(dataDir3, onlineIds) {
   return readDevices(dataDir3).map((d2) => ({ ...d2, online: onlineIds ? onlineIds.has(d2.id) : void 0 })).sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || b.last_seen - a.last_seen);
 }
 
-// src/wakeup-api.ts
-var svc = null;
-function setWakeupService(s) {
-  svc = s;
-}
-function getWakeupService() {
-  return svc;
-}
-var SESSION_STATUSES = /* @__PURE__ */ new Set(["WORKING", "WAITING", "ERROR", "DONE"]);
-var BOARD_STATUSES = /* @__PURE__ */ new Set(["planned", "backlog", "claimed", "submitted", "ready_to_install", "done"]);
-function armWakeupFromHttp(p) {
-  const title = typeof p.title === "string" ? p.title.trim() : "";
-  const body = typeof p.body === "string" ? p.body.trim() : "";
-  const createdBy = typeof p.createdBy === "string" && p.createdBy.trim() ? p.createdBy.trim().slice(0, 64) : "http";
-  if (!title || !body) return { ok: false, error: "title/body \u5FC5\u586B" };
-  const pr2 = p.predicate;
-  if (!pr2 || typeof pr2 !== "object") return { ok: false, error: "predicate \u5FC5\u586B" };
-  const o = pr2;
-  let predicate;
-  if (o.kind === "session_status") {
-    const status = typeof o.status === "string" ? o.status : "";
-    if (!SESSION_STATUSES.has(status)) return { ok: false, error: `session_status.status \u5FC5\u987B\u662F ${[...SESSION_STATUSES].join("/")}` };
-    predicate = {
-      kind: "session_status",
-      status,
-      ...typeof o.sessionId === "string" && o.sessionId ? { sessionId: o.sessionId.slice(0, 64) } : {},
-      ...o.external === true ? { external: true } : {}
-    };
-  } else if (o.kind === "board_entry_status") {
-    const status = typeof o.status === "string" ? o.status : "";
-    if (!BOARD_STATUSES.has(status)) return { ok: false, error: `board_entry_status.status \u5FC5\u987B\u662F ${[...BOARD_STATUSES].join("/")}` };
-    predicate = {
-      kind: "board_entry_status",
-      status,
-      ...typeof o.textIncludes === "string" && o.textIncludes ? { textIncludes: o.textIncludes.slice(0, 64) } : {}
-    };
-  } else if (o.kind === "notification_pending") {
-    const n = Number(o.minCount);
-    if (!Number.isInteger(n) || n < 1 || n > 1e3) return { ok: false, error: "notification_pending.minCount \u987B\u4E3A 1..1000 \u6574\u6570" };
-    predicate = { kind: "notification_pending", minCount: n };
-  } else {
-    return { ok: false, error: "predicate.kind \u5FC5\u987B\u662F session_status|board_entry_status|notification_pending" };
-  }
-  const numField = (v) => {
-    const n = Number(v);
-    return Number.isFinite(n) && n >= 0 ? n : void 0;
-  };
-  const triggerAfterMs = numField(p.triggerAfterMs);
-  const expiresInMs = numField(p.expiresInMs);
-  const expiresAt = numField(p.expiresAt);
+// src/firstboot-check.ts
+import { closeSync as closeSync7, openSync as openSync7, readdirSync as readdirSync20, readFileSync as readFileSync59, readSync as readSync6, statSync as statSync21 } from "node:fs";
+import { join as join71 } from "node:path";
+
+// src/storage/status.ts
+init_read_mode();
+init_sqlite();
+init_session_write();
+import { basename as basename6 } from "node:path";
+function storageStatus() {
+  const readMode = currentReadMode();
+  const degraded = lastSqliteDegradation();
+  const driver = readMode === "json" ? "json-mode" : loadSqliteDriver().ok ? "ok" : "failed";
+  const envApplied = appliedRelayEnvFile();
   return {
-    ok: true,
-    rule: {
-      predicate,
-      title: title.slice(0, 120),
-      body: body.slice(0, 500),
-      createdBy,
-      ...typeof p.level === "string" && p.level ? { level: p.level.slice(0, 16) } : {},
-      ...triggerAfterMs !== void 0 ? { triggerAfterMs } : {},
-      ...expiresInMs !== void 0 ? { expiresInMs } : {},
-      ...expiresAt !== void 0 ? { expiresAt } : {}
-    }
+    readMode,
+    effectiveReadMode: degraded === null && driver !== "failed" ? readMode : "json",
+    driver,
+    degraded: degraded === null ? null : { ...degraded, reason: degraded.reason.length > 160 ? `${degraded.reason.slice(0, 160)}\u2026` : degraded.reason },
+    writeMode: sessionWriteMode(),
+    sessionImport: process.env.CCR_SESSION_IMPORT === "off" ? "off" : "on",
+    bootFrom: bootFromMode(),
+    envFile: { file: envApplied.file ? basename6(envApplied.file) : "", keys: envApplied.keys }
   };
+}
+
+// src/exit-marker.ts
+import { readFileSync as readFileSync58, writeFileSync as writeFileSync34 } from "node:fs";
+import { join as join70 } from "node:path";
+var prevFile = (dataDir3) => join70(dataDir3, "relay-boot-prev.json");
+var curFile = (dataDir3) => join70(dataDir3, "relay-boot-cur.json");
+var cleanFile = (dataDir3) => join70(dataDir3, "relay-clean-exit.json");
+function readMark(p) {
+  try {
+    const j2 = JSON.parse(readFileSync58(p, "utf8"));
+    if (j2 && Number.isFinite(j2.at) && j2.at > 0 && Number.isFinite(j2.pid)) return { pid: j2.pid, at: j2.at };
+  } catch {
+  }
+  return null;
+}
+function writeMark(p, mark) {
+  try {
+    writeFileSync34(p, JSON.stringify(mark));
+  } catch {
+  }
+}
+function rotateBootMarkers(dataDir3, now = Date.now()) {
+  const cur = readMark(curFile(dataDir3));
+  if (cur) writeMark(prevFile(dataDir3), cur);
+  writeMark(curFile(dataDir3), { pid: process.pid, at: now });
+}
+function writeCleanExit(dataDir3, now = Date.now()) {
+  writeMark(cleanFile(dataDir3), { pid: process.pid, at: now });
+}
+function readRunExitEvidence(dataDir3) {
+  const prev = readMark(prevFile(dataDir3));
+  if (!prev) return null;
+  const clean = readMark(cleanFile(dataDir3));
+  const abnormal = !clean || clean.at < prev.at;
+  return {
+    prevBootAt: prev.at,
+    lastCleanExitAt: clean ? clean.at : null,
+    abnormal,
+    abnormalBootAt: abnormal ? prev.at : null
+  };
+}
+
+// src/firstboot-check.ts
+function verdictOf(path6, maxBytes) {
+  let size = 0;
+  try {
+    size = statSync21(path6).size;
+  } catch {
+    return { state: "missing" };
+  }
+  if (size > maxBytes) return { state: "skipped", size };
+  try {
+    JSON.parse(readFileSync59(path6, "utf8"));
+    return { state: "ok" };
+  } catch {
+    return { state: "bad", size, error: "\u89E3\u6790\u5931\u8D25\u6216\u4E0D\u53EF\u8BFB" };
+  }
+}
+function readHeader(path6, bytes) {
+  let fd2 = null;
+  try {
+    if (statSync21(path6).size < bytes) return null;
+    fd2 = openSync7(path6, "r");
+    const buf = Buffer.alloc(bytes);
+    const n = readSync6(fd2, buf, 0, bytes, 0);
+    return n === bytes ? buf : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd2 !== null) {
+      try {
+        closeSync7(fd2);
+      } catch {
+      }
+    }
+  }
+}
+function scanNdjson(path6, maxBytes) {
+  let size = 0;
+  try {
+    size = statSync21(path6).size;
+  } catch {
+    return { state: "missing" };
+  }
+  if (size > maxBytes) return { state: "skipped", size };
+  let badLines = 0, firstBadLine = 0, lineNo = 0;
+  try {
+    const text = readFileSync59(path6, "utf8");
+    for (const line of text.split("\n")) {
+      lineNo++;
+      const t = line.trim();
+      if (!t) continue;
+      try {
+        JSON.parse(t);
+      } catch {
+        badLines++;
+        if (!firstBadLine) firstBadLine = lineNo;
+      }
+    }
+  } catch {
+    return { state: "bad", size, error: "\u8BFB\u53D6\u5931\u8D25\uFF08\u635F\u574F\u6216\u4E0D\u53EF\u8BFB\uFF09" };
+  }
+  return badLines > 0 ? { state: "bad", size, error: `${badLines} \u884C\u635F\u574F\uFF08\u9996\u4E2A\uFF1A\u7B2C ${firstBadLine} \u884C\uFF09` } : { state: "ok", size };
+}
+function mb2(n) {
+  return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${n}B`;
+}
+function fmtAt(at) {
+  if (!at) return "\u2014";
+  const d2 = new Date(at);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d2.getFullYear()}-${p(d2.getMonth() + 1)}-${p(d2.getDate())} ${p(d2.getHours())}:${p(d2.getMinutes())}:${p(d2.getSeconds())}`;
+}
+function groupVerdict(base, files, maxBytes) {
+  const bad = [], skipped = [];
+  for (const f of files) {
+    const v = f.endsWith(".ndjson") ? scanNdjson(join71(base, f), maxBytes) : verdictOf(join71(base, f), maxBytes);
+    if (v.state === "bad") bad.push(`${f}\uFF08${"error" in v ? v.error : "?"}\uFF09`);
+    else if (v.state === "skipped") skipped.push(`${f}\uFF08${mb2(v.size)} \u8D85\u5E3D\uFF09`);
+  }
+  return { bad, skipped };
+}
+function runFirstbootCheck(input) {
+  const now = input.now ?? Date.now();
+  const maxBytes = input.maxScanBytes ?? 256 * 1024 * 1024;
+  const { dataDir: dataDir3, orgDir: orgDir2 } = input;
+  const storage = input.storage ?? storageStatus();
+  const checks = [];
+  const fresh = isFreshInstall(dataDir3);
+  {
+    const kv2 = `\u8BFB\u6863 ${storage.readMode} \xB7 \u5B9E\u6548 ${storage.effectiveReadMode} \xB7 \u9A71\u52A8 ${storage.driver} \xB7 \u5199\u6863 ${storage.writeMode} \xB7 \u5BFC\u5165 ${storage.sessionImport} \xB7 boot \u8BFB\u6E90 ${storage.bootFrom}` + (storage.envFile.file ? ` \xB7 env \u6587\u4EF6 ${storage.envFile.file}\uFF08${storage.envFile.keys.length} \u952E\uFF09` : " \xB7 \u65E0 env \u6587\u4EF6");
+    if (storage.effectiveReadMode === "json" && storage.readMode !== "json") {
+      const reason = storage.degraded ? storage.degraded.reason.replace(/\/(?:[\w.\-]+\/)+[\w.\-]*/g, "<path>") : "";
+      checks.push({
+        id: "storage-mode",
+        level: "red",
+        title: "\u5B58\u50A8\u5DF2\u964D\u7EA7\uFF1ASQLite \u4E0D\u53EF\u7528\uFF0C\u8BFB\u5199\u5B9E\u6548\u843D json \u6863",
+        detail: kv2 + (reason ? ` \xB7 \u964D\u7EA7\u539F\u56E0\uFF1A${reason}` : ""),
+        advice: storage.readMode === "shadow" ? "shadow \u6863\u8BFB\u503C\u672C\u5C31\u4EE5 json \u4E3A\u51C6\uFF08\u884C\u4E3A\u4E0D\u53D7\u964D\u7EA7\u5F71\u54CD\uFF09\uFF1BSQLite \u6062\u590D\u9700\u67E5\u9A71\u52A8/ABI \u9519\u914D\uFF0C\u91CD\u542F\u4E0D\u5FC5\u7136\u4FEE\u590D" : "\u5EFA\u8BAE\u91CD\u542F relay \u5C1D\u8BD5\u6062\u590D SQLite\uFF1B\u53CD\u590D\u51FA\u73B0\u67E5 embedded-relay.log \u7684 [read-mode]/[storage-boot] \u884C\uFF08\u5E38\u89C1\uFF1Asqlite \u9A71\u52A8\u4E0E node \u6863\u4F4D\u9519\u914D\uFF09"
+      });
+    } else if (storage.readMode === "json") {
+      checks.push({
+        id: "storage-mode",
+        level: "warn",
+        title: "\u8BFB\u6863\u663E\u5F0F\u9489\u5728 json\uFF08\u56DE\u9000\u6863\uFF09",
+        detail: kv2,
+        advice: "\u5982\u975E\u523B\u610F\u56DE\u9000\uFF0C\u79FB\u9664 CCR_STORAGE_READ_MODE=json \u540E\u91CD\u542F relay \u5373\u56DE sqlite \u4E3B\u6863"
+      });
+    } else {
+      checks.push({ id: "storage-mode", level: "ok", title: storage.readMode === "shadow" ? "\u5B58\u50A8\u5F71\u5B50\u6BD4\u5BF9\u671F\uFF08\u8FD4\u56DE\u503C\u4EE5 json \u4E3A\u51C6\uFF0C\u5DEE\u5F02\u53EA\u62A5\u544A\uFF09" : "\u5B58\u50A8\u4E3B\u6863 sqlite \u6B63\u5E38", detail: kv2 });
+    }
+  }
+  if (storage.readMode !== "json") {
+    const dbPath = join71(dataDir3, "cc-deck.sqlite3");
+    const header = readHeader(dbPath, 16);
+    const magicOk = header !== null && header.toString("latin1").startsWith("SQLite format 3\0");
+    let walBytes = 0;
+    try {
+      walBytes = statSync21(dbPath + "-wal").size;
+    } catch {
+    }
+    if (header === null) {
+      if (fresh) {
+        checks.push({ id: "sqlite-file", level: "ok", title: "\u65B0\u88C5\u73AF\u5883\u5E93\u672A\u521B\u5EFA", detail: "\u9996\u542F boot \u540E\u7531\u5B58\u50A8\u5C42\u81EA\u52A8\u5EFA\u5E93" });
+      } else {
+        checks.push({
+          id: "sqlite-file",
+          level: "red",
+          title: "SQLite \u5E93\u6587\u4EF6\u7F3A\u5931\u6216\u8FC7\u5C0F",
+          detail: `cc-deck.sqlite3 \u65E0\u6CD5\u8BFB\u5230 16 \u5B57\u8282\u6587\u4EF6\u5934\uFF08sqlite \u4E3B\u6863\u4E0B\u5E94\u5B58\u5728\uFF09`,
+          advice: "\u91CD\u542F relay \u8BA9\u5B58\u50A8\u5C42\u6309\u7F3A\u5E93\u8DEF\u5F84\u81EA\u6108\uFF1B\u82E5\u5DF2\u6709\u6570\u636E\u4E14\u76EE\u5F55\u5B58\u5728\u624B\u5DE5\u5907\u4EFD\uFF0C\u5148\u5907\u4EFD\u518D\u5904\u7F6E"
+        });
+      }
+    } else if (!magicOk) {
+      checks.push({
+        id: "sqlite-file",
+        level: "red",
+        title: "SQLite \u5E93\u6587\u4EF6\u5934\u635F\u574F\uFF08\u7591\u4F3C\u622A\u65AD/\u8986\u5199\uFF09",
+        detail: `cc-deck.sqlite3 \u6587\u4EF6\u5934\u9B54\u6570\u4E0D\u5339\u914D\uFF08\u9884\u671F "SQLite format 3"\uFF09`,
+        advice: "\u4E0D\u8981\u518D\u6253\u5F00\u8BE5\u5E93\u2014\u2014\u5148\u6574\u76EE\u5F55\u5907\u4EFD\uFF0C\u518D\u4ECE data/ \u4E0B pre-cutover \u5907\u4EFD\u6216\u5916\u90E8\u5907\u4EFD\u6062\u590D"
+      });
+    } else if (walBytes > 512 * 1024 * 1024) {
+      checks.push({ id: "sqlite-file", level: "warn", title: `SQLite WAL \u504F\u5927\uFF08${mb2(walBytes)}\uFF09`, detail: "WAL \u957F\u671F\u4E0D\u6536\u7F29\u4F1A\u62D6\u6162\u8BFB\u5E76\u5360\u78C1\u76D8", advice: "\u91CD\u542F relay \u89E6\u53D1 checkpoint \u6536\u7F29\uFF1B\u6301\u7EED\u589E\u957F\u518D\u6392\u67E5\u957F\u4E8B\u52A1" });
+    } else {
+      checks.push({ id: "sqlite-file", level: "ok", title: "SQLite \u5E93\u6587\u4EF6\u5934\u6B63\u5E38", detail: walBytes ? `wal ${mb2(walBytes)}` : "\u65E0 wal\uFF08checkpoint \u540E\u5E38\u6001\uFF09" });
+    }
+  }
+  {
+    const v = scanNdjson(join71(dataDir3, "events.ndjson"), maxBytes);
+    if (v.state === "missing") {
+      checks.push(fresh ? { id: "events-ndjson", level: "ok", title: "\u4E8B\u4EF6\u6D41\u672A\u4EA7\u751F\uFF08\u65B0\u88C5\u73AF\u5883\u5E38\u6001\uFF09", detail: "\u9996\u542F\u81EA\u68C0\u5BF9\u65B0\u88C5\u53EA\u9A8C\u57FA\u7EBF\uFF0C\u4E0D\u5224\u7F3A" } : { id: "events-ndjson", level: "warn", title: "events.ndjson \u7F3A\u5931", detail: "\u975E\u65B0\u88C5\u73AF\u5883\u4E8B\u4EF6\u6D41\u7F3A\u5E2D\u2014\u2014\u4F1A\u8BDD\u5361\u56DE\u653E\u5C06\u65E0\u6570\u636E", advice: "\u786E\u8BA4 data \u76EE\u5F55\u662F\u5426\u88AB\u632A\u52A8/\u6362\u6E90\uFF1B\u4E0D\u8981\u624B\u5DE5\u8865\u9020\u8BE5\u6587\u4EF6" });
+    } else if (v.state === "ok") {
+      checks.push({ id: "events-ndjson", level: "ok", title: "\u5B58\u91CF\u4E8B\u4EF6\u6D41\u9010\u884C\u53EF\u8BFB", detail: fresh ? "\u65B0\u88C5\u73AF\u5883\uFF08\u5F53\u524D\u4E3A\u7A7A\u6216\u5C11\u91CF\uFF09" : `\u5DF2\u9010\u884C JSON \u6821\u9A8C\u901A\u8FC7\uFF08${mb2(v.size)}\uFF09` });
+    } else if (v.state === "skipped") {
+      checks.push({ id: "events-ndjson", level: "warn", title: `\u4E8B\u4EF6\u6D41\u8D85\u51FA\u626B\u63CF\u9884\u7B97\uFF08${mb2(v.size)}\uFF09\uFF0C\u8DF3\u8FC7\u9010\u884C\u6821\u9A8C`, detail: "\u5B8C\u6574\u6027\u672A\u9A8C\uFF0C\u4E0D\u8C0E\u62A5\u901A\u8FC7", advice: "\u5982\u6000\u7591\u635F\u574F\uFF0C\u7528\u672C\u5730\u811A\u672C\u5206\u6BB5\u6821\u9A8C\u540E\u518D\u5224" });
+    } else {
+      checks.push({
+        id: "events-ndjson",
+        level: "red",
+        title: "\u5B58\u91CF\u4E8B\u4EF6\u6D41\u5B58\u5728\u635F\u574F\u884C",
+        detail: `events.ndjson ${v.error}\uFF08${mb2(v.size)}\uFF09`,
+        advice: "\u5148\u6574\u76EE\u5F55\u5907\u4EFD\uFF1B\u635F\u574F\u884C\u4F1A\u5F71\u54CD\u91CD\u542F\u56DE\u653E\u2014\u2014\u628A\u672C\u62A5\u544A\u8FDE\u540C\u65F6\u95F4\u53D1\u7ED9\u7EF4\u62A4\u4F1A\u8BDD\u6392\u67E5\uFF0C\u4E0D\u8981\u624B\u5DE5\u7F16\u8F91\u8BE5\u6587\u4EF6"
+      });
+    }
+  }
+  {
+    const { bad, skipped } = groupVerdict(dataDir3, [
+      "child-sessions.json",
+      "pinned-sessions.json",
+      "notifications.json",
+      "decision-notifications.json",
+      "deliverables.json",
+      "title-overrides.json",
+      "settings.json",
+      "engine-profiles.json",
+      "allow-rules.json",
+      "relay-devices.json"
+    ], maxBytes);
+    if (bad.length) {
+      checks.push({
+        id: "session-stores",
+        level: "red",
+        title: "\u4F1A\u8BDD/\u901A\u77E5\u57DF\u5B58\u50A8\u5B58\u5728\u635F\u574F\u6216\u4E0D\u53EF\u8BFB\u6587\u4EF6",
+        detail: bad.join("\uFF1B"),
+        advice: "\u5148\u6574\u76EE\u5F55\u5907\u4EFD\uFF1B\u5355\u6587\u4EF6\u635F\u574F\u53EF\u628A\u8BE5\u6587\u4EF6\u6539\u540D\u632A\u8D70\uFF08\u62A5\u544A\u54EA\u574F\u632A\u54EA\uFF09\uFF0C\u8BA9 relay \u6309\u7F3A\u6587\u4EF6\u8DEF\u5F84\u91CD\u5EFA\u2014\u2014\u6570\u636E\u4E0D\u53EF\u6062\u590D\u90E8\u5206\u4EE5\u5907\u4EFD\u4E3A\u51C6"
+      });
+    } else if (skipped.length) {
+      checks.push({ id: "session-stores", level: "warn", title: "\u90E8\u5206\u5B58\u50A8\u6587\u4EF6\u8D85\u51FA\u626B\u63CF\u9884\u7B97\u672A\u9A8C", detail: skipped.join("\uFF1B") });
+    } else {
+      checks.push({ id: "session-stores", level: "ok", title: "\u4F1A\u8BDD/\u901A\u77E5\u57DF JSON \u5B58\u50A8\u5168\u90E8\u53EF\u8BFB", detail: "\u5728\u76D8\u6587\u4EF6\u9010\u4E2A JSON \u89E3\u6790\u901A\u8FC7\uFF08\u7F3A\u9879=\u6309\u9700\u843D\u76D8\u672A\u4EA7\u751F\uFF0C\u4E0D\u5224\u7F3A\uFF09" });
+    }
+  }
+  {
+    const { bad, skipped } = groupVerdict(orgDir2, [
+      "org.json",
+      "projects.json",
+      "confirms.json",
+      "dispatch-queue.json",
+      "dispatch-log.ndjson",
+      "boards-journal.ndjson",
+      "rules.json"
+    ], maxBytes);
+    let boards = 0;
+    try {
+      boards = readdirSync20(join71(orgDir2, "boards")).length;
+    } catch {
+    }
+    if (bad.length) {
+      checks.push({
+        id: "org-store",
+        level: "red",
+        title: "\u7EC4\u7EC7\u8D26\u5B58\u50A8\u5B58\u5728\u635F\u574F\u6216\u4E0D\u53EF\u8BFB\u6587\u4EF6",
+        detail: bad.join("\uFF1B"),
+        advice: "\u5148\u6574\u76EE\u5F55\u5907\u4EFD\uFF1Bboards-journal/dispatch-log \u635F\u574F\u5F71\u54CD\u6D3E\u5355\u6062\u590D\u2014\u2014\u8FDE\u540C\u672C\u62A5\u544A\u4EA4\u7EF4\u62A4\u4F1A\u8BDD\u5904\u7F6E\uFF0C\u4E0D\u8981\u624B\u5DE5\u4FEE\u526A"
+      });
+    } else if (skipped.length) {
+      checks.push({ id: "org-store", level: "warn", title: "\u90E8\u5206\u7EC4\u7EC7\u8D26\u6587\u4EF6\u8D85\u51FA\u626B\u63CF\u9884\u7B97\u672A\u9A8C", detail: skipped.join("\uFF1B") });
+    } else {
+      checks.push({ id: "org-store", level: "ok", title: "\u7EC4\u7EC7\u8D26\u5B58\u50A8\u5168\u90E8\u53EF\u8BFB", detail: boards ? `\u5728\u76D8\u6587\u4EF6\u89E3\u6790\u901A\u8FC7\uFF08boards \u76EE\u5F55 ${boards} \u9879\uFF09` : "\u5728\u76D8\u6587\u4EF6\u89E3\u6790\u901A\u8FC7" });
+    }
+  }
+  {
+    const missing = [];
+    const empty = (p) => {
+      try {
+        return readFileSync59(p, "utf8").trim().length === 0;
+      } catch {
+        return true;
+      }
+    };
+    if (empty(join71(dataDir3, "token"))) missing.push("token\uFF08\u8BBE\u5907\u914D\u5BF9\u4EE4\u724C\uFF09");
+    if (empty(join71(dataDir3, "bridge-token"))) missing.push("bridge-token\uFF08hooks \u6865\u63A5\u4EE4\u724C\uFF09");
+    if (missing.length && fresh) {
+      checks.push({ id: "config-keys", level: "ok", title: "\u65B0\u88C5\u73AF\u5883\u4EE4\u724C\u672A\u751F\u6210", detail: `${missing.join("\uFF1B")}\u2014\u2014\u9996\u542F boot \u65F6\u81EA\u52A8\u8865\u751F\u6210` });
+    } else if (missing.length) {
+      checks.push({
+        id: "config-keys",
+        level: "red",
+        title: "\u5173\u952E\u914D\u7F6E\u952E\u7F3A\u5931",
+        detail: missing.join("\uFF1B"),
+        advice: "\u91CD\u542F relay \u4F1A\u6309\u7F3A\u6587\u4EF6\u8DEF\u5F84\u81EA\u52A8\u8865\u751F\u6210\uFF1Btoken \u8865\u751F\u540E\u5DF2\u914D\u5BF9\u8BBE\u5907\u9700\u91CD\u65B0\u914D\u5BF9"
+      });
+    } else {
+      checks.push({ id: "config-keys", level: "ok", title: "\u5173\u952E\u914D\u7F6E\u952E\u5728\u4F4D", detail: "token / bridge-token \u5747\u5B58\u5728\u4E14\u975E\u7A7A" });
+    }
+  }
+  const evidence = readRunExitEvidence(dataDir3);
+  const lastExit = evidence ? { abnormal: evidence.abnormal, prevBootAt: evidence.prevBootAt, lastCleanExitAt: evidence.lastCleanExitAt } : null;
+  if (!evidence) {
+    checks.push({ id: "last-exit", level: "ok", title: "\u4E0A\u6B21\u9000\u51FA\u72B6\u6001\u65E0\u8BB0\u5F55", detail: "\u9996\u542F\u6216\u65E7\u7248\u5347\u7EA7\uFF08\u672C\u5355\u65B0\u589E\u8BC1\u636E\u94FE\u540E\u624D\u6709\u9996\u7B14\uFF09\u2014\u2014\u4E0D\u5224\u5F02\u5E38" });
+  } else if (evidence.abnormal) {
+    checks.push({
+      id: "last-exit",
+      level: "warn",
+      title: "\u4E0A\u6B21 relay \u9000\u51FA\u5F02\u5E38\uFF08\u672A\u6B63\u5E38\u5173\u95ED\uFF09",
+      detail: `\u4E0A\u6B21\u542F\u52A8 ${fmtAt(evidence.prevBootAt)} \xB7 \u6700\u8FD1\u4E00\u6B21\u6B63\u5E38\u5173\u95ED ${fmtAt(evidence.lastCleanExitAt)}\u2014\u2014\u5D29\u6E83/\u88AB\u5F3A\u6740/\u65AD\u7535/\u542F\u52A8\u5931\u8D25\u5F62\u6001`,
+      advice: "\u5DF2\u968F\u672C\u6B21\u91CD\u542F\u6062\u590D\uFF1B\u5982\u53CD\u590D\u51FA\u73B0\uFF0C\u67E5 embedded-relay.log \u5C3E\u90E8\u5B9A\u4F4D\u9000\u51FA\u539F\u56E0\uFF08\u4F1A\u8BDD\u5217\u8868\u6A2A\u5E45\u53EF\u5173\u95ED\uFF09"
+    });
+  } else {
+    checks.push({ id: "last-exit", level: "ok", title: "\u4E0A\u6B21\u9000\u51FA\u6B63\u5E38", detail: `\u6700\u8FD1\u4E00\u6B21\u6B63\u5E38\u5173\u95ED ${fmtAt(evidence.lastCleanExitAt)}` });
+  }
+  const summary = { ok: 0, warn: 0, red: 0 };
+  for (const c of checks) summary[c.level === "ok" ? "ok" : c.level === "warn" ? "warn" : "red"]++;
+  return { generatedAt: now, freshInstall: fresh, checks, summary, lastExit };
 }
 
 // src/release.ts
 import { spawn as spawn7 } from "node:child_process";
-import { existsSync as existsSync44, mkdirSync as mkdirSync31, readFileSync as readFileSync56, writeFileSync as writeFileSync32, appendFileSync as appendFileSync11 } from "node:fs";
+import { existsSync as existsSync46, mkdirSync as mkdirSync33, readFileSync as readFileSync60, writeFileSync as writeFileSync35, appendFileSync as appendFileSync11 } from "node:fs";
 import { homedir as homedir22 } from "node:os";
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { join as join68 } from "node:path";
+import { join as join72 } from "node:path";
 var RELEASE_CHANNELS = {
   "apk-test": "scripts/build-test-apk.sh",
   "desktop-test": "scripts/build-test-desktop.sh"
 };
 function mainRepoRoot() {
-  return process.env.CCR_MAIN_REPO || join68(homedir22(), "dev", "cc-deck");
+  return process.env.CCR_MAIN_REPO || join72(homedir22(), "dev", "cc-deck");
 }
 var ReleaseModule = class {
   jobs = /* @__PURE__ */ new Map();
@@ -71348,21 +72807,21 @@ var ReleaseModule = class {
     this.dataDir = dataDir3;
   }
   configPath() {
-    return join68(this.dataDir, "release-config.json");
+    return join72(this.dataDir, "release-config.json");
   }
   historyPath() {
-    return join68(this.dataDir, "release-history.json");
+    return join72(this.dataDir, "release-history.json");
   }
   /** 发版环境存在性（§3.2 部署边界）：主仓+脚本任一缺席=非本机源 */
   hasReleaseEnv() {
     const root = mainRepoRoot();
-    if (!existsSync44(join68(root, "VERSION"))) return false;
-    return Object.values(RELEASE_CHANNELS).some((s) => existsSync44(join68(root, s)));
+    if (!existsSync46(join72(root, "VERSION"))) return false;
+    return Object.values(RELEASE_CHANNELS).some((s) => existsSync46(join72(root, s)));
   }
   configGet() {
     let cfg2 = { channels: Object.keys(RELEASE_CHANNELS).map((id2) => ({ id: id2, enabled: false })) };
     try {
-      const raw = JSON.parse(readFileSync56(this.configPath(), "utf-8"));
+      const raw = JSON.parse(readFileSync60(this.configPath(), "utf-8"));
       const byId = new Map((raw.channels ?? []).map((c) => [c.id, c]));
       cfg2 = {
         ecs_host: raw.ecs_host,
@@ -71374,7 +72833,7 @@ var ReleaseModule = class {
     }
     let version = "";
     try {
-      version = readFileSync56(join68(mainRepoRoot(), "VERSION"), "utf-8").trim();
+      version = readFileSync60(join72(mainRepoRoot(), "VERSION"), "utf-8").trim();
     } catch {
     }
     return {
@@ -71405,8 +72864,8 @@ var ReleaseModule = class {
       }
     }
     try {
-      mkdirSync31(this.dataDir, { recursive: true });
-      writeFileSync32(this.configPath(), JSON.stringify(clean, null, 2) + "\n", "utf-8");
+      mkdirSync33(this.dataDir, { recursive: true });
+      writeFileSync35(this.configPath(), JSON.stringify(clean, null, 2) + "\n", "utf-8");
       return { ok: true };
     } catch (e) {
       return { ok: false, error: `\u914D\u7F6E\u5199\u5165\u5931\u8D25: ${e instanceof Error ? e.message : String(e)}` };
@@ -71441,11 +72900,11 @@ var ReleaseModule = class {
     if (!pre.ok) return pre;
     const note = typeof payload.note === "string" ? payload.note : "";
     const runId = `rel-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const histDir = join68(this.dataDir, "release-history");
-    mkdirSync31(histDir, { recursive: true });
-    const logFile = join68(histDir, `${runId}.log`);
+    const histDir = join72(this.dataDir, "release-history");
+    mkdirSync33(histDir, { recursive: true });
+    const logFile = join72(histDir, `${runId}.log`);
     const record = { run_id: runId, channel, ...note ? { note } : {}, started_at: Date.now(), status: "running", log_file: logFile };
-    const child = spawn7("bash", [join68(mainRepoRoot(), script), note], {
+    const child = spawn7("bash", [join72(mainRepoRoot(), script), note], {
       cwd: mainRepoRoot(),
       env: { ...process.env }
     });
@@ -71514,13 +72973,13 @@ var ReleaseModule = class {
           changed = true;
         }
       }
-      if (changed) writeFileSync32(this.historyPath(), JSON.stringify(hist, null, 2) + "\n", "utf-8");
+      if (changed) writeFileSync35(this.historyPath(), JSON.stringify(hist, null, 2) + "\n", "utf-8");
     } catch {
     }
   }
   loadHistory() {
     try {
-      return JSON.parse(readFileSync56(this.historyPath(), "utf-8"));
+      return JSON.parse(readFileSync60(this.historyPath(), "utf-8"));
     } catch {
       return [];
     }
@@ -71529,7 +72988,7 @@ var ReleaseModule = class {
     try {
       const hist = this.loadHistory().filter((r) => r.run_id !== rec.run_id);
       hist.unshift(rec);
-      writeFileSync32(this.historyPath(), JSON.stringify(hist.slice(0, 100), null, 2) + "\n", "utf-8");
+      writeFileSync35(this.historyPath(), JSON.stringify(hist.slice(0, 100), null, 2) + "\n", "utf-8");
     } catch (e) {
       console.error(`[release] history \u843D\u76D8\u5931\u8D25: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -71540,7 +72999,7 @@ var ReleaseModule = class {
 };
 function extractUrls(logFile) {
   try {
-    const txt = readFileSync56(logFile, "utf-8");
+    const txt = readFileSync60(logFile, "utf-8");
     return [...new Set(txt.match(/https?:\/\/[^\s"']+/g) ?? [])].slice(0, 10);
   } catch {
     return [];
@@ -71562,15 +73021,15 @@ var import_websocket_server = __toESM(require_websocket_server(), 1);
 var wrapper_default = import_websocket.default;
 
 // src/bridge.ts
-import { randomUUID as randomUUID14 } from "node:crypto";
-import { closeSync as closeSync8, openSync as openSync8, readSync as readSync7, readFileSync as readFileSync59, readdirSync as readdirSync22, statSync as statSync23, writeFileSync as writeFileSync35, existsSync as existsSync46 } from "node:fs";
+import { createHash as createHash6, randomUUID as randomUUID15 } from "node:crypto";
+import { closeSync as closeSync9, openSync as openSync9, readSync as readSync8, readFileSync as readFileSync63, readdirSync as readdirSync23, statSync as statSync24, writeFileSync as writeFileSync38, existsSync as existsSync48 } from "node:fs";
 import { homedir as homedir25 } from "node:os";
 import path5 from "node:path";
 
 // src/injector.ts
 import { spawn as spawn8, execFileSync as execFileSync5 } from "node:child_process";
-import { existsSync as existsSync45, mkdirSync as mkdirSync32, appendFileSync as appendFileSync12, readFileSync as readFileSync57, writeFileSync as writeFileSync33, rmSync as rmSync10 } from "node:fs";
-import path4, { join as join69 } from "node:path";
+import { existsSync as existsSync47, mkdirSync as mkdirSync34, appendFileSync as appendFileSync12, readFileSync as readFileSync61, writeFileSync as writeFileSync36, rmSync as rmSync10 } from "node:fs";
+import path4, { join as join73 } from "node:path";
 import { homedir as homedir23, tmpdir as tmpdir5 } from "node:os";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var here = path4.dirname(fileURLToPath3(import.meta.url));
@@ -71588,7 +73047,7 @@ function useAppleInjector() {
 var ready = false;
 function peekCapableSource() {
   try {
-    return readFileSync57(injectCs, "utf8").includes("--peek");
+    return readFileSync61(injectCs, "utf8").includes("--peek");
   } catch {
     return false;
   }
@@ -71600,29 +73059,29 @@ function ensureInjector() {
   if (ready) return true;
   const srcPeek = peekCapableSource();
   try {
-    mkdirSync32(binDir, { recursive: true });
-    if (existsSync45(exe2) && !existsSync45(exe2 + ".v2") && srcPeek) {
+    mkdirSync34(binDir, { recursive: true });
+    if (existsSync47(exe2) && !existsSync47(exe2 + ".v2") && srcPeek) {
       try {
         rmSync10(exe2, { force: true });
       } catch {
       }
     }
     let compiled = false;
-    if (!existsSync45(exe2)) {
+    if (!existsSync47(exe2)) {
       const src = injectCs.replace(/\//g, "\\");
       execFileSync5(CSC, ["-nologo", `-out:${exe2}`, src], { timeout: 3e4, windowsHide: true });
       compiled = true;
     }
     if (compiled && srcPeek) {
       try {
-        writeFileSync33(exe2 + ".v2", "1");
+        writeFileSync36(exe2 + ".v2", "1");
       } catch {
       }
     }
   } catch (e) {
     console.warn("[injector] compile failed:", e instanceof Error ? e.message : e);
   }
-  ready = existsSync45(exe2);
+  ready = existsSync47(exe2);
   if (ready && !peekSupported()) {
     console.warn("[injector] \u9632\u62A2\u53D1\u5FEB\u7167\u4E0D\u53EF\u7528\uFF08inject.exe \u65E0 --peek \u80FD\u529B\uFF1A\u65E7\u7248\u4EA7\u7269\u4FDD\u7559\u6216\u7F16\u8BD1\u5931\u8D25\uFF09\u2014\u2014\u6EDE\u7559\u8865\u53D1\u56DE\u8F66\u5C06\u6309 #180 \u4FDD\u5B88\u8DF3\u8FC7");
   }
@@ -71794,7 +73253,7 @@ function runAppleScript(script) {
       clearTimeout(timer);
       if (code === 0) return resolve11({ ok: true });
       try {
-        appendFileSync12(join69(homedir23(), "inject-debug.log"), `[${(/* @__PURE__ */ new Date()).toISOString()}] code=${code} err=${err} |n`);
+        appendFileSync12(join73(homedir23(), "inject-debug.log"), `[${(/* @__PURE__ */ new Date()).toISOString()}] code=${code} err=${err} |n`);
       } catch {
       }
       resolve11({ ok: false, error: mapAppleError(err) ?? (err.trim() || `exit ${code}`) });
@@ -71839,8 +73298,8 @@ async function resumeSession(cwd, sessionId, text, permMode) {
       '(del "%~f0") 2>nul',
       ""
     ].join("\r\n");
-    const tmp = join69(tmpdir5(), `ccr-resume-${process.pid}-${Date.now().toString(36)}.cmd`);
-    writeFileSync33(tmp, body, "utf8");
+    const tmp = join73(tmpdir5(), `ccr-resume-${process.pid}-${Date.now().toString(36)}.cmd`);
+    writeFileSync36(tmp, body, "utf8");
     return new Promise((resolve11) => {
       const child = spawn8("cmd.exe", ["/c", "start", "cmd", "/k", tmp], {
         windowsHide: true,
@@ -72016,7 +73475,7 @@ function peekSupported() {
   if (process.env.CCR_INJECT_CMD) return true;
   if (isDarwin()) return true;
   if (process.platform !== "win32") return false;
-  return existsSync45(exe2) && existsSync45(exe2 + ".v2");
+  return existsSync47(exe2) && existsSync47(exe2 + ".v2");
 }
 function buildCaptureScript(pid) {
   return [
@@ -72077,11 +73536,11 @@ async function captureConsoleBottom(pid, rows = 20) {
   }
   if (!ensureInjector() || !peekSupported()) return null;
   if (!targetIsCliHost(pid)) return null;
-  const tmp = join69(tmpdir5(), `ccr-peek-${pid}-${process.pid}-${Date.now().toString(36)}.txt`);
+  const tmp = join73(tmpdir5(), `ccr-peek-${pid}-${process.pid}-${Date.now().toString(36)}.txt`);
   const r = await run2([String(pid), "--peek", tmp, String(rows)]);
   if (!r.ok) return null;
   try {
-    const text = readFileSync57(tmp, "utf8");
+    const text = readFileSync61(tmp, "utf8");
     const lines = text.split(/\r?\n/).map((l) => l.replace(/\0+$/, "").trimEnd());
     return lines.length ? lines : null;
   } catch {
@@ -72096,12 +73555,12 @@ async function captureConsoleBottom(pid, rows = 20) {
 
 // src/type-guard.ts
 function guardConfig() {
-  const num4 = (v, def) => Number(v) > 0 ? Number(v) : def;
+  const num5 = (v, def) => Number(v) > 0 ? Number(v) : def;
   return {
     enabled: !/^(off|0|false)$/i.test(process.env.CCR_TYPE_GUARD ?? ""),
-    pollMs: num4(process.env.CCR_TYPE_GUARD_POLL_MS, 500),
-    stableMs: num4(process.env.CCR_TYPE_GUARD_STABLE_MS, 1e3),
-    maxMs: num4(process.env.CCR_TYPE_GUARD_MAX_MS, 3e4)
+    pollMs: num5(process.env.CCR_TYPE_GUARD_POLL_MS, 500),
+    stableMs: num5(process.env.CCR_TYPE_GUARD_STABLE_MS, 1e3),
+    maxMs: num5(process.env.CCR_TYPE_GUARD_MAX_MS, 3e4)
   };
 }
 var isBorderRow = (l) => {
@@ -72190,9 +73649,9 @@ async function guardCompensateEnter(knownTexts, capture, opts = {}) {
 }
 
 // src/session-title.ts
-import { readdirSync as readdirSync20, statSync as statSync21 } from "node:fs";
+import { readdirSync as readdirSync21, statSync as statSync22 } from "node:fs";
 import { homedir as homedir24 } from "node:os";
-import { join as join70 } from "node:path";
+import { join as join74 } from "node:path";
 function titleFromLine(line) {
   if (!line.includes('"ai-title"') && !line.includes('"custom-title"')) return void 0;
   let obj;
@@ -72227,24 +73686,24 @@ function encodedProjectDir(cwd) {
 }
 function resolveSessionTitleFile(opts) {
   if (!opts.cwd || !opts.sessionId) return null;
-  const dir = join70(opts.home ?? homedir24(), ".claude", "projects", encodedProjectDir(opts.cwd));
-  const direct = join70(dir, `${opts.sessionId}.jsonl`);
+  const dir = join74(opts.home ?? homedir24(), ".claude", "projects", encodedProjectDir(opts.cwd));
+  const direct = join74(dir, `${opts.sessionId}.jsonl`);
   try {
-    if (statSync21(direct).isFile()) return direct;
+    if (statSync22(direct).isFile()) return direct;
   } catch {
   }
   let entries;
   try {
-    entries = readdirSync20(dir);
+    entries = readdirSync21(dir);
   } catch {
     return null;
   }
   let best = null;
   for (const f of entries) {
     if (!f.endsWith(".jsonl")) continue;
-    const p = join70(dir, f);
+    const p = join74(dir, f);
     try {
-      const m = statSync21(p).mtimeMs;
+      const m = statSync22(p).mtimeMs;
       if (!best || m > best.m) best = { p, m };
     } catch {
     }
@@ -72254,8 +73713,8 @@ function resolveSessionTitleFile(opts) {
 
 // src/engine-rollouts.ts
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { closeSync as closeSync7, openSync as openSync7, readFileSync as readFileSync58, readdirSync as readdirSync21, readSync as readSync6, renameSync as renameSync18, statSync as statSync22, writeFileSync as writeFileSync34 } from "node:fs";
-import { basename as basename6, join as join71, relative as relative3 } from "node:path";
+import { closeSync as closeSync8, openSync as openSync8, readFileSync as readFileSync62, readdirSync as readdirSync22, readSync as readSync7, renameSync as renameSync20, statSync as statSync23, writeFileSync as writeFileSync37 } from "node:fs";
+import { basename as basename7, join as join75, relative as relative3 } from "node:path";
 var commandPatternOf = (name) => new RegExp(`(?:^|\\s|/)${name}(?:\\.exe)?(?:\\s|$)`, "i");
 var ENGINE_SCAN_SPECS = [
   { engine: "codex", label: "Codex", envRoot: "CCR_CODEX_SESSIONS_ROOT", homeDirName: ".codex", filePattern: /^rollout-.+\.jsonl$/i, commandPattern: commandPatternOf("codex") },
@@ -72265,7 +73724,7 @@ var ENGINE_SCAN_SPECS = [
   { engine: "zcode", label: "ZCode", envRoot: "CCR_ZCODE_SESSIONS_ROOT", homeDirName: ".zcode", filePattern: /\.jsonl$/i, commandPattern: commandPatternOf("zcode") }
 ];
 function engineRoot(spec, home) {
-  return process.env[spec.envRoot] || join71(home, spec.homeDirName, "sessions");
+  return process.env[spec.envRoot] || join75(home, spec.homeDirName, "sessions");
 }
 var clip3 = (text, cap) => {
   const compact2 = text.replace(/\s+/g, " ").trim();
@@ -72299,9 +73758,9 @@ function textOf2(value) {
   return "";
 }
 function sessionIdFromFile(filePath) {
-  const stem = basename6(filePath, ".jsonl").replace(/^rollout-/, "");
+  const stem = basename7(filePath, ".jsonl").replace(/^rollout-/, "");
   const id2 = /([0-9a-z]{8,}(?:-[0-9a-z]+){2,})$/i.exec(stem)?.[1];
-  return id2 || stem || basename6(filePath);
+  return id2 || stem || basename7(filePath);
 }
 function initialProfile(spec, filePath) {
   return {
@@ -72431,12 +73890,12 @@ function rolloutFiles(root, pattern) {
     if (depth > 6) return;
     let entries;
     try {
-      entries = readdirSync21(dir, { withFileTypes: true });
+      entries = readdirSync22(dir, { withFileTypes: true });
     } catch {
       return;
     }
     for (const entry of entries) {
-      const p = join71(dir, entry.name);
+      const p = join75(dir, entry.name);
       if (entry.isDirectory()) walk(p, depth + 1);
       else if (entry.isFile() && pattern.test(entry.name)) out.push(p);
     }
@@ -72467,12 +73926,12 @@ var RolloutScanner = class {
     this.loaded = true;
     if (!this.persistFile) return;
     try {
-      const dump = JSON.parse(readFileSync58(this.persistFile, "utf8"));
+      const dump = JSON.parse(readFileSync62(this.persistFile, "utf8"));
       if (dump.version !== 1 || !dump.files || typeof dump.files !== "object") return;
       for (const [rel, entry] of Object.entries(dump.files)) {
         if (!entry || typeof entry.offset !== "number" || !entry.profile) continue;
         if (!(entry.offset >= 0) || typeof entry.carry !== "string") continue;
-        const filePath = join71(this.root, rel);
+        const filePath = join75(this.root, rel);
         this.cursors.set(filePath, { offset: entry.offset, carry: entry.carry, profile: { ...entry.profile, filePath } });
       }
     } catch {
@@ -72495,8 +73954,8 @@ var RolloutScanner = class {
         files[relative3(this.root, filePath)] = { offset, carry, profile: cursor.profile };
       }
       const tmp = `${this.persistFile}.tmp`;
-      writeFileSync34(tmp, JSON.stringify({ version: 1, files }));
-      renameSync18(tmp, this.persistFile);
+      writeFileSync37(tmp, JSON.stringify({ version: 1, files }));
+      renameSync20(tmp, this.persistFile);
     } catch {
     }
   }
@@ -72509,7 +73968,7 @@ var RolloutScanner = class {
       let size = 0;
       let mtime = now;
       try {
-        const stat2 = statSync22(filePath);
+        const stat2 = statSync23(filePath);
         size = stat2.size;
         mtime = Math.round(stat2.mtimeMs);
       } catch {
@@ -72526,7 +73985,7 @@ var RolloutScanner = class {
       if (!unchanged && budget > 0) {
         let fd2;
         try {
-          fd2 = openSync7(filePath, "r");
+          fd2 = openSync8(filePath, "r");
           const remaining = size - cursor.offset;
           if (remaining > 0) {
             const buffer = Buffer.alloc(Math.min(remaining, 1024 * 1024));
@@ -72535,7 +73994,7 @@ var RolloutScanner = class {
             while (position < size) {
               if (budget <= 0) break;
               const want = Math.min(buffer.length, size - position, budget);
-              const read = readSync6(fd2, buffer, 0, want, position);
+              const read = readSync7(fd2, buffer, 0, want, position);
               if (read <= 0) break;
               position += read;
               budget -= read;
@@ -72557,7 +74016,7 @@ var RolloutScanner = class {
           continue;
         } finally {
           if (fd2 !== void 0) try {
-            closeSync7(fd2);
+            closeSync8(fd2);
           } catch {
           }
         }
@@ -72647,9 +74106,9 @@ function pBody(p) {
 function transcriptFirstTs(p) {
   let fd2;
   try {
-    fd2 = openSync8(p, "r");
+    fd2 = openSync9(p, "r");
     const buf = Buffer.alloc(4096);
-    const n = readSync7(fd2, buf, 0, 4096, 0);
+    const n = readSync8(fd2, buf, 0, 4096, 0);
     const line = buf.toString("utf-8", 0, n).split("\n")[0];
     const ts2 = line ? JSON.parse(line).timestamp : void 0;
     const t = ts2 ? Date.parse(ts2) : NaN;
@@ -72658,7 +74117,7 @@ function transcriptFirstTs(p) {
     return 0;
   } finally {
     if (fd2 !== void 0) try {
-      closeSync8(fd2);
+      closeSync9(fd2);
     } catch {
     }
   }
@@ -72669,7 +74128,7 @@ var sleep5 = (ms) => new Promise((r) => setTimeout(r, ms));
 function cliSessionIdle(pid) {
   try {
     const f = path5.join(homedir25(), ".claude", "sessions", `${pid}.json`);
-    const d2 = JSON.parse(readFileSync59(f, "utf-8"));
+    const d2 = JSON.parse(readFileSync63(f, "utf-8"));
     return d2.status === "idle";
   } catch {
     return false;
@@ -72678,7 +74137,7 @@ function cliSessionIdle(pid) {
 function cliSessionStatus(pid) {
   try {
     const f = path5.join(homedir25(), ".claude", "sessions", `${pid}.json`);
-    const d2 = JSON.parse(readFileSync59(f, "utf-8"));
+    const d2 = JSON.parse(readFileSync63(f, "utf-8"));
     return typeof d2.status === "string" ? d2.status : null;
   } catch {
     return null;
@@ -72700,6 +74159,9 @@ function deriveStreamFrame(prev, next) {
   return { lines: next.slice(), stable: true };
 }
 var STREAM_DELTA_ENV = () => process.env.CCR_STREAM_DELTA !== "0";
+function xstreamLogId(sid, msgId, kind) {
+  return `xstream-${createHash6("sha256").update(`${sid}|${msgId}|${kind}`).digest("hex").slice(0, 16)}`;
+}
 function adoptMaxAgeMs() {
   const raw = process.env.CCR_ADOPT_MAX_AGE_DAYS;
   const n = raw === void 0 || raw === "" ? NaN : Number(raw);
@@ -73170,11 +74632,11 @@ var Bridge = class _Bridge {
   findTranscriptForSid(root, sid) {
     if (!sid) return void 0;
     try {
-      for (const dir of readdirSync22(root, { withFileTypes: true })) {
+      for (const dir of readdirSync23(root, { withFileTypes: true })) {
         if (!dir.isDirectory()) continue;
         const p = path5.join(root, dir.name, `${sid}.jsonl`);
         try {
-          if (existsSync46(p)) return p;
+          if (existsSync48(p)) return p;
         } catch {
         }
       }
@@ -73226,11 +74688,11 @@ var Bridge = class _Bridge {
       }
       const root = process.env.CCR_PROJECTS_ROOT ?? path5.join(homedir25(), ".claude", "projects");
       const cutoff = Date.now() - 30 * 6e4;
-      for (const dir of readdirSync22(root, { withFileTypes: true })) {
+      for (const dir of readdirSync23(root, { withFileTypes: true })) {
         if (!dir.isDirectory()) continue;
         let files;
         try {
-          files = readdirSync22(path5.join(root, dir.name));
+          files = readdirSync23(path5.join(root, dir.name));
         } catch {
           continue;
         }
@@ -73252,7 +74714,7 @@ var Bridge = class _Bridge {
           let mtime;
           let fileSize = 0;
           try {
-            const st2 = statSync23(p);
+            const st2 = statSync24(p);
             mtime = st2.mtimeMs;
             fileSize = st2.size;
           } catch {
@@ -73282,7 +74744,7 @@ var Bridge = class _Bridge {
           this.orphanProbe.delete(p);
           let orphanAt = Date.now();
           try {
-            orphanAt = statSync23(p).mtimeMs;
+            orphanAt = statSync24(p).mtimeMs;
           } catch {
           }
           this.mgr.ensureExternal(id2, cwd, "", sid, transcriptFirstTs(p), { updatedAt: orphanAt });
@@ -73305,11 +74767,11 @@ var Bridge = class _Bridge {
   readCwdFromTail(p) {
     let fd2;
     try {
-      fd2 = openSync8(p, "r");
-      const size = statSync23(p).size;
+      fd2 = openSync9(p, "r");
+      const size = statSync24(p).size;
       const len = Math.min(size, 8192);
       const buf = Buffer.alloc(len);
-      readSync7(fd2, buf, 0, len, size - len);
+      readSync8(fd2, buf, 0, len, size - len);
       const lines = buf.toString("utf-8").split("\n").reverse();
       for (const line of lines) {
         const i = line.indexOf("{");
@@ -73324,7 +74786,7 @@ var Bridge = class _Bridge {
     } catch {
       return "";
     } finally {
-      if (fd2 !== void 0) closeSync8(fd2);
+      if (fd2 !== void 0) closeSync9(fd2);
     }
   }
   // 起标题子会话转录识别：只读文件头 4KB 找命名指令指纹（latin1 子串匹配，中文
@@ -73334,14 +74796,14 @@ var Bridge = class _Bridge {
   transcriptHeadHas(p, needle) {
     let fd2;
     try {
-      fd2 = openSync8(p, "r");
+      fd2 = openSync9(p, "r");
       const buf = Buffer.alloc(4096);
-      const n = readSync7(fd2, buf, 0, 4096, 0);
+      const n = readSync8(fd2, buf, 0, 4096, 0);
       return buf.subarray(0, n).includes(needle);
     } catch {
       return false;
     } finally {
-      if (fd2 !== void 0) closeSync8(fd2);
+      if (fd2 !== void 0) closeSync9(fd2);
     }
   }
   isTitleGenTranscript(p) {
@@ -73389,8 +74851,8 @@ var Bridge = class _Bridge {
   scanOrphanActivity(p) {
     let fd2;
     try {
-      fd2 = openSync8(p, "r");
-      const size = statSync23(p).size;
+      fd2 = openSync9(p, "r");
+      const size = statSync24(p).size;
       const chunk = 64 * 1024;
       const buf = Buffer.alloc(chunk + 1024);
       let carry = Buffer.alloc(0);
@@ -73405,7 +74867,7 @@ var Bridge = class _Bridge {
         return n;
       };
       for (let pos = 0; pos < size; ) {
-        const len = readSync7(fd2, buf, 0, chunk, pos);
+        const len = readSync8(fd2, buf, 0, chunk, pos);
         if (len <= 0) break;
         pos += len;
         const isLast = pos >= size;
@@ -73419,14 +74881,14 @@ var Bridge = class _Bridge {
     } catch {
       return { adopt: false, size: 0 };
     } finally {
-      if (fd2 !== void 0) closeSync8(fd2);
+      if (fd2 !== void 0) closeSync9(fd2);
     }
   }
   // Relay 重启后内存里的 cli_pid 丢了，而空闲终端不会有新 hook 事件来恢复；
   // 从 hook 侧缓存文件补回（key=CLI session_id，CLI 存活期不变）
   hydratePidsFromCache() {
     try {
-      const cache2 = JSON.parse(readFileSync59(this.pidCacheFile, "utf-8"));
+      const cache2 = JSON.parse(readFileSync63(this.pidCacheFile, "utf-8"));
       for (const s of this.mgr.snapshot()) {
         if (!s.external || s.cli_pid) continue;
         const pid = cache2[s.relay_session_id || s.session_id.slice(4)];
@@ -73446,7 +74908,7 @@ var Bridge = class _Bridge {
       const dir = process.env.CCR_SESSIONS_ROOT || path5.join(homedir25(), ".claude", "sessions");
       let files;
       try {
-        files = readdirSync22(dir);
+        files = readdirSync23(dir);
       } catch {
         return;
       }
@@ -73456,7 +74918,7 @@ var Bridge = class _Bridge {
         if (!Number.isInteger(pid) || pid <= 0) continue;
         let sid = "";
         try {
-          const d2 = JSON.parse(readFileSync59(path5.join(dir, f), "utf-8"));
+          const d2 = JSON.parse(readFileSync63(path5.join(dir, f), "utf-8"));
           if (typeof d2.sessionId === "string" && d2.sessionId) sid = d2.sessionId;
         } catch {
         }
@@ -73508,7 +74970,7 @@ var Bridge = class _Bridge {
     const reg = st2?.cli_pid;
     if (reg && cliHostAlive(reg)) return reg;
     try {
-      const cache2 = JSON.parse(readFileSync59(this.pidCacheFile, "utf-8"));
+      const cache2 = JSON.parse(readFileSync63(this.pidCacheFile, "utf-8"));
       if (cache2[sid] && cliHostAlive(cache2[sid])) return cache2[sid];
     } catch {
     }
@@ -73799,16 +75261,16 @@ var Bridge = class _Bridge {
   //（utf8 行扫 + 类型词预过滤）——中段标题由 pushAssistantTexts 增量链跟随，两窗兜底。
   scanTranscriptTitles(p) {
     try {
-      const size = statSync23(p).size;
+      const size = statSync24(p).size;
       const buf = Buffer.alloc(Math.min(size, 96 * 1024));
-      const fd2 = openSync8(p, "r");
+      const fd2 = openSync9(p, "r");
       try {
-        readSync7(fd2, buf, 0, buf.length, 0);
-        if (size > buf.length) readSync7(fd2, buf, buf.length / 2, buf.length / 2, size - buf.length / 2);
+        readSync8(fd2, buf, 0, buf.length, 0);
+        if (size > buf.length) readSync8(fd2, buf, buf.length / 2, buf.length / 2, size - buf.length / 2);
       } catch {
       } finally {
         try {
-          closeSync8(fd2);
+          closeSync9(fd2);
         } catch {
         }
       }
@@ -74156,7 +75618,7 @@ var Bridge = class _Bridge {
   static modelDisplayName() {
     if (_Bridge.modelDisplay === void 0) {
       try {
-        _Bridge.modelDisplay = readFileSync59(path5.join(homedir25(), ".cc-deck", "data", "model-display"), "utf8").trim() || null;
+        _Bridge.modelDisplay = readFileSync63(path5.join(homedir25(), ".cc-deck", "data", "model-display"), "utf8").trim() || null;
       } catch {
         _Bridge.modelDisplay = null;
       }
@@ -74834,7 +76296,7 @@ var Bridge = class _Bridge {
     try {
       const out = {};
       for (const [id2, q2] of this.inputQueue) if (q2.length) out[id2] = q2;
-      writeFileSync35(this.queueFile, JSON.stringify(out));
+      writeFileSync38(this.queueFile, JSON.stringify(out));
     } catch {
     }
   }
@@ -74842,7 +76304,7 @@ var Bridge = class _Bridge {
   //（重放后为空），从同一账本重建「排队中」回显，重连端可见
   loadQueueDisk() {
     try {
-      const raw = JSON.parse(readFileSync59(this.queueFile, "utf-8"));
+      const raw = JSON.parse(readFileSync63(this.queueFile, "utf-8"));
       for (const [id2, list] of Object.entries(raw)) {
         if (!Array.isArray(list) || list.length === 0) continue;
         if (!this.mgr.getExternal(id2)) continue;
@@ -74875,9 +76337,9 @@ var Bridge = class _Bridge {
   // hook 侧 pid 缓存（relay 会话 id = "ext-" + CLI session_id）
   clearPidCache(sessionId) {
     try {
-      const raw = JSON.parse(readFileSync59(this.pidCacheFile, "utf-8"));
+      const raw = JSON.parse(readFileSync63(this.pidCacheFile, "utf-8"));
       delete raw[sessionId.slice(4)];
-      writeFileSync35(this.pidCacheFile, JSON.stringify(raw));
+      writeFileSync38(this.pidCacheFile, JSON.stringify(raw));
     } catch {
     }
   }
@@ -74936,10 +76398,10 @@ var Bridge = class _Bridge {
   readCcSessionName(cliSessionId) {
     try {
       const dir = path5.join(homedir25(), ".claude", "sessions");
-      for (const f of readdirSync22(dir)) {
+      for (const f of readdirSync23(dir)) {
         if (!f.endsWith(".json")) continue;
         try {
-          const d2 = JSON.parse(readFileSync59(path5.join(dir, f), "utf-8"));
+          const d2 = JSON.parse(readFileSync63(path5.join(dir, f), "utf-8"));
           if (d2.sessionId === cliSessionId) return d2.name?.trim() || null;
         } catch {
         }
@@ -75011,16 +76473,17 @@ var Bridge = class _Bridge {
   }
   // #73 外部转录流式快照折叠：同一 message.id 的多行转录 = 同一条逻辑消息的增长
   // 快照（2026-09-19 实测：58 行 assistant 仅 19 个唯一 id，同 id 行文本逐行增长；
-  // 个别尾行文本为空的分块 flush 伪影）。按 (sid, msgId, kind) 复用稳定日志 id 让
+  // 个别尾行文本为空的分块 flush 伪影）。按 (sid, msgId, kind) 派生稳定日志 id 让
   // pushExternalLog 原地替换，时间线不再被增量快照刷屏；文本只增不减（最长快照
-  // 胜出，空尾行不回退、等长重复快照不重复下发）。id 携带本次启动戳——重启后
-  // 回放重建的时间线带着旧运行期的 id，seq 归零若复用裸序号会顶掉旧消息条目
-  static XSTREAM_BOOT = Date.now().toString(36);
-  xstreamSeq = /* @__PURE__ */ new Map();
-  xchainId = /* @__PURE__ */ new Map();
-  // sid|msgId|kind -> 稳定日志 id
+  // 胜出，空尾行不回退、等长重复快照不重复下发）。
+  // DEV-133（#73 备案 P2 债转正）：id 从「boot 戳＋会话内计数」改为内容寻址纯函数
+  //（见 xstreamLogId）。旧案带 boot 戳防的是「裸序号跨 boot 撞位顶掉无关旧条」，
+  // 副作用是重启首读重推同一条消息必得新 id、与旧条并存成重复气泡（每重启一条，
+  // 且重推条时戳=boot 时刻）；内容寻址只与同一逻辑消息撞 id——跨 boot 重推恰好
+  // 顶替旧条收敛为一条，无关消息永不互撞，旧案的防护对象天然不存在。链内状态
+  // 只剩 xchainBest（文本最长守卫）：id 是纯函数无缓存可失，兜底清表不再改铸 id
   xchainBest = /* @__PURE__ */ new Map();
-  // 同 key -> 已下发最长文本长度
+  // sid|msgId|kind -> 已下发最长文本长度
   // #72 上次计入总量的 usage 元组（会话 -> "in:out:cr:cw"）：转录流式快照会把同
   // 一次调用的 usage 行重复落盘 3~7 行，同元组只累计一次，否则会话 token 总量虚高
   // 数倍（实测虚到 cache_read 2.38 亿）。水位是覆盖式，天然不受重复行影响
@@ -75067,7 +76530,7 @@ var Bridge = class _Bridge {
   pushAssistantTexts(id2, transcriptPath) {
     if (!transcriptPath) return;
     try {
-      const fstat = statSync23(transcriptPath);
+      const fstat = statSync24(transcriptPath);
       const size = fstat.size;
       const fileMtime = Math.round(fstat.mtimeMs);
       const prev = this.transcriptOffsets.get(id2);
@@ -75081,11 +76544,11 @@ var Bridge = class _Bridge {
       } else {
         start = prev;
       }
-      const fd2 = openSync8(transcriptPath, "r");
+      const fd2 = openSync9(transcriptPath, "r");
       const len = size - start;
       const buf = Buffer.alloc(len);
-      readSync7(fd2, buf, 0, len, start);
-      closeSync8(fd2);
+      readSync8(fd2, buf, 0, len, start);
+      closeSync9(fd2);
       const raw = buf.toString("utf-8");
       const end = raw.lastIndexOf("\n");
       if (end < 0) return;
@@ -75321,15 +76784,15 @@ var Bridge = class _Bridge {
           this.streamDeltaStart(id2);
         }
       }
+      const hydrateAt = firstRead && lastTs2 > 0 ? lastTs2 : void 0;
       const emit = firstRead ? entries.filter((e) => e.kind === "assistant_text").slice(-1) : entries;
-      for (const e of emit) this.emitTranscriptEntry(id2, e);
+      for (const e of emit) this.emitTranscriptEntry(id2, e, hydrateAt);
       if (!firstRead) {
         for (const t of enqueues) this.onQueueEnqueue(id2, t);
         for (const t of steers) this.onSteerDelivered(id2, t);
         if (removes > steers.length) this.onQueueDiscard(id2, removes - steers.length);
         for (const t of userTexts) this.promotePending(id2, t);
       }
-      const hydrateAt = firstRead && lastTs2 > 0 ? lastTs2 : void 0;
       for (const u of agentUses) this.observeAgentUse(id2, u, hydrateAt, agentResults.get(u.id));
       agentResults.forEach((r, tuId) => this.applyAgentResult(id2, tuId, r, hydrateAt));
       for (const n of agentNotifs) this.closeSubagentByNotification(id2, n, hydrateAt);
@@ -75389,29 +76852,21 @@ var Bridge = class _Bridge {
   // thinking 走增长链——同 key 复用稳定日志 id（pushExternalLog 原地替换），文本
   // 只增不减（空尾行 flush 伪影不回退、等长重复快照不重复下发）；zai/工具类条目
   // 无 msgId，维持旧语义（每条独立）
-  emitTranscriptEntry(id2, e) {
+  emitTranscriptEntry(id2, e, occurredAt) {
     let logId;
     if ((e.kind === "assistant_text" || e.kind === "thinking") && e.msgId) {
       const key = `${id2}|${e.msgId}|${e.kind}`;
-      logId = this.xchainId.get(key);
-      if (!logId) {
-        const n = (this.xstreamSeq.get(id2) ?? 0) + 1;
-        this.xstreamSeq.set(id2, n);
-        if (this.xchainId.size > 400 || this.xchainBest.size > 400) {
-          this.xchainId.clear();
-          this.xchainBest.clear();
-        }
-        logId = `xstream-${_Bridge.XSTREAM_BOOT}-${n}`;
-        this.xchainId.set(key, logId);
-      }
+      logId = xstreamLogId(id2, e.msgId, e.kind);
       const best = this.xchainBest.get(key) ?? 0;
       if (e.text.length <= best) return;
       this.xchainBest.set(key, e.text.length);
+      if (this.xchainBest.size > 400) this.xchainBest.clear();
     }
     this.mgr.pushExternalLog(id2, e.kind, truncate2(e.text, 400), e.tool, {
       full: fullText(e.text, 400),
       ...e.detail ? { detail: e.detail } : {},
-      ...logId ? { id: logId } : {}
+      ...logId ? { id: logId } : {},
+      ...occurredAt ? { occurred_at: occurredAt } : {}
     });
   }
   // 文件改动统计：Edit/Write/MultiEdit/NotebookEdit 结果的 +/- 行累计（统计页数据源）。
@@ -75447,13 +76902,13 @@ var Bridge = class _Bridge {
     const items = [];
     const uses = /* @__PURE__ */ new Map();
     try {
-      const size = statSync23(path6).size;
-      const fd2 = openSync8(path6, "r");
+      const size = statSync24(path6).size;
+      const fd2 = openSync9(path6, "r");
       const CHUNK2 = 8 * 1024 * 1024;
       const buf = Buffer.alloc(CHUNK2);
       let carry = "";
       for (let pos = 0; pos < size; ) {
-        const n = readSync7(fd2, buf, 0, CHUNK2, pos);
+        const n = readSync8(fd2, buf, 0, CHUNK2, pos);
         if (n <= 0) break;
         const text = carry + buf.toString("utf-8", 0, n);
         const lines = text.split("\n");
@@ -75492,7 +76947,7 @@ var Bridge = class _Bridge {
         }
         pos += n;
       }
-      closeSync8(fd2);
+      closeSync9(fd2);
     } catch {
       return;
     }
@@ -75507,13 +76962,13 @@ var Bridge = class _Bridge {
     const ops = [];
     const creates = /* @__PURE__ */ new Set();
     try {
-      const size = statSync23(path6).size;
-      const fd2 = openSync8(path6, "r");
+      const size = statSync24(path6).size;
+      const fd2 = openSync9(path6, "r");
       const CHUNK2 = 8 * 1024 * 1024;
       const buf = Buffer.alloc(CHUNK2);
       let carry = "";
       for (let pos = 0; pos < size; ) {
-        const n = readSync7(fd2, buf, 0, CHUNK2, pos);
+        const n = readSync8(fd2, buf, 0, CHUNK2, pos);
         if (n <= 0) break;
         const text = carry + buf.toString("utf-8", 0, n);
         const lines = text.split("\n");
@@ -75528,7 +76983,7 @@ var Bridge = class _Bridge {
         }
         pos += n;
       }
-      closeSync8(fd2);
+      closeSync9(fd2);
     } catch {
       return;
     }
@@ -75664,7 +77119,7 @@ var Bridge = class _Bridge {
     );
     if (!shouldGate) {
       if (questions.length) {
-        const requestId2 = randomUUID14();
+        const requestId2 = randomUUID15();
         this.mgr.setExternalWaiting(id2, {
           request_id: requestId2,
           tool_name: ev2.tool_name ?? "tool",
@@ -75683,7 +77138,7 @@ var Bridge = class _Bridge {
       });
       return { decision: "pass" };
     }
-    const requestId = randomUUID14();
+    const requestId = randomUUID15();
     const remember = questions.length ? void 0 : suggestPattern(ev2.tool_name ?? "tool", input);
     const payload = {
       request_id: requestId,
@@ -75779,7 +77234,7 @@ var Bridge = class _Bridge {
         return { decision: "pass" };
       }
       this.mgr.setExternalWaiting(id2, {
-        request_id: randomUUID14(),
+        request_id: randomUUID15(),
         tool_name: toolName,
         input_summary: msg,
         suggestions: [],
@@ -76037,14 +77492,14 @@ var Bridge = class _Bridge {
     if (this.subagentAgentIds.size > 500) this.subagentAgentIds.clear();
     let names;
     try {
-      names = readdirSync22(dir);
+      names = readdirSync23(dir);
     } catch {
       return null;
     }
     for (const n of names) {
       if (!n.startsWith("agent-") || !n.endsWith(".meta.json")) continue;
       try {
-        const meta = JSON.parse(readFileSync59(path5.join(dir, n), "utf8"));
+        const meta = JSON.parse(readFileSync63(path5.join(dir, n), "utf8"));
         const agentId = n.slice("agent-".length, -".meta.json".length);
         if (meta.toolUseId) this.subagentAgentIds.set(meta.toolUseId, agentId);
       } catch {
@@ -76056,19 +77511,19 @@ var Bridge = class _Bridge {
   subagentActivity(file) {
     let st2;
     try {
-      st2 = statSync23(file);
+      st2 = statSync24(file);
     } catch {
       return null;
     }
     const start = Math.max(0, st2.size - 65536);
     let buf;
     try {
-      const fd2 = openSync8(file, "r");
+      const fd2 = openSync9(file, "r");
       try {
         buf = Buffer.alloc(st2.size - start);
-        readSync7(fd2, buf, 0, buf.length, start);
+        readSync8(fd2, buf, 0, buf.length, start);
       } finally {
-        closeSync8(fd2);
+        closeSync9(fd2);
       }
     } catch {
       return null;
@@ -76149,7 +77604,7 @@ var Bridge = class _Bridge {
         const agentFile = path5.join(dir, `agent-${agentId}.jsonl`);
         const aliveKey = `${s.session_id}:${cur.id}`;
         try {
-          const sz2 = statSync23(agentFile).size;
+          const sz2 = statSync24(agentFile).size;
           if (this.subagentFileSize.get(aliveKey) !== sz2) {
             this.subagentFileSize.set(aliveKey, sz2);
             this.subagentAlive.set(aliveKey, Date.now());
@@ -76377,30 +77832,8 @@ function parseGateTools(raw) {
 // src/types.ts
 var SNAPSHOT_SCHEMA_VERSION = 1;
 
-// src/storage/status.ts
-init_read_mode();
-init_sqlite();
-init_session_write();
-import { basename as basename7 } from "node:path";
-function storageStatus() {
-  const readMode = currentReadMode();
-  const degraded = lastSqliteDegradation();
-  const driver = readMode === "json" ? "json-mode" : loadSqliteDriver().ok ? "ok" : "failed";
-  const envApplied = appliedRelayEnvFile();
-  return {
-    readMode,
-    effectiveReadMode: degraded === null && driver !== "failed" ? readMode : "json",
-    driver,
-    degraded: degraded === null ? null : { ...degraded, reason: degraded.reason.length > 160 ? `${degraded.reason.slice(0, 160)}\u2026` : degraded.reason },
-    writeMode: sessionWriteMode(),
-    sessionImport: process.env.CCR_SESSION_IMPORT === "off" ? "off" : "on",
-    bootFrom: bootFromMode(),
-    envFile: { file: envApplied.file ? basename7(envApplied.file) : "", keys: envApplied.keys }
-  };
-}
-
 // src/build-info.ts
-var STAMPED_NODE = "22.23.4";
+var STAMPED_NODE = "22.14.0";
 var STAMPED_ABI = "127";
 var STAMPED_PLATFORM = "darwin-arm64";
 function buildRuntimeMatch() {
@@ -76702,13 +78135,13 @@ var BUILTIN_COMMANDS = [
 function listCustomCommands(dir, source) {
   let entries;
   try {
-    entries = readdirSync23(dir, { withFileTypes: true });
+    entries = readdirSync24(dir, { withFileTypes: true });
   } catch {
     return [];
   }
   const descOf = (p) => {
     try {
-      const head = readFileSync60(p, "utf-8").slice(0, 400);
+      const head = readFileSync64(p, "utf-8").slice(0, 400);
       const m = /^description:\s*(.+)$/m.exec(head);
       if (m) return m[1].trim().slice(0, 80);
       const line = head.split(/\r?\n/).find((l) => l.trim() && !l.startsWith("---"));
@@ -76720,11 +78153,11 @@ function listCustomCommands(dir, source) {
   const out = [];
   for (const e of entries) {
     if (e.isFile() && e.name.endsWith(".md")) {
-      out.push({ name: e.name.slice(0, -3), desc: descOf(join72(dir, e.name)), source });
+      out.push({ name: e.name.slice(0, -3), desc: descOf(join76(dir, e.name)), source });
     } else if (e.isDirectory()) {
       try {
-        for (const g2 of readdirSync23(join72(dir, e.name))) {
-          if (g2.endsWith(".md")) out.push({ name: `${e.name}:${g2.slice(0, -3)}`, desc: descOf(join72(dir, e.name, g2)), source });
+        for (const g2 of readdirSync24(join76(dir, e.name))) {
+          if (g2.endsWith(".md")) out.push({ name: `${e.name}:${g2.slice(0, -3)}`, desc: descOf(join76(dir, e.name, g2)), source });
         }
       } catch {
       }
@@ -76749,32 +78182,32 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
     fileURLToPath4(new URL("../", import.meta.url)),
     fileURLToPath4(new URL("../../", import.meta.url))
   ];
-  const webRoot = webRootCandidates.find((p) => p && existsSync47(join72(p, "web-console", "index-005.html"))) ?? webRootCandidates[1];
+  const webRoot = webRootCandidates.find((p) => p && existsSync49(join76(p, "web-console", "index-005.html"))) ?? webRootCandidates[1];
   const readVer = (p, re) => {
     try {
-      const m = readFileSync60(p, "utf-8").match(re);
+      const m = readFileSync64(p, "utf-8").match(re);
       return m?.[1] ?? "";
     } catch {
       return "";
     }
   };
-  const ver005Path = join72(webRoot, "web-console", "index-005.html");
-  const verLegacyPath = join72(webRoot, "web-console", "index.html");
+  const ver005Path = join76(webRoot, "web-console", "index-005.html");
+  const verLegacyPath = join76(webRoot, "web-console", "index.html");
   const ver005 = readVer(ver005Path, /__ccDeck005Version\s*=\s*"([^"]+)"/);
   const verLegacy = readVer(verLegacyPath, /CONSOLE_VERSION\s*=\s*"([^"]+)"/);
   const ver005Live = () => readVer(ver005Path, /__ccDeck005Version\s*=\s*"([^"]+)"/);
   const verLegacyLive = () => readVer(verLegacyPath, /CONSOLE_VERSION\s*=\s*"([^"]+)"/);
-  const verRelay = "0.7.1-test.38";
+  const verRelay = "0.7.1-test.40";
   if (ver005 && verLegacy && ver005 !== verLegacy) {
     console.error(`[pallette] \u26A0\uFE0F \u7248\u672C\u62FC\u76D8\uFF1A\u53CC\u58F3 console \u4E0D\u540C\u7248\uFF08005=${ver005} / legacy=${verLegacy}\uFF09\u2014\u2014\u70ED\u6362\u5355\u4EF6\u5E26\u75C5\u4E0A\u7EBF\u7684\u9AD8\u5371\u5F62\u6001\uFF081104 Nova \u4E8B\u6545\u653E\u5927\u5668\uFF09\uFF0C\u8BF7\u6574\u6279\u91CD\u5E03`);
   }
   if (verRelay && (ver005 && ver005 !== verRelay || verLegacy && verLegacy !== verRelay)) {
     console.error(`[pallette] \u26A0\uFE0F \u7248\u672C\u62FC\u76D8\uFF1Arelay=${verRelay} \u4E0E console \u4E0D\u4E00\u81F4\uFF08005=${ver005} / legacy=${verLegacy}\uFF09\u2014\u2014relay.mjs \u4E0E web-console \u975E\u540C\u6279\uFF0C\u8BF7\u6574\u6279\u91CD\u5E03`);
   }
-  const consoleHtml005 = join72(webRoot, "web-console", "index-005.html");
-  const naclJs = join72(webRoot, "web-console", "nacl.js");
-  const qrJs = join72(webRoot, "web-console", "qr.js");
-  const mobileDir = join72(webRoot, "mobile") + sep8;
+  const consoleHtml005 = join76(webRoot, "web-console", "index-005.html");
+  const naclJs = join76(webRoot, "web-console", "nacl.js");
+  const qrJs = join76(webRoot, "web-console", "qr.js");
+  const mobileDir = join76(webRoot, "mobile") + sep8;
   const PWA_ASSETS = {
     "/manifest.json": "application/manifest+json; charset=utf-8",
     "/apple-touch-icon.png": "image/png",
@@ -76801,7 +78234,7 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
     const file = mobileDir + rel;
     let isFile = false;
     try {
-      isFile = statSync24(file).isFile();
+      isFile = statSync25(file).isFile();
     } catch {
     }
     if (!isFile) {
@@ -76809,7 +78242,7 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
       return true;
     }
     const ext = rel.slice(rel.lastIndexOf("."));
-    res.writeHead(200, { "content-type": MIME2[ext] ?? "application/octet-stream" }).end(readFileSync60(file));
+    res.writeHead(200, { "content-type": MIME2[ext] ?? "application/octet-stream" }).end(readFileSync64(file));
     return true;
   };
   const serveDesign = (url, res) => {
@@ -76822,7 +78255,7 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
     }
     let isFile = false;
     try {
-      isFile = statSync24(file).isFile();
+      isFile = statSync25(file).isFile();
     } catch {
     }
     if (!isFile) {
@@ -76830,7 +78263,7 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
       return true;
     }
     const ext = file.slice(file.lastIndexOf(".")).toLowerCase();
-    res.writeHead(200, { "content-type": MIME2[ext] ?? "application/octet-stream", "cache-control": "max-age=300" }).end(readFileSync60(file));
+    res.writeHead(200, { "content-type": MIME2[ext] ?? "application/octet-stream", "cache-control": "max-age=300" }).end(readFileSync64(file));
     return true;
   };
   const wss = new import_websocket_server.default({ noServer: true, maxPayload: 1 << 20 });
@@ -76865,19 +78298,19 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
     if (req.method === "GET" && serveMobile(url, res)) return;
     if (req.method === "GET" && serveDesign(url, res)) return;
     if (req.method === "GET" && url.pathname === "/") {
-      if (!existsSync47(consoleHtml005)) {
+      if (!existsSync49(consoleHtml005)) {
         res.writeHead(503).end("web-console/index-005.html \u4E0D\u5B58\u5728\uFF08005 \u65B0\u58F3\u672A\u751F\u6210/\u672A\u968F\u5305\uFF09");
         return;
       }
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(readFileSync60(consoleHtml005));
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(readFileSync64(consoleHtml005));
       return;
     }
     if (req.method === "GET" && url.pathname === "/app2") {
-      if (!existsSync47(consoleHtml005)) {
+      if (!existsSync49(consoleHtml005)) {
         res.writeHead(503).end("web-console/index-005.html \u4E0D\u5B58\u5728\uFF08005 \u65B0\u58F3\u672A\u751F\u6210/\u672A\u968F\u5305\uFF09");
         return;
       }
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(readFileSync60(consoleHtml005));
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(readFileSync64(consoleHtml005));
       return;
     }
     if (req.method === "GET" && url.pathname.startsWith("/preview/")) {
@@ -76886,28 +78319,28 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
         res.writeHead(404).end("not found");
         return;
       }
-      const previewPath = join72(webRoot, "web-console", "preview", name);
-      if (!existsSync47(previewPath)) {
+      const previewPath = join76(webRoot, "web-console", "preview", name);
+      if (!existsSync49(previewPath)) {
         res.writeHead(404).end("preview \u4E0D\u5B58\u5728: " + name);
         return;
       }
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(readFileSync60(previewPath));
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(readFileSync64(previewPath));
       return;
     }
     if (req.method === "GET" && url.pathname === "/nacl.js") {
-      if (!existsSync47(naclJs)) {
+      if (!existsSync49(naclJs)) {
         res.writeHead(503).end("web-console/nacl.js \u4E0D\u5B58\u5728\uFF08cp node_modules/tweetnacl/nacl-fast.min.js\uFF09");
         return;
       }
-      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" }).end(readFileSync60(naclJs));
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" }).end(readFileSync64(naclJs));
       return;
     }
     if (req.method === "GET" && url.pathname === "/qr.js") {
-      if (!existsSync47(qrJs)) {
+      if (!existsSync49(qrJs)) {
         res.writeHead(503).end("web-console/qr.js \u4E0D\u5B58\u5728");
         return;
       }
-      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" }).end(readFileSync60(qrJs));
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" }).end(readFileSync64(qrJs));
       return;
     }
     if (req.method === "GET" && (url.pathname.startsWith("/css/") || url.pathname.startsWith("/js/"))) {
@@ -76916,22 +78349,22 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
         res.writeHead(404).end("not found");
         return;
       }
-      const assetPath = join72(webRoot, "web-console", rel);
-      if (!existsSync47(assetPath)) {
+      const assetPath = join76(webRoot, "web-console", rel);
+      if (!existsSync49(assetPath)) {
         res.writeHead(404).end("not found");
         return;
       }
       const ct2 = rel.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8";
-      res.writeHead(200, { "content-type": ct2, "cache-control": "no-store" }).end(readFileSync60(assetPath));
+      res.writeHead(200, { "content-type": ct2, "cache-control": "no-store" }).end(readFileSync64(assetPath));
       return;
     }
     if (req.method === "GET" && PWA_ASSETS[url.pathname]) {
-      const file = join72(webRoot, "web-console", url.pathname.slice(1));
-      if (!existsSync47(file)) {
+      const file = join76(webRoot, "web-console", url.pathname.slice(1));
+      if (!existsSync49(file)) {
         res.writeHead(404).end("not found");
         return;
       }
-      res.writeHead(200, { "content-type": PWA_ASSETS[url.pathname] }).end(readFileSync60(file));
+      res.writeHead(200, { "content-type": PWA_ASSETS[url.pathname] }).end(readFileSync64(file));
       return;
     }
     if (url.pathname === "/api/lan-hello" && req.method === "GET") {
@@ -76975,11 +78408,11 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
         res.writeHead(401).end();
         return;
       }
-      const file = join72(cfg2.dataDir, "relay-name");
+      const file = join76(cfg2.dataDir, "relay-name");
       if (req.method === "GET") {
         let name = "";
         try {
-          name = readFileSync60(file, "utf8").trim().slice(0, 40);
+          name = readFileSync64(file, "utf8").trim().slice(0, 40);
         } catch {
         }
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ ok: true, name }));
@@ -76999,7 +78432,7 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
               res.writeHead(400).end('{"error":"\u540D\u79F0\u9700 1-40 \u5B57\u4E14\u4E0D\u542B\u6362\u884C/\u5C16\u62EC\u53F7"}');
               return;
             }
-            writeFileSync36(file, clean, "utf8");
+            writeFileSync39(file, clean, "utf8");
             res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, name: clean }));
           } catch {
             res.writeHead(400).end();
@@ -77040,12 +78473,12 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
               res.writeHead(400).end('{"error":"\u8D26\u53F7 token \u683C\u5F0F\u4E0D\u5BF9"}');
               return;
             }
-            const file = join72(cfg2.dataDir, "account-token");
-            const userFile = join72(cfg2.dataDir, "account-user");
+            const file = join76(cfg2.dataDir, "account-token");
+            const userFile = join76(cfg2.dataDir, "account-user");
             try {
               if (clean) {
-                writeFileSync36(file, clean, "utf8");
-                writeFileSync36(userFile, String(user ?? "").slice(0, 24), "utf8");
+                writeFileSync39(file, clean, "utf8");
+                writeFileSync39(userFile, String(user ?? "").slice(0, 24), "utf8");
               } else {
                 try {
                   rmSync11(file);
@@ -77072,7 +78505,7 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
       if (req.method === "GET") {
         let user = "";
         try {
-          user = readFileSync60(join72(cfg2.dataDir, "account-user"), "utf8").slice(0, 24);
+          user = readFileSync64(join76(cfg2.dataDir, "account-user"), "utf8").slice(0, 24);
         } catch {
         }
         res.writeHead(200, { ...acctHeaders, "cache-control": "no-store" }).end(JSON.stringify({ ok: true, bound: !!cfg2.accountToken, token: cfg2.accountToken || "", user }));
@@ -77271,6 +78704,20 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
       );
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/firstboot-check") {
+      if ((url.searchParams.get("token") ?? "") !== cfg2.token) {
+        res.writeHead(401).end();
+        return;
+      }
+      try {
+        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(
+          JSON.stringify({ ok: true, report: runFirstbootCheck({ dataDir: cfg2.dataDir, orgDir: orgDir() }) })
+        );
+      } catch (e) {
+        res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+      }
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/local-info") {
       const remote = req.socket.remoteAddress ?? "";
       const isLoopback = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
@@ -77370,7 +78817,7 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
           const p = JSON.parse(body || "{}");
           const action = typeof p.action === "string" ? p.action : "";
           if (action === "list") {
-            res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, rules: svc2.list() }));
+            res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, rules: svc2.listAll() }));
             return;
           }
           if (action === "cancel") {
@@ -77419,7 +78866,9 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
       }
       if (req.method === "GET") {
         const winMs = Math.min(Math.max(Number(url.searchParams.get("windowMs")) || 864e5, 36e5), 7 * 864e5);
-        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(linkSummary(cfg2.dataDir, winMs)));
+        res.writeHead(200, { "content-type": "application/json" }).end(
+          JSON.stringify({ ...linkSummary(cfg2.dataDir, winMs), phone: linkPhoneSummary(cfg2.dataDir) })
+        );
         return;
       }
       res.writeHead(405).end("method not allowed");
@@ -77595,6 +79044,10 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
           if (r.ok && /(^|\/)review-[^/]+\.md$/i.test(validated.path.replace(/\\/g, "/"))) {
             try {
               mgr2.emitDutyFeedEvent("review-receipt", `\u5BA1\u67E5\u56DE\u6267\u843D\u76D8\uFF1A${validated.path.split("/").pop()}`);
+            } catch {
+            }
+            try {
+              mgr2.injectReviewRework(validated.path);
             } catch {
             }
           }
@@ -77841,8 +79294,8 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
       }
       const cwd = url.searchParams.get("cwd") ?? "";
       const custom = [
-        ...listCustomCommands(join72(homedir26(), ".claude", "commands"), "user"),
-        ...cwd ? listCustomCommands(join72(cwd, ".claude", "commands"), "project") : []
+        ...listCustomCommands(join76(homedir26(), ".claude", "commands"), "user"),
+        ...cwd ? listCustomCommands(join76(cwd, ".claude", "commands"), "project") : []
       ];
       const seen = new Set(custom.map((c) => c.name));
       const commands = [
@@ -77923,7 +79376,7 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
       }
       return;
     }
-    const requestId = randomUUID15();
+    const requestId = randomUUID16();
     const name = (url.searchParams.get("name") ?? "\u624B\u8868").slice(0, 24);
     const code = String(Math.floor(1e5 + Math.random() * 9e5));
     const entry = { name, code, ws: ws2, timer: setTimeout(() => resolvePairing(requestId, "timeout"), PAIR_TTL_MS) };
@@ -78015,6 +79468,10 @@ function startServer(bus2, mgr2, cfg2, opts = {}) {
           models: listModels(mgr2.cfg.model),
           // #71 输出物开关：恒布尔随快照下发（旧客户端忽略未知键），三端 tab 据此显隐
           deliverables: readPluginConfig().deliverables,
+          // W2-1 用量额度（DEV-71）：订阅额度快照（quota-watch 采集，index.ts 挂
+          // __ccQuotaPayload 读口——云通道 cloud-client 同源读，#117 教训）。null=
+          // 总闸关（端上微条隐藏）；缺席=旧 relay（能力位语义，deliverables 同口径）
+          usage_quota: globalThis.__ccQuotaPayload?.() ?? null,
           // #137 三步方案②：验收单待填态汇总（云通道 cloud-client 同步携带）
           acceptances: listAcceptances(),
           // #212 允许并记住：已记规则全量（设置页「记住的规则」列表数据源；
@@ -78253,22 +79710,34 @@ async function handlePluginConfig(req, res) {
       changed = true;
     }
   }
+  const numKeys = ["usageQuotaWarnPct", "usageQuotaStopPct"];
+  const numNext = {};
+  for (const k3 of numKeys) {
+    const qn = Number(url.searchParams.get(k3));
+    const bn2 = Number(parsed[k3]);
+    const v = Number.isFinite(qn) && qn > 0 ? Math.round(qn) : Number.isFinite(bn2) && bn2 > 0 ? Math.round(bn2) : void 0;
+    if (v !== void 0 && v >= 1 && v <= 100) {
+      numNext[k3] = v;
+      changed = true;
+    }
+  }
   if (changed) {
     try {
       let full = {};
       try {
-        full = JSON.parse(readFileSync60(pluginConfigPath(), "utf-8"));
+        full = JSON.parse(readFileSync64(pluginConfigPath(), "utf-8"));
       } catch {
       }
       for (const k3 of PLUGIN_CFG_KEYS) full[k3] = next[k3];
-      mkdirSync34(dirname17(pluginConfigPath()), { recursive: true });
-      writeFileSync36(pluginConfigPath(), JSON.stringify(full, null, 2) + "\n", "utf-8");
+      for (const k3 of numKeys) if (numNext[k3] !== void 0) full[k3] = numNext[k3];
+      mkdirSync36(dirname17(pluginConfigPath()), { recursive: true });
+      writeFileSync39(pluginConfigPath(), JSON.stringify(full, null, 2) + "\n", "utf-8");
     } catch {
       res.writeHead(500, headers).end(JSON.stringify({ ok: false, error: "config.json \u5199\u5165\u5931\u8D25" }));
       return;
     }
   }
-  res.writeHead(200, headers).end(JSON.stringify({ ok: true, config: readPluginConfig() }));
+  res.writeHead(200, headers).end(JSON.stringify({ ok: true, config: readPluginConfig(), quotaThresholds: readQuotaThresholds() }));
 }
 async function handleNotify(req, res, mgr2, cfg2) {
   const url = new URL(req.url ?? "/", "http://localhost");
@@ -78390,9 +79859,9 @@ async function handleBridgeHook(req, res, bridge, cfg2) {
 var connectionCounter = 0;
 
 // src/patrol.ts
-import { statfsSync, writeFileSync as writeFileSync37, readFileSync as readFileSync61, readdirSync as readdirSync24, existsSync as existsSync48, rmSync as rmSync12 } from "node:fs";
-import { join as join73 } from "node:path";
-import { statSync as statSync25 } from "node:fs";
+import { statfsSync, writeFileSync as writeFileSync40, readFileSync as readFileSync65, readdirSync as readdirSync25, existsSync as existsSync50, rmSync as rmSync12 } from "node:fs";
+import { join as join77 } from "node:path";
+import { statSync as statSync26 } from "node:fs";
 import { execFileSync as execFileSync7, execFile as execFile6 } from "node:child_process";
 import { homedir as homedir27 } from "node:os";
 var WORKER_STALE_MIN = 40;
@@ -78524,8 +79993,8 @@ var PatrolModule = class {
     } catch {
     }
     try {
-      const probe = join73(this.opts.dataDir, ".patrol-probe");
-      writeFileSync37(probe, String(Date.now()));
+      const probe = join77(this.opts.dataDir, ".patrol-probe");
+      writeFileSync40(probe, String(Date.now()));
       alerts.push({ key: "dataDir", text: "" });
     } catch {
       alerts.push({ key: "dataDir", text: "\u6570\u636E\u76EE\u5F55\u4E0D\u53EF\u5199\uFF08\u78C1\u76D8\u6EE1\u6216\u6743\u9650\u88AB\u6536\uFF09" });
@@ -78549,9 +80018,9 @@ var PatrolModule = class {
     } catch {
     }
     try {
-      const hbPath = join73(this.opts.dataDir, "patrol-heartbeat.json");
-      if (existsSync48(hbPath)) {
-        const hb2 = JSON.parse(readFileSync61(hbPath, "utf-8"));
+      const hbPath = join77(this.opts.dataDir, "patrol-heartbeat.json");
+      if (existsSync50(hbPath)) {
+        const hb2 = JSON.parse(readFileSync65(hbPath, "utf-8"));
         const staleMs = Math.max(Number(process.env.CCR_SENTINEL_STALE_MS) || 100 * 6e4, 6e4);
         const age = Date.now() - Number(hb2.ts);
         if (Number.isFinite(age) && age > staleMs) {
@@ -78574,18 +80043,18 @@ var PatrolModule = class {
         if (depth > 3) return;
         let entries = [];
         try {
-          entries = readdirSync24(d2);
+          entries = readdirSync25(d2);
         } catch {
           return;
         }
         for (const n of entries) {
-          const full = join73(d2, n);
+          const full = join77(d2, n);
           if (n.startsWith("cbc-update-prefetch-")) hit.push(full);
           else if (depth < 3) scan(full, depth + 1);
         }
       };
-      if (existsSync48(tmpRoot)) {
-        for (const top of readdirSync24(tmpRoot)) scan(join73(tmpRoot, top), 1);
+      if (existsSync50(tmpRoot)) {
+        for (const top of readdirSync25(tmpRoot)) scan(join77(tmpRoot, top), 1);
       }
       if (hit.length > CBC_PREFETCH_MAX) {
         if (autoTierOf("patrol") === "observe") {
@@ -78630,7 +80099,7 @@ var PatrolModule = class {
   checkHookLeg() {
     let st2;
     try {
-      st2 = JSON.parse(readFileSync61(join73(this.opts.dataDir, "hook-post-fail.json"), "utf-8"));
+      st2 = JSON.parse(readFileSync65(join77(this.opts.dataDir, "hook-post-fail.json"), "utf-8"));
     } catch {
       return;
     }
@@ -78901,15 +80370,15 @@ var PatrolModule = class {
     try {
       const staleH = num3(process.env.CCR_PATROL_RECEIPT_STALE_H, RECEIPT_STALE_H_DEFAULT);
       const cutoff = now - staleH * 36e5;
-      const artDir = process.env.CCR_ARTIFACTS_DIR || join73(homedir27(), ".cc-deck", "artifacts");
+      const artDir = process.env.CCR_ARTIFACTS_DIR || join77(homedir27(), ".cc-deck", "artifacts");
       const candidates = [];
       const scanDir = (d2) => {
-        if (!existsSync48(d2)) return;
-        for (const n of readdirSync24(d2)) {
+        if (!existsSync50(d2)) return;
+        for (const n of readdirSync25(d2)) {
           if (!/^receipt|^acceptance/i.test(n)) continue;
-          const full = join73(d2, n);
+          const full = join77(d2, n);
           try {
-            const st2 = statSync25(full);
+            const st2 = statSync26(full);
             if (st2.isFile() && st2.mtimeMs < cutoff) candidates.push({ name: n, ageH: Math.round((now - st2.mtimeMs) / 36e5) });
           } catch {
           }
@@ -78917,7 +80386,7 @@ var PatrolModule = class {
       };
       scanDir(artDir);
       try {
-        const dv2 = JSON.parse(readFileSync61(join73(this.opts.dataDir, "deliverables.json"), "utf-8"));
+        const dv2 = JSON.parse(readFileSync65(join77(this.opts.dataDir, "deliverables.json"), "utf-8"));
         for (const it2 of dv2.items ?? []) {
           if (!it2.path || !/^receipt|^acceptance/i.test(it2.path.split("/").pop() || "")) continue;
           const ts2 = Number(it2.ts) || 0;
@@ -78947,7 +80416,7 @@ var PatrolModule = class {
       console.log(`[patrol] todo scan error: ${e instanceof Error ? e.message : e}`);
     }
     try {
-      const mainRepo = process.env.CCR_MAIN_REPO || join73(homedir27(), "dev", "cc-deck");
+      const mainRepo = process.env.CCR_MAIN_REPO || join77(homedir27(), "dev", "cc-deck");
       if (drillDue(mainRepo, this.opts.dataDir)) {
         if (this.patrolObserve()) {
           this.wouldDo("drill", "\u8865\u8DD1\u94FE\u8DEF\u6F14\u7EC3", `\u4E3B\u4ED3 ${mainRepo} \u94FE\u8DEF\u6587\u4EF6\u53D8\u66F4\u89E6\u53D1\uFF08\u4E0D\u5199\u53F0\u8D26\u5047\u884C\uFF09`);
@@ -78971,8 +80440,8 @@ var PatrolModule = class {
       }
     }
     try {
-      const hb2 = join73(this.opts.dataDir, "recon-heartbeat.json");
-      const st2 = statSync25(hb2);
+      const hb2 = join77(this.opts.dataDir, "recon-heartbeat.json");
+      const st2 = statSync26(hb2);
       if (Date.now() - st2.mtimeMs > 70 * 6e4) this.push("recon-stalled", `\u4E09\u8D26\u5BF9\u8D26\u5FC3\u8DF3\u505C\u8DF3 ${Math.round((Date.now() - st2.mtimeMs) / 6e4)}min\uFF08PM turn-report \u4E0E patrol \u53CC\u89E6\u53D1\u5747\u672A\u8DD1\uFF09`);
       else this.resolve("recon-stalled");
     } catch {
@@ -79002,7 +80471,7 @@ var PatrolModule = class {
           const doneLedger = /* @__PURE__ */ new Map();
           const byId = /* @__PURE__ */ new Map();
           try {
-            for (const line of readFileSync61(dispatchLogPath(), "utf-8").split("\n")) {
+            for (const line of readFileSync65(dispatchLogPath(), "utf-8").split("\n")) {
               const t = line.trim();
               if (!t) continue;
               try {
@@ -79040,7 +80509,7 @@ var PatrolModule = class {
             } catch {
             }
           }
-          const receiptSlugs = compliantReceiptSlugs(process.env.CCR_ARTIFACTS_DIR ?? join73(homedir27(), ".cc-deck", "artifacts"));
+          const receiptSlugs = compliantReceiptSlugs(process.env.CCR_ARTIFACTS_DIR ?? join77(homedir27(), ".cc-deck", "artifacts"));
           return { doneLedger, devLogText: this.reconDevLogCache.text, receiptSlugs };
         })();
         const flagNow = /* @__PURE__ */ new Set();
@@ -79352,173 +80821,19 @@ var PatrolModule = class {
       const path6 = this.opts.reportPath;
       let prev = "";
       try {
-        prev = readFileSync61(path6, "utf-8");
+        prev = readFileSync65(path6, "utf-8");
       } catch {
       }
       const lines = [...prev.split("\n").filter(Boolean), `[${ts2}] ${line}`];
-      writeFileSync37(path6, lines.slice(-200).join("\n") + "\n");
+      writeFileSync40(path6, lines.slice(-200).join("\n") + "\n");
     } catch {
     }
   }
 };
 
-// src/wakeup.ts
-import { readFileSync as readFileSync62, writeFileSync as writeFileSync38, existsSync as existsSync49, renameSync as renameSync19, mkdirSync as mkdirSync35 } from "node:fs";
-import { join as join74 } from "node:path";
-import { randomUUID as randomUUID16 } from "node:crypto";
-function predicateHolds(p, facts) {
-  switch (p.kind) {
-    case "session_status":
-      return facts.sessions.some(
-        (s) => (!p.sessionId || s.sessionId === p.sessionId) && (!p.external || s.external) && s.status === p.status
-      );
-    case "board_entry_status":
-      return facts.boardEntries.some(
-        (e) => e.status === p.status && (!p.textIncludes || e.text.includes(p.textIncludes))
-      );
-    case "notification_pending":
-      return facts.notificationPending >= p.minCount;
-  }
-}
-function evaluateWakeup(rule, facts, now) {
-  if (rule.state !== "armed") return { action: "noop" };
-  if (rule.expiresAt !== void 0 && now >= rule.expiresAt) return { action: "expire" };
-  if (rule.triggerAfterMs !== void 0 && now < rule.createdAt + rule.triggerAfterMs) return { action: "wait" };
-  return predicateHolds(rule.predicate, facts) ? { action: "fire" } : { action: "wait" };
-}
-function loadWakeupRules(dataDir3) {
-  try {
-    const f = join74(dataDir3, "wakeup-rules.json");
-    if (!existsSync49(f)) return [];
-    const raw = JSON.parse(readFileSync62(f, "utf-8"));
-    if (!Array.isArray(raw)) return [];
-    return raw.filter((x) => !!x && typeof x === "object" && typeof x.id === "string");
-  } catch {
-    return [];
-  }
-}
-function saveWakeupRules(dataDir3, rules) {
-  const f = join74(dataDir3, "wakeup-rules.json");
-  const tmp = f + ".tmp";
-  mkdirSync35(dataDir3, { recursive: true });
-  writeFileSync38(tmp, JSON.stringify(rules, null, 1));
-  renameSync19(tmp, f);
-}
-function newWakeupRule(input, now = Date.now()) {
-  return {
-    id: "wk-" + now.toString(36) + "-" + randomUUID16().slice(0, 8),
-    createdAt: now,
-    createdBy: input.createdBy,
-    predicate: input.predicate,
-    triggerAfterMs: input.triggerAfterMs,
-    expiresAt: input.expiresAt ?? (input.expiresInMs !== void 0 ? now + input.expiresInMs : void 0),
-    title: input.title.slice(0, 120),
-    body: input.body.slice(0, 500),
-    level: input.level,
-    state: "armed",
-    checks: 0
-  };
-}
-var WakeupService = class {
-  constructor(opts) {
-    this.opts = opts;
-  }
-  opts;
-  timer = null;
-  running = false;
-  start() {
-    if (this.timer) return;
-    const ms = this.opts.checkMs ?? (Number(process.env.CCR_WAKEUP_CHECK_MS) || 3e4);
-    if (ms <= 0) return;
-    this.timer = setInterval(() => void this.tick(), ms);
-    this.timer.unref?.();
-  }
-  stop() {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-  }
-  arm(input) {
-    const rules = loadWakeupRules(this.opts.dataDir);
-    const rule = newWakeupRule(input, (this.opts.now ?? Date.now)());
-    rules.push(rule);
-    saveWakeupRules(this.opts.dataDir, rules);
-    this.opts.report?.(`ARMED [${rule.id}] ${rule.title}\uFF08${rule.predicate.kind}\uFF0C${rule.expiresAt ? "expires " + new Date(rule.expiresAt).toISOString() : "\u65E0\u515C\u5E95\u7A97"}\uFF09`);
-    return rule;
-  }
-  list() {
-    return loadWakeupRules(this.opts.dataDir).filter((r) => r.state === "armed");
-  }
-  cancel(id2) {
-    const rules = loadWakeupRules(this.opts.dataDir);
-    const hit = rules.find((r) => r.id === id2 && r.state === "armed");
-    if (!hit) return false;
-    hit.state = "expired";
-    hit.firedAt = (this.opts.now ?? Date.now)();
-    saveWakeupRules(this.opts.dataDir, rules);
-    this.opts.report?.(`CANCELLED [${id2}]`);
-    return true;
-  }
-  /** 单轮评估（幂等可直调——测试/演练用）。串行锁防重入（周期拍与手动 tick 撞车）。
-   *
-   * P2-1（DEV-51）：状态变更先落盘再外发。评估段零 await（整段同步执行），
-   * 终态+checks 一次落盘后才进外发段——push 的 await 窗口内 arm()/cancel()（HTTP
-   * 同步路径 load→改→save）读到与写回的都是已含本拍终态的新表，不存在被 tick
-   * 陈旧快照整表覆盖的窗口（逐分支「落盘→push」也不行：多规则连发时后一分支
-   * 的 save 仍会抹掉前一 push 窗内 arm 的新规则——所以外发整体后置）。 */
-  async tick() {
-    if (this.running) return { fired: 0, expired: 0 };
-    this.running = true;
-    let fired = 0;
-    let expired = 0;
-    try {
-      const now = (this.opts.now ?? Date.now)();
-      const rules = loadWakeupRules(this.opts.dataDir);
-      let dirty = false;
-      let facts = null;
-      const outbound = [];
-      for (const rule of rules) {
-        if (rule.state !== "armed") continue;
-        if (facts === null) facts = this.opts.facts();
-        rule.checks = (rule.checks ?? 0) + 1;
-        dirty = true;
-        const out = evaluateWakeup(rule, facts, now);
-        if (out.action === "fire") {
-          rule.state = "fired";
-          rule.firedAt = now;
-          rule.firedReason = "predicate";
-          fired++;
-          this.opts.report?.(`FIRED [${rule.id}] ${rule.title}`);
-          outbound.push({ title: rule.title, body: rule.body, level: rule.level });
-        } else if (out.action === "expire") {
-          rule.state = "expired";
-          rule.firedAt = now;
-          rule.firedReason = "expired";
-          expired++;
-          this.opts.report?.(`EXPIRED [${rule.id}] ${rule.title}\uFF08\u4E8B\u5B9E\u672A\u6210\u7ACB\uFF0C\u515C\u5E95\u89E6\u8FBE\uFF09`);
-          outbound.push({
-            title: `\u23F0 \u5524\u9192\u89C4\u5219\u8FC7\u671F\uFF1A${rule.title}`.slice(0, 120),
-            body: `\u7B49\u5F85\u7A97\u5DF2\u7ED3\u675F\uFF0C\u4E8B\u5B9E\u672A\u6210\u7ACB\u2014\u2014${rule.body}`.slice(0, 500),
-            level: "info"
-          });
-        }
-      }
-      if (dirty) saveWakeupRules(this.opts.dataDir, rules);
-      for (const m of outbound) {
-        try {
-          await this.opts.push(m.title, m.body, m.level);
-        } catch {
-        }
-      }
-    } finally {
-      this.running = false;
-    }
-    return { fired, expired };
-  }
-};
-
 // src/cloud-push.ts
-import { readFileSync as readFileSync63, existsSync as existsSync50 } from "node:fs";
-import { join as join75 } from "node:path";
+import { readFileSync as readFileSync66, existsSync as existsSync51 } from "node:fs";
+import { join as join78 } from "node:path";
 function bridgeAlertEndpoint(cloudUrl) {
   try {
     const u = new URL(cloudUrl);
@@ -79559,9 +80874,9 @@ function pairedPhoneDevs(dataDir3) {
   const envTo = (process.env.CCR_PUSH_TO ?? "").trim();
   if (envTo) return envTo.split(",").map((s) => s.trim()).filter(Boolean);
   try {
-    const f = join75(dataDir3, "cloud-peers.json");
-    if (!existsSync50(f)) return [];
-    const peers = JSON.parse(readFileSync63(f, "utf-8"));
+    const f = join78(dataDir3, "cloud-peers.json");
+    if (!existsSync51(f)) return [];
+    const peers = JSON.parse(readFileSync66(f, "utf-8"));
     return Object.entries(peers).filter(([dev, v]) => dev.startsWith("ph-") && v && typeof v === "object").sort((a, b) => (b[1].last_seen ?? 0) - (a[1].last_seen ?? 0)).map(([dev]) => dev);
   } catch {
     return [];
@@ -79591,48 +80906,325 @@ function gracefulExitLines(sig, pid, entries) {
   return lines;
 }
 
-// src/cloud-identity.ts
-import { existsSync as existsSync51, readFileSync as readFileSync64, writeFileSync as writeFileSync39 } from "node:fs";
-import { join as join76 } from "node:path";
-import { createHash as createHash6, randomBytes } from "node:crypto";
-function loadOrCreateIdentity(dataDir3) {
-  const kpPath = join76(dataDir3, "cloud-keypair.json");
-  let keypair;
-  if (existsSync51(kpPath)) {
-    keypair = JSON.parse(readFileSync64(kpPath, "utf-8"));
-    if (!keypair.publicKey || !keypair.secretKey) throw new Error("cloud-keypair.json \u635F\u574F\uFF0C\u8BF7\u5220\u9664\u540E\u91CD\u542F\u91CD\u65B0\u751F\u6210\uFF08\u5DF2\u914D\u5BF9\u624B\u673A\u9700\u91CD\u65B0\u914D\u5BF9\uFF09");
-  } else {
-    keypair = generateKeyPair();
-    writeFileSync39(kpPath, JSON.stringify(keypair), "utf-8");
-  }
-  const wanSecretPath = join76(dataDir3, "wan-secret");
-  let wanSecret = "";
-  if (existsSync51(wanSecretPath)) wanSecret = readFileSync64(wanSecretPath, "utf-8").trim();
-  if (!/^[0-9a-f]{32}$/.test(wanSecret)) {
-    wanSecret = randomBytes(16).toString("hex");
-    writeFileSync39(wanSecretPath, wanSecret, "utf-8");
-  }
-  const wanDev = "wt-" + createHash6("sha256").update(wanSecret).digest("hex").slice(0, 16);
-  const peersPath = join76(dataDir3, "cloud-peers.json");
-  const peers = /* @__PURE__ */ new Map();
-  if (existsSync51(peersPath)) {
+// src/quota-watch.ts
+import { readFileSync as readFileSync67, writeFileSync as writeFileSync41 } from "node:fs";
+import { homedir as homedir28 } from "node:os";
+import { join as join79 } from "node:path";
+import { execFileSync as execFileSync8 } from "node:child_process";
+var num4 = (v, d2) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : d2;
+};
+var KC_SERVICE = "ccswitch";
+var kcCache = /* @__PURE__ */ new Map();
+function resolveKeychainToken(tok) {
+  const m = String(tok || "").match(/^@keychain:([A-Za-z0-9_.\-]+)$/);
+  if (!m) return String(tok || "");
+  if (process.platform !== "darwin") return "";
+  if (!kcCache.has(m[1])) {
     try {
-      const raw = JSON.parse(readFileSync64(peersPath, "utf-8"));
-      for (const [dev, entry] of Object.entries(raw)) peers.set(dev, entry);
+      kcCache.set(m[1], execFileSync8("security", ["find-generic-password", "-s", KC_SERVICE, "-a", m[1], "-w"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
+    } catch {
+      kcCache.set(m[1], "");
+    }
+  }
+  return kcCache.get(m[1]) ?? "";
+}
+function readCurrentProvider() {
+  const dir = join79(homedir28(), ".claude", "providers");
+  try {
+    const route = JSON.parse(readFileSync67(join79(dir, ".route.json"), "utf-8"));
+    const name = typeof route.name === "string" ? route.name : "";
+    if (!name) return null;
+    const prof = JSON.parse(readFileSync67(join79(dir, `${name}.json`), "utf-8"));
+    const baseUrl = String(prof.env?.ANTHROPIC_BASE_URL ?? "");
+    const token = resolveKeychainToken(String(prof.env?.ANTHROPIC_AUTH_TOKEN ?? ""));
+    if (!baseUrl || !token) return null;
+    return { name, baseUrl, token };
+  } catch {
+    return null;
+  }
+}
+function quotaKindOf(baseUrl) {
+  if (process.env.CCR_QUOTA_API_BASE) return "glm";
+  const u = baseUrl.toLowerCase();
+  if (u.includes("bigmodel.cn") || u.includes("z.ai")) return "glm";
+  if (u.includes("deepseek.com")) return "deepseek";
+  return "none";
+}
+async function fetchJson(url, token, fetchImpl) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8e3);
+  try {
+    const res = await fetchImpl(url, { headers: { authorization: `Bearer ${token}` }, signal: ctl.signal });
+    const body = await res.text();
+    return { status: res.status, body: safeJson(body) };
+  } finally {
+    clearTimeout(t);
+  }
+}
+function safeJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+async function fetchGlmQuota(baseUrl, token, fetchImpl) {
+  const host = process.env.CCR_QUOTA_API_BASE || (baseUrl.toLowerCase().includes("z.ai") ? "https://api.z.ai" : "https://open.bigmodel.cn");
+  const { status, body } = await fetchJson(`${host}/api/monitor/usage/quota/limit`, token, fetchImpl);
+  if (status === 401 || status === 403) return { kind: "glm", pct5h: null, pctWeek: null, reset5hMs: null, balance: null, error: "key \u65E0\u6548" };
+  if (status < 200 || status >= 300) return { kind: "glm", pct5h: null, pctWeek: null, reset5hMs: null, balance: null, error: `HTTP ${status}` };
+  const limits = body?.data?.limits;
+  if (!Array.isArray(limits) || limits.length === 0) return { kind: "glm", pct5h: null, pctWeek: null, reset5hMs: null, balance: null, error: "\u65E0\u5957\u9910\u6570\u636E" };
+  let src = limits.filter((l) => l?.type === "TOKENS_LIMIT");
+  if (src.length === 0) src = limits.filter((l) => l?.type === "CREDIT_LIMIT");
+  if (src.length === 0) return { kind: "glm", pct5h: null, pctWeek: null, reset5hMs: null, balance: null, error: "\u65E0\u5957\u9910\u6570\u636E" };
+  const w52 = src.find((l) => l.unit === 3) ?? src[0];
+  const wk2 = src.find((l) => l.unit === 6);
+  return {
+    kind: "glm",
+    pct5h: typeof w52?.percentage === "number" ? clampPct(w52.percentage) : null,
+    pctWeek: typeof wk2?.percentage === "number" ? clampPct(wk2.percentage) : null,
+    reset5hMs: typeof w52?.nextResetTime === "number" ? w52.nextResetTime : null,
+    balance: null,
+    error: null
+  };
+}
+async function fetchDeepSeekBalance(token, fetchImpl) {
+  const { status, body } = await fetchJson("https://api.deepseek.com/user/balance", token, fetchImpl);
+  if (status === 401 || status === 403) return { kind: "deepseek", pct5h: null, pctWeek: null, reset5hMs: null, balance: null, error: "key \u65E0\u6548" };
+  if (status < 200 || status >= 300) return { kind: "deepseek", pct5h: null, pctWeek: null, reset5hMs: null, balance: null, error: `HTTP ${status}` };
+  const info = body?.balance_infos?.[0];
+  const bal = Number(info?.total_balance);
+  return {
+    kind: "deepseek",
+    pct5h: null,
+    pctWeek: null,
+    reset5hMs: null,
+    balance: Number.isFinite(bal) ? bal : null,
+    currency: info?.currency === "CNY" ? "\xA5" : info?.currency ? `${info.currency} ` : void 0,
+    error: null
+  };
+}
+function clampPct(p) {
+  return Math.max(0, Math.min(100, Math.round(p)));
+}
+var QUOTA_MIN_REFIRE_MS = 4 * 36e5;
+var QuotaWatchModule = class {
+  constructor(mgr2, opts) {
+    this.mgr = mgr2;
+    this.opts = opts;
+  }
+  mgr;
+  opts;
+  timer = null;
+  /** 最近一次成功采集（error 态保上次值——条不闪、告警不抖） */
+  last = null;
+  /** 最近一次取数错误（独立于 last——成功清空；失败时 last 数值照旧、error 面可见） */
+  lastError = null;
+  lastProvider = "";
+  fetchedAt = 0;
+  /** onset-only 记账：level → 已告警的窗口 epoch（reset5hMs；null epoch 用取数时刻桶） */
+  firedEpoch = /* @__PURE__ */ new Map();
+  /** DEV-126① 风暴护栏记账：level → 上次实发时刻（ms）——仅降级路径消费（QUOTA_MIN_REFIRE_MS） */
+  lastFiredAt = /* @__PURE__ */ new Map();
+  start() {
+    if (this.timer) return;
+    const ms = num4(process.env.CCR_QUOTA_MS, 5 * 6e4);
+    if (ms <= 0) return;
+    setTimeout(() => {
+      if (this.timer) void this.cycleOnce();
+    }, 35e3).unref?.();
+    this.timer = setInterval(() => {
+      void this.cycleOnce();
+    }, ms);
+    this.timer.unref?.();
+  }
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+  /** 单拍采集＋告警判定（测试直调面；生产由 start 的档位驱动） */
+  async cycleOnce() {
+    if (!this.opts.enabled()) return;
+    const provider = (this.opts.readProvider ?? readCurrentProvider)();
+    if (!provider) {
+      this.appendReport("provider: \u65E0\u53EF\u7528\u4F9B\u5E94\u5546\u6863\u6848\uFF08.route.json/providers \u7F3A\u5E2D\u6216 token \u672A\u914D\u7F6E\uFF09");
+      return;
+    }
+    const kind = quotaKindOf(provider.baseUrl);
+    if (kind === "none") {
+      this.appendReport(`provider: ${provider.name} \u65E0\u989D\u5EA6 API\uFF08${hostOf(provider.baseUrl)} \u4E0D\u5728 glm/deepseek \u652F\u6301\u9762\uFF09`);
+      return;
+    }
+    const fetchImpl = this.opts.fetchImpl ?? fetch;
+    let raw;
+    try {
+      raw = kind === "glm" ? await fetchGlmQuota(provider.baseUrl, provider.token, fetchImpl) : await fetchDeepSeekBalance(provider.token, fetchImpl);
+    } catch (e) {
+      raw = { kind, pct5h: null, pctWeek: null, reset5hMs: null, balance: null, error: e instanceof Error && /abort/i.test(e.message) ? "\u67E5\u8BE2\u8D85\u65F6" : "\u8FDE\u4E0D\u4E0A" };
+    }
+    if (raw.error) {
+      this.lastError = raw.error;
+      this.appendReport(`fetch: ${kind} ${raw.error}\uFF08\u4FDD\u4E0A\u6B21\u503C\uFF09`);
+      this.evaluateAlerts(provider.name);
+      this.opts.bus.emitTransient("QUOTA_UPDATED", this.payload());
+      return;
+    }
+    this.last = raw;
+    this.lastError = null;
+    this.lastProvider = provider.name;
+    this.fetchedAt = Date.now();
+    this.appendReport(`fetch: ${kind} 5h=${raw.pct5h ?? "-"}% week=${raw.pctWeek ?? "-"}% reset=${raw.reset5hMs ? new Date(raw.reset5hMs).toISOString() : "-"}`);
+    this.evaluateAlerts(provider.name);
+    this.opts.bus.emitTransient("QUOTA_UPDATED", this.payload());
+  }
+  /** 阈值判定＋告警/恢复（onset-only：同窗口同档只发一次；回落 resolved 不推送） */
+  evaluateAlerts(providerName) {
+    const raw = this.last;
+    if (!raw || raw.pct5h === null) return;
+    const warn = this.opts.warnPct();
+    const stop = this.opts.stopPct();
+    const epoch = String(raw.reset5hMs ?? Math.floor(this.fetchedAt / 36e5));
+    if (raw.pct5h >= stop) {
+      if (this.firedEpoch.get("stop") !== epoch && !this.refireBlocked("stop")) {
+        const warnEp = this.firedEpoch.get("warn");
+        if (warnEp !== void 0) {
+          this.mgr.quotaHealth({ level: "warn", epoch: warnEp, provider: providerName, pct: raw.pct5h, window: "5h", resetMs: raw.reset5hMs, recovered: true });
+          this.firedEpoch.delete("warn");
+          this.lastFiredAt.set("warn", Date.now());
+        }
+        this.firedEpoch.set("stop", epoch);
+        this.lastFiredAt.set("stop", Date.now());
+        this.mgr.quotaHealth({ level: "stop", epoch, provider: providerName, pct: raw.pct5h, window: "5h", resetMs: raw.reset5hMs });
+        const resetTxt = raw.reset5hMs ? `\uFF0C${new Date(raw.reset5hMs).toLocaleTimeString("zh-CN", { hour12: false })} \u91CD\u7F6E` : "";
+        this.opts.cloudPush?.("\u26D4 cc-deck \u989D\u5EA6\u65AD\u670D", `${providerName} 5h \u7A97\u53E3\u5DF2\u7528 ${raw.pct5h}%\uFF08\u65AD\u670D\u9608\u503C ${stop}%\uFF09\u2014\u2014\u65B0\u56DE\u5408\u5C06\u62D2\u53D1${resetTxt}\u3002\u5904\u7406\uFF1A\u7B49\u7A97\u53E3\u91CD\u7F6E\u6216\u5207\u6362\u4F9B\u5E94\u5546\u3002`);
+        this.appendReport(`ALERT [quota-stop] ${raw.pct5h}% \u2265 ${stop}%`);
+      }
+    } else if (raw.pct5h >= warn) {
+      if (this.firedEpoch.get("warn") !== epoch && this.firedEpoch.get("stop") !== epoch && !this.refireBlocked("warn")) {
+        this.firedEpoch.set("warn", epoch);
+        this.lastFiredAt.set("warn", Date.now());
+        this.mgr.quotaHealth({ level: "warn", epoch, provider: providerName, pct: raw.pct5h, window: "5h", resetMs: raw.reset5hMs });
+        this.appendReport(`ALERT [quota-warn] ${raw.pct5h}% \u2265 ${warn}%`);
+      }
+    } else {
+      if (this.firedEpoch.size > 0) {
+        for (const [level, ep2] of [...this.firedEpoch]) {
+          this.mgr.quotaHealth({ level, epoch: ep2, provider: providerName, pct: raw.pct5h, window: "5h", resetMs: raw.reset5hMs, recovered: true });
+        }
+        this.firedEpoch.clear();
+        this.appendReport(`RESOLVE [quota] \u56DE\u843D ${raw.pct5h}% < ${warn}%`);
+      }
+    }
+  }
+  /** DEV-126① 降级路径风暴护栏：本拍无 reset5hMs（epoch 用小时桶）时，同档距上次
+   *  实发不足 4h 则压住不发——小时桶每小时一换会绕开 onset-only 去重，此窗补位；
+   *  正常路径（reset5hMs 在）恒 false（窗口即去重单位，跨窗口重武装是本义）。
+   *  吞窗代价（备案口径）：回落清账只清 firedEpoch 不清本窗——降级形态恢复后
+   *  4h 内再越限不发告警（防抖优先于即时性）。 */
+  refireBlocked(level) {
+    if (this.last?.reset5hMs != null) return false;
+    return Date.now() - (this.lastFiredAt.get(level) ?? 0) < QUOTA_MIN_REFIRE_MS;
+  }
+  /** 对外帧（SNAPSHOT.usage_quota / QUOTA_UPDATED 同构；总闸关=null 键缺席=旧端降级） */
+  payload() {
+    if (!this.opts.enabled()) return null;
+    const raw = this.last;
+    return {
+      kind: raw?.kind ?? "none",
+      provider: this.lastProvider,
+      enabled: true,
+      pct5h: raw?.pct5h ?? null,
+      pctWeek: raw?.pctWeek ?? null,
+      reset5hMs: raw?.reset5hMs ?? null,
+      balance: raw?.balance ?? null,
+      ...raw?.currency ? { currency: raw.currency } : {},
+      error: this.lastError,
+      fetchedAt: this.fetchedAt,
+      warnPct: this.opts.warnPct(),
+      stopPct: this.opts.stopPct()
+    };
+  }
+  appendReport(line) {
+    try {
+      const ts2 = (/* @__PURE__ */ new Date()).toLocaleString("zh-CN", { hour12: false });
+      let prev = "";
+      try {
+        prev = readFileSync67(this.opts.reportPath, "utf-8");
+      } catch {
+      }
+      const lines = [...prev.split("\n").filter(Boolean), `[${ts2}] ${line}`];
+      writeFileSync41(this.opts.reportPath, lines.slice(-200).join("\n") + "\n");
     } catch {
     }
   }
+};
+function hostOf(baseUrl) {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return baseUrl;
+  }
+}
+
+// src/cloud-identity.ts
+import { existsSync as existsSync52, readFileSync as readFileSync68, writeFileSync as writeFileSync42 } from "node:fs";
+import { join as join80 } from "node:path";
+import { createHash as createHash7, randomBytes } from "node:crypto";
+function loadOrCreateIdentity(dataDir3) {
+  const kpPath = join80(dataDir3, "cloud-keypair.json");
+  let keypair;
+  if (existsSync52(kpPath)) {
+    keypair = JSON.parse(readFileSync68(kpPath, "utf-8"));
+    if (!keypair.publicKey || !keypair.secretKey) throw new Error("cloud-keypair.json \u635F\u574F\uFF0C\u8BF7\u5220\u9664\u540E\u91CD\u542F\u91CD\u65B0\u751F\u6210\uFF08\u5DF2\u914D\u5BF9\u624B\u673A\u9700\u91CD\u65B0\u914D\u5BF9\uFF09");
+  } else {
+    keypair = generateKeyPair();
+    writeFileSync42(kpPath, JSON.stringify(keypair), "utf-8");
+  }
+  const wanSecretPath = join80(dataDir3, "wan-secret");
+  let wanSecret = "";
+  if (existsSync52(wanSecretPath)) wanSecret = readFileSync68(wanSecretPath, "utf-8").trim();
+  if (!/^[0-9a-f]{32}$/.test(wanSecret)) {
+    wanSecret = randomBytes(16).toString("hex");
+    writeFileSync42(wanSecretPath, wanSecret, "utf-8");
+  }
+  const wanDev = "wt-" + createHash7("sha256").update(wanSecret).digest("hex").slice(0, 16);
+  const peersPath = join80(dataDir3, "cloud-peers.json");
+  const peers = /* @__PURE__ */ new Map();
+  if (existsSync52(peersPath)) {
+    try {
+      const raw = JSON.parse(readFileSync68(peersPath, "utf-8"));
+      for (const [dev, entry] of Object.entries(raw)) peers.set(dev, entry);
+    } catch (err) {
+      console.error(`[cloud-identity] cloud-peers.json \u89E3\u6790\u5931\u8D25\uFF08\u6309\u7A7A\u914D\u5BF9\u8D77\u6B65\uFF0C\u5C06\u88AB\u4E0B\u4E00\u6B21\u843D\u76D8\u8986\u76D6\uFF09: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  let peerPersistFailures = 0;
   const persistPeers = () => {
     const obj = {};
     for (const [k3, v] of peers) obj[k3] = v;
-    writeFileSync39(peersPath, JSON.stringify(obj, null, 2), "utf-8");
+    const ok2 = atomicWriteJson(peersPath, JSON.stringify(obj, null, 2));
+    if (ok2) {
+      if (peerPersistFailures > 0) console.log(`[cloud-identity] peers \u843D\u76D8\u6062\u590D\uFF08\u6B64\u524D\u8FDE\u7EED\u5931\u8D25 x${peerPersistFailures}\uFF09`);
+      peerPersistFailures = 0;
+      return true;
+    }
+    peerPersistFailures++;
+    if (peerPersistFailures >= 3) {
+      console.error(`[cloud-identity] peers \u843D\u76D8\u5931\u8D25 x${peerPersistFailures}\uFF08\u78C1\u76D8\u6EE1/\u6743\u9650\uFF1F\uFF09\u2014\u2014\u5185\u5B58\u6001\u6743\u5A01\u4F46\u91CD\u542F\u5C06\u56DE\u9000\u5230\u6700\u540E\u4E00\u6B21\u6210\u529F\u843D\u76D8\uFF08\u671F\u95F4\u8E22\u9664\u7684\u8BBE\u5907\u5C06\u968F\u56DE\u9000\u590D\u6D3B\u3001\u53EF\u91CD\u8FDE\uFF1D\u540A\u9500\u56DE\u6EDA\uFF09`);
+    } else {
+      console.error(`[cloud-identity] peers \u843D\u76D8\u5931\u8D25\uFF08\u7B2C ${peerPersistFailures} \u6B21\uFF0C\u5C3D\u529B\u800C\u4E3A\uFF0C\u5185\u5B58\u6001\u4E0D\u53D7\u5F71\u54CD\uFF0C\u4E0B\u6B21\u53D8\u66F4/60s \u8282\u6D41\u62CD\u91CD\u8BD5\uFF1B\u91CD\u542F\u5219\u56DE\u9000\u81F3\u6700\u540E\u6210\u529F\u843D\u76D8\uFF0C\u8E22\u9664\u7684\u8BBE\u5907\u4F1A\u590D\u6D3B\uFF09`);
+    }
+    return false;
   };
   let lastPeerFlush = 0;
-  const tenantCredPath = join76(dataDir3, "cloud-tenant.json");
+  const tenantCredPath = join80(dataDir3, "cloud-tenant.json");
   const loadTenantCred = () => {
     try {
-      if (!existsSync51(tenantCredPath)) return null;
-      const c = JSON.parse(readFileSync64(tenantCredPath, "utf-8"));
+      if (!existsSync52(tenantCredPath)) return null;
+      const c = JSON.parse(readFileSync68(tenantCredPath, "utf-8"));
       if (typeof c.tenant !== "string" || typeof c.token !== "string" || typeof c.exp !== "number") return null;
       if (c.exp < Date.now()) return null;
       return { tenant: c.tenant, token: c.token, exp: c.exp };
@@ -79650,7 +81242,9 @@ function loadOrCreateIdentity(dataDir3) {
       peers.set(dev, entry);
       persistPeers();
     },
-    // 议题①踢除：Map 删 + 写穿落盘；幂等（不存在也成功）。通道侧联动见 CloudClient.kickPeer
+    // 议题①踢除：Map 删 + 写穿落盘；幂等（不存在也成功）。通道侧联动见 CloudClient.kickPeer。
+    // 落盘失败＋重启先于下一次成功落盘＝吊销回滚（被踢公钥随旧快照复活可重连，详见
+    // persistPeers 注释——#223 互审B P3-①）
     removePeer(dev) {
       if (!peers.delete(dev)) return;
       persistPeers();
@@ -79674,7 +81268,7 @@ function loadOrCreateIdentity(dataDir3) {
         peers.set(dev, { pubkey: entry.pubkey, name: entry.name, meta: entry.meta, paired_at: entry.paired_at ?? Date.now() });
         n++;
       }
-      if (n) persistPeers();
+      if (n && !persistPeers()) return -1;
       return n;
     },
     renamePeer(dev, name) {
@@ -79686,11 +81280,11 @@ function loadOrCreateIdentity(dataDir3) {
     tenantCredPath,
     loadTenantCred,
     saveTenantCred(cred) {
-      writeFileSync39(tenantCredPath, JSON.stringify(cred, null, 2), "utf-8");
+      writeFileSync42(tenantCredPath, JSON.stringify(cred, null, 2), "utf-8");
     },
     clearTenantCred() {
       try {
-        writeFileSync39(tenantCredPath, "", "utf-8");
+        writeFileSync42(tenantCredPath, "", "utf-8");
       } catch {
       }
     }
@@ -79698,7 +81292,8 @@ function loadOrCreateIdentity(dataDir3) {
 }
 
 // src/cloud-client.ts
-import { homedir as homedir28 } from "node:os";
+import { homedir as homedir29 } from "node:os";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 function pongMissLimit() {
   const v = Number(process.env.CCR_CLOUD_PONG_MISS_N);
   return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 2;
@@ -79707,6 +81302,12 @@ function routeRetryDelayMs(parkCount) {
   const base = 8e3;
   return Math.min(base * 2 ** Math.min(Math.max(parkCount, 0), 4), 128e3);
 }
+function deviceStaleMs() {
+  const v = Number(process.env.CCR_DEV_STALE_MS);
+  return Number.isFinite(v) && v > 0 ? Math.floor(v) : 9e4;
+}
+var REPLAY_YIELD_EVERY = 25;
+var REPLAY_SYNC_MAX = 100;
 function withRelaySource2(sessions, relayName) {
   if (!relayName) return sessions;
   return sessions.map((x) => ({ ...x, relay_source: x.relay_source ?? relayName }));
@@ -79799,6 +81400,14 @@ var CloudClient = class {
   wanWatches = /* @__PURE__ */ new Map();
   // W-CLOUD①：route miss 后的单次补发 resume 定时器（防环：补发成功→active→不再叠加）
   routeRetryTimers = /* @__PURE__ */ new Map();
+  // B2①（DEV-107）：per-dev replay 分块让路泵在飞表——值=本次 drain 的泵函数（身份
+  // 锚）：同设备重入 resume 时 set 新泵，旧泵下一拍发现身份失配自然失效（宁多勿漏，
+  // 客户端 seq 去重兜底）。phone 密封面与 wan 明文面共用（dev 全型唯一）
+  replayDrains = /* @__PURE__ */ new Map();
+  // B2③（DEV-107）：事件循环滞胀实测探针（60s 一拍直方图行进 stdout=embedded-relay.log
+  // 捕获面）——滞胀此前只能从桥断连日志间接推断（DL-P1-6 pong-miss 扩窗即其产物），
+  // 本探针把自放大环剪断后的「剩余滞胀」变成可回放的实测账
+  lagTimer = null;
   unpairedNotice = /* @__PURE__ */ new Map();
   // 0.4.4 跨网回传的出码端在线判定：未配对网页端不发 hello（phones 无记录），但
   // 连接 onopen 必发一帧 pair_req（空码=在场信标）。TTL 取 180s：覆盖合并码浮层的
@@ -79877,6 +81486,85 @@ var CloudClient = class {
     this.connect();
     this.startHeartbeat();
     this.ensureAcctDiscTimer();
+    this.startLoopLagProbe();
+  }
+  // B2③（DEV-107 R4 记账面）：monitorEventLoopDelay 直方图 60s 一拍出账。>100ms 段
+  // 计数由分位数反推（histogram 不暴露段计数——取「最小超阈分位数」以上占比 ×样本数，
+  // ≈ 号入账；分位网格 50/75/90/95/99 拐点以下低估不掩盖量级）。R4 卡点披露：单进程
+  // 滞胀无法根治（relay 与用户桌面同机），本探针只负责把剩余滞胀变成实测账。
+  startLoopLagProbe() {
+    if (this.lagTimer) return;
+    const h = monitorEventLoopDelay({ resolution: 20 });
+    h.enable();
+    const windowMs = (() => {
+      const v = Number(process.env.CCR_LOOP_LAG_MS);
+      return Number.isFinite(v) && v >= 1e3 ? Math.floor(v) : 6e4;
+    })();
+    this.lagTimer = setInterval(() => {
+      const ms = (ns2) => Math.round(ns2 / 1e6 * 10) / 10;
+      let overPct = -1;
+      for (const pct of [50, 75, 90, 95, 99]) {
+        if (h.percentile(pct) > 1e8) overPct = pct;
+        else break;
+      }
+      const over100ms = overPct < 0 ? 0 : Math.round((100 - overPct) / 100 * h.count);
+      console.log(
+        `[loop-lag] window=60s count=${h.count} p50=${ms(h.percentile(50))}ms p95=${ms(h.percentile(95))}ms p99=${ms(h.percentile(99))}ms max=${ms(h.max)}ms over100ms\u2248${over100ms}`
+      );
+      h.reset();
+    }, windowMs);
+    this.lagTimer.unref?.();
+  }
+  // B2①（DEV-107）：replay 分块让路泵。快路径同步整段 send 在 460 帧上界下把事件循环
+  // 压出百毫秒级滞胀（重连风暴窗 resume×N 同拍叠加自放大——R4 缓解面剪此环）；每
+  // REPLAY_YIELD_EVERY 帧 setImmediate 让路一拍。≤1 块的小批量走原同步直发（常见小
+  // resume 零延迟回归）。sendTail 在全部 replay 帧之后执行（RECONCILE/板摘要的对账
+  // 语义依赖「补发在前」顺序）。phone 密封面（sendSealed）与 wan 明文面（sendWan）
+  // 共用，两通道对账尾巴各自传入。
+  startReplayDrain(dev, frames, sendFrame, sendTail) {
+    if (frames.length <= REPLAY_SYNC_MAX) {
+      for (const env of frames) sendFrame(env);
+      sendTail();
+      return;
+    }
+    const pump = () => {
+      if (this.replayDrains.get(dev) !== pump) return;
+      let sent2 = 0;
+      while (sent2 < REPLAY_YIELD_EVERY && frames.length > 0) {
+        sendFrame(frames.shift());
+        sent2++;
+      }
+      if (frames.length === 0) {
+        this.replayDrains.delete(dev);
+        sendTail();
+        return;
+      }
+      setImmediate(pump);
+    };
+    let sent = 0;
+    while (sent < REPLAY_YIELD_EVERY && frames.length > 0) {
+      sendFrame(frames.shift());
+      sent++;
+    }
+    this.replayDrains.set(dev, pump);
+    setImmediate(pump);
+  }
+  // B2②（DEV-107）：快照预算三级夹紧（phone/wan 两面共用）——sessions 引用由调用方
+  // 传入（与实发同一次构建），只对 sessions+logs 两大键实测（原口径）。夹紧语义原样：
+  // >700KB 先砍半日志预算重装；仍超则裸快照（会话状态必达，logs_truncated 全量标记，
+  // 客户端本就接受截断语义）。
+  clampSnapshotLogs(snapSessions, full) {
+    const probeSize = (l) => Buffer.byteLength(
+      JSON.stringify({
+        sessions: snapSessions,
+        logs: l.logs,
+        ...Object.keys(l.logs_truncated).length ? { logs_truncated: l.logs_truncated } : {}
+      })
+    );
+    if (probeSize(full) <= 700 * 1024) return full;
+    const tight = this.mgr.buildSnapshotLogs(256 * 1024, 25);
+    if (probeSize(tight) <= 700 * 1024) return tight;
+    return { logs: {}, logs_truncated: { "*": -1 } };
   }
   // W-ACCOUNT：30min 周期重发现（对端后上线/桥 DO 休眠唤醒丢内存账后自愈——事件驱动
   // relay-online 之外的新鲜度兜底）。审查修（P3①）：运行时经 /api/account-set 登录走
@@ -79973,15 +81661,7 @@ var CloudClient = class {
       this.lastHbAt = 0;
       this.hbMiss = 0;
       console.log(`[cloud] bridge connected ${this.tag} (dev=${this.identity.relayDev})`);
-      if (this.resumeOnOpen.size) {
-        const devs = [...this.resumeOnOpen];
-        this.resumeOnOpen.clear();
-        console.log(`[cloud] auto-resume ${devs.length} device(s) after bridge reconnect: ${devs.join(",")}`);
-        for (const dev of devs) {
-          if (this.phones.has(dev)) this.resumePhone(dev, this.phones.get(dev)?.lastSeq ?? 0);
-          else if (this.wanWatches.has(dev)) this.resumeWan(dev, this.wanWatches.get(dev)?.lastSeq ?? 0);
-        }
-      }
+      this.replayResumeOnOpen();
       if (this.pendingGrantAcks.size) {
         const acks = [...this.pendingGrantAcks.keys()];
         console.log(`[cloud] replay ${acks.length} login ack(s) after bridge reconnect`);
@@ -80020,11 +81700,11 @@ var CloudClient = class {
       if (this.ws === ws2) {
         console.log(`[cloud] bridge disconnected ${this.tag}, retry in ${this.delayMs}ms`);
         for (const [dev, st2] of this.phones) {
-          if (st2.active) this.resumeOnOpen.add(dev);
+          if (st2.active && !this.parkedDevices.has(dev)) this.resumeOnOpen.add(dev);
           st2.active = false;
         }
         for (const [dev, st2] of this.wanWatches) {
-          if (st2.active) this.resumeOnOpen.add(dev);
+          if (st2.active && !this.parkedDevices.has(dev)) this.resumeOnOpen.add(dev);
           st2.active = false;
         }
         this.ws = null;
@@ -80077,6 +81757,7 @@ var CloudClient = class {
           return;
         }
       }
+      this.scanDeviceLiveness();
     }, 5e3);
     this.hbTimer.unref?.();
   }
@@ -80102,6 +81783,32 @@ var CloudClient = class {
     if (!peer) return false;
     this.send({ to: dev, data: seal(obj, peer.pubkey, this.identity.keypair.secretKey) });
     return true;
+  }
+  // B1（DEV-107）：任何上行密封帧（hello/ping/命令三形）到达即刷新设备活性证据锚。
+  // 解封失败/未配对帧不刷——「密钥对不上」的设备不算到达（看门狗应尽快停推）
+  touchDev(dev) {
+    const st2 = this.phones.get(dev);
+    if (st2) st2.lastSeenAt = Date.now();
+  }
+  // B1（DEV-107 S2-B·R5 根修）：设备活性看门狗。R5 形态：手机 TCP 被边缘静默回收/
+  // ROM 杀进程后桥路由位仍在，relay 下行 ws.send 入黑洞**不回 ROUTE_MISS**——
+  // active 恒 true、lastSeq 照推（诊断报告 ph-6b8774 断联 50 天的静默丢失面）。
+  // 判定：仅凭「上行帧静默」——hello/ping/命令任何密封帧到达即 touchDev 刷新。
+  // 动作：置 inactive（onEnv 停推=停止向黑洞推进 lastSeq）+ 复用 miss 补发器按
+  // routeRetryDelayMs 退避补发一发 silent 探测（resumePhone silent=true：不置
+  // active 不 touchPeer——防「探测已发」表象把推送重新灌回黑洞；设备真活着靠
+  // 下一拍 hello/ping 走正常恢复链复活）。
+  // park 账零触碰（本路径不经 miss 计数——风暴窗 parks 计数不涨的验收锚）。
+  scanDeviceLiveness() {
+    const staleMs = deviceStaleMs();
+    const now = Date.now();
+    for (const [dev, st2] of this.phones) {
+      if (!st2.active || this.parkedDevices.has(dev)) continue;
+      if (now - st2.lastSeenAt <= staleMs) continue;
+      st2.active = false;
+      console.log(`[cloud] device stale (${Math.round((now - st2.lastSeenAt) / 1e3)}s no upstream), mark inactive: ${dev}`);
+      this.scheduleRouteRetry(dev, Math.max(1, st2.lastSeq - 20), "liveness stall", true);
+    }
   }
   // S4（relfix-s）：桥连接是否开放——send() 对非 OPEN 是静默 no-op，sendSealed 在
   // 桥断开时会**假成功**（pushImportTo 注释同款陷阱）；uncertain 判定必须实查状态
@@ -80197,54 +81904,49 @@ var CloudClient = class {
     this.wanWatches.delete(dev);
     this.resumeOnOpen.delete(dev);
   }
+  // DEV-151：桥重连补发重放抽出为独立方法——原在 connect() 的 open 回调内联，单测
+  // 不可直驱；抽出后 O 组直驱面钉「重放路由必经守卫化入口」的接线（park 守卫在
+  // resumePhone 入口统一承保，见下）。
+  replayResumeOnOpen() {
+    if (!this.resumeOnOpen.size) return;
+    const devs = [...this.resumeOnOpen];
+    this.resumeOnOpen.clear();
+    console.log(`[cloud] auto-resume ${devs.length} device(s) after bridge reconnect: ${devs.join(",")}`);
+    for (const dev of devs) {
+      if (this.phones.has(dev)) this.resumePhone(dev, this.phones.get(dev)?.lastSeq ?? 0);
+      else if (this.wanWatches.has(dev)) this.resumeWan(dev, this.wanWatches.get(dev)?.lastSeq ?? 0);
+    }
+  }
   // 手机激活/恢复：缓冲内按 last_seq 补发，否则全量 SNAPSHOT（hello 与 ping-resume 共用）。
   // 全量恢复 = 单帧 SNAPSHOT 携带预算内日志（每会话最近 K 条 + 总字节上限，与 LAN 的
   // ws-server 同一构建）。#408（2026-09-09 断连死循环根因）：此前日志逐条 SESSION_LOG
   // 密文流式补发，历史涨到数千条时恢复即洪峰——CF 桥限流器把 relay 连接踢掉 → 重连 →
   // auto-resume 再补 → 自喂养死循环；更早版本全量内联单帧则撞 CF Workers ws 1MiB 单帧
   // 硬限。预算单帧两头都封死：无洪峰、帧有界（明文 ≤512KB → 密文 ~700KB < 900KB）。
-  resumePhone(dev, lastSeq) {
-    this.phones.set(dev, { lastSeq, active: true });
-    this.identity.touchPeer(dev);
+  resumePhone(dev, lastSeq, opts) {
+    if (this.parkedDevices.has(dev)) return;
+    const silent = opts?.silent === true;
+    this.phones.set(dev, { lastSeq, active: !silent, lastSeenAt: Date.now() });
+    if (!silent) this.identity.touchPeer(dev);
     this.flushUncertainAcks(dev);
     const replay = lastSeq > 0 && !this.bus.isBeyondBuffer(lastSeq) ? this.bus.replayAfter(lastSeq) : null;
     if (replay && replay.length <= REPLAY_FAST_MAX) {
-      for (const env of replay) this.sendSealed(dev, env);
-      this.sendSealed(dev, buildSessionsReconcile(this.mgr, this.extra?.relayName?.()));
-      const bd2 = buildBoardsDigest();
-      if (bd2) this.sendSealed(dev, bd2);
+      this.startReplayDrain(
+        dev,
+        replay,
+        (env) => this.sendSealed(dev, env),
+        () => {
+          this.sendSealed(dev, buildSessionsReconcile(this.mgr, this.extra?.relayName?.()));
+          const bd2 = buildBoardsDigest();
+          if (bd2) this.sendSealed(dev, bd2);
+        }
+      );
       return;
     }
     const snapSeq = this.bus.lastSeq();
-    let snapLogs = this.mgr.buildSnapshotLogs();
-    let snapPayload = null;
-    const payloadSize = (p) => Buffer.byteLength(JSON.stringify(p));
-    {
-      const probe = {
-        sessions: (() => {
-          const arr = withRelaySource2(this.mgr.snapshot(), this.extra?.relayName?.());
-          this.__lastSnapSessions = arr;
-          return arr;
-        })(),
-        logs: snapLogs.logs,
-        ...Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {}
-      };
-      if (payloadSize(probe) > 700 * 1024) {
-        snapLogs = this.mgr.buildSnapshotLogs(256 * 1024, 25);
-        const probe2 = {
-          sessions: (() => {
-            const arr = withRelaySource2(this.mgr.snapshot(), this.extra?.relayName?.());
-            this.__lastSnapSessions = arr;
-            return arr;
-          })(),
-          logs: snapLogs.logs,
-          ...Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {}
-        };
-        if (payloadSize(probe2) > 700 * 1024) {
-          snapLogs = { logs: {}, logs_truncated: { "*": -1 } };
-        }
-      }
-    }
+    const snapSessions = withRelaySource2(this.mgr.snapshot(), this.extra?.relayName?.());
+    this.__lastSnapSessions = snapSessions;
+    const snapLogs = this.clampSnapshotLogs(snapSessions, this.mgr.buildSnapshotLogs());
     const snapshot = {
       seq: snapSeq,
       session_id: "",
@@ -80256,16 +81958,13 @@ var CloudClient = class {
       // 旧客户端忽略多余字段，向前兼容
       payload: {
         // W-SRC2 #134：per-session relay_source 根修（与 ws-server LAN 快照同源，#117 教训）
-        sessions: (() => {
-          const arr = withRelaySource2(this.mgr.snapshot(), this.extra?.relayName?.());
-          this.__lastSnapSessions = arr;
-          return arr;
-        })(),
+        sessions: snapSessions,
+        // B2②：与探测同一次构建（原三遍重算收口）
         logs: snapLogs.logs,
         ...Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {},
         server_time: Date.now(),
         schema_version: SNAPSHOT_SCHEMA_VERSION,
-        boot: { phase: this.mgr.bootDataReady ? "ready" : "loading", loaded: this.__lastSnapSessions?.length ?? 0 },
+        boot: { phase: this.mgr.bootDataReady ? "ready" : "loading", loaded: snapSessions.length },
         // bootfast2-r1 P2-3
         review_seat: reviewSeatSnapshotPayload(),
         // W-REVIEWSEAT：云通道快照同键（#117 教训——云桥手机同享评审池配置面）：云通道快照补 boot 相位（#117 同步教训——云桥手机/网页同享 loading 可感）
@@ -80283,6 +81982,9 @@ var CloudClient = class {
         // DEV-41 #117 补齐：pm 值守面（org pm claim 接管后云手机即时感知——X0 件6）
         // #71 输出物开关（与 ws-server 直连快照同源）：云通道手机 tab 同样跟随
         deliverables: readPluginConfig().deliverables,
+        // W2-1 用量额度（DEV-71）：与 ws-server 直连快照同源同步（#117 教训——云桥
+        // 手机同享额度面；index.ts 挂 __ccQuotaPayload 读口）
+        usage_quota: globalThis.__ccQuotaPayload?.() ?? null,
         // #137 三步方案②：验收单待填态汇总（与 ws-server 直连快照同源同步）
         acceptances: listAcceptances(),
         // #212 允许并记住：规则全量（与 ws-server 直连快照同源同步，#117 教训）
@@ -80335,7 +82037,7 @@ var CloudClient = class {
         // relay 本机平台（#8）：与 ws-server 直连快照同源同步（#117 教训：云桥手机
         // 建会话的路径文案/盘符拦截同样需要；旧客户端忽略未知键）
         platform: process.platform,
-        homedir: homedir28(),
+        homedir: homedir29(),
         models: listModels(this.mgr.cfg.model),
         // #117：云通道快照补 lan_hint/relay_name——#95/#100 此前只挂在 ws-server
         // 直连快照上，云通道手机收不到（LAN 角标恒☁️、默认名不生效的根因）
@@ -80344,6 +82046,26 @@ var CloudClient = class {
       }
     };
     this.sendSealed(dev, snapshot);
+  }
+  // 单次补发 resume 定时器（B1 抽出共用）：W-CLOUD① 的 miss 反馈路径与 B1 看门狗
+  // 主动探测路径同机——退避史/park 账/防环守卫（补发成功→active→不再叠加）单源。
+  // reason 仅供日志对表（"miss"=桥回 ROUTE_MISS；"liveness stall"=B1 看门狗）。
+  scheduleRouteRetry(to2, retryFrom, reason, silent = false) {
+    const prev = this.routeRetryTimers.get(to2);
+    if (prev) clearTimeout(prev);
+    const parks = (this.deviceParkAt.get(to2) ?? []).filter((ts2) => Date.now() - ts2 < 30 * 6e4);
+    const delay = routeRetryDelayMs(parks.length);
+    const t = setTimeout(() => {
+      this.routeRetryTimers.delete(to2);
+      if (!this.ws || this.ws.readyState !== wrapper_default.OPEN) return;
+      const s2 = this.phones.get(to2);
+      if (!s2 || s2.active) return;
+      if (this.parkedDevices.has(to2)) return;
+      console.log(`[cloud] route retry after ${reason} (${Math.round(delay / 1e3)}s backoff, parks=${parks.length}): resume ${to2} from_seq=${retryFrom}${silent ? " (silent probe)" : ""}`);
+      this.resumePhone(to2, retryFrom, silent ? { silent: true } : void 0);
+    }, delay);
+    t.unref?.();
+    this.routeRetryTimers.set(to2, t);
   }
   onFrame(text) {
     let f;
@@ -80378,6 +82100,8 @@ var CloudClient = class {
         if (dm >= 3) {
           this.parkedDevices.add(to2);
           this.deviceParkAt.set(to2, [...(this.deviceParkAt.get(to2) ?? []).filter((ts2) => nowMs - ts2 < 30 * 6e4), nowMs]);
+          const pendingRetry = this.routeRetryTimers.get(to2);
+          if (pendingRetry) clearTimeout(pendingRetry);
           this.routeRetryTimers.delete(to2);
           console.log(`[cloud] device parked early (miss x${dm}, pre-rotation): ${to2}`);
         }
@@ -80403,22 +82127,7 @@ var CloudClient = class {
         st2.active = false;
         console.log(`[cloud] route miss dev=${to2}, mark inactive`);
         const retryFrom = Math.max(1, st2.lastSeq - 20);
-        if (this.phones.has(to2)) {
-          const prev = this.routeRetryTimers.get(to2);
-          if (prev) clearTimeout(prev);
-          const parks = (this.deviceParkAt.get(to2) ?? []).filter((ts2) => nowMs - ts2 < 30 * 6e4);
-          const delay = routeRetryDelayMs(parks.length);
-          const t = setTimeout(() => {
-            this.routeRetryTimers.delete(to2);
-            if (!this.ws || this.ws.readyState !== wrapper_default.OPEN) return;
-            const s2 = this.phones.get(to2);
-            if (!s2 || s2.active) return;
-            console.log(`[cloud] route retry after miss (${Math.round(delay / 1e3)}s backoff, parks=${parks.length}): resume ${to2} from_seq=${retryFrom}`);
-            this.resumePhone(to2, retryFrom);
-          }, delay);
-          t.unref?.();
-          this.routeRetryTimers.set(to2, t);
-        }
+        if (this.phones.has(to2)) this.scheduleRouteRetry(to2, retryFrom, "miss");
       }
       this.wbSightings.delete(to2);
       return;
@@ -80604,6 +82313,7 @@ var CloudClient = class {
       this.notifyUnpaired(f.from, "\u8BBE\u5907\u5BC6\u94A5\u5BF9\u4E0D\u4E0A\uFF08\u6D4F\u89C8\u5668\u6216 relay \u5DF2\u6362\u5BC6\u94A5\uFF09\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u914D\u5BF9\u94FE\u63A5");
       return;
     }
+    this.touchDev(f.from);
     if (inner.t === "hello") {
       this.routeMissStreak = 0;
       if (this.parkedDevices.delete(f.from) || this.deviceMissCount.has(f.from)) {
@@ -80622,8 +82332,10 @@ var CloudClient = class {
       const st2 = this.phones.get(f.from);
       const lastSeq = Number(inner.last_seq ?? 0) || 0;
       if (!st2 || !st2.active) {
-        console.log(`[cloud] ${f.from} resume via ping last_seq=${lastSeq}`);
-        this.resumePhone(f.from, lastSeq);
+        if (!this.parkedDevices.has(f.from)) {
+          console.log(`[cloud] ${f.from} resume via ping last_seq=${lastSeq}`);
+          this.resumePhone(f.from, lastSeq);
+        }
       } else {
         st2.lastSeq = lastSeq;
         this.identity.touchPeer(peerDev);
@@ -80773,42 +82485,22 @@ var CloudClient = class {
     if (!known) console.log(`[cloud] watch ${dev} online via wan`);
     const replay = lastSeq > 0 && !this.bus.isBeyondBuffer(lastSeq) ? this.bus.replayAfter(lastSeq) : null;
     if (replay && replay.length <= REPLAY_FAST_MAX) {
-      for (const env of replay) this.sendWan(dev, env);
-      this.sendWan(dev, buildSessionsReconcile(this.mgr, this.extra?.relayName?.()));
-      const bdw = buildBoardsDigest();
-      if (bdw) this.sendWan(dev, bdw);
+      this.startReplayDrain(
+        dev,
+        replay,
+        (env) => this.sendWan(dev, env),
+        () => {
+          this.sendWan(dev, buildSessionsReconcile(this.mgr, this.extra?.relayName?.()));
+          const bdw = buildBoardsDigest();
+          if (bdw) this.sendWan(dev, bdw);
+        }
+      );
       return;
     }
     const snapSeq = this.bus.lastSeq();
-    let snapLogs = this.mgr.buildSnapshotLogs();
-    let snapPayload = null;
-    const payloadSize = (p) => Buffer.byteLength(JSON.stringify(p));
-    {
-      const probe = {
-        sessions: (() => {
-          const arr = withRelaySource2(this.mgr.snapshot(), this.extra?.relayName?.());
-          this.__lastSnapSessions = arr;
-          return arr;
-        })(),
-        logs: snapLogs.logs,
-        ...Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {}
-      };
-      if (payloadSize(probe) > 700 * 1024) {
-        snapLogs = this.mgr.buildSnapshotLogs(256 * 1024, 25);
-        const probe2 = {
-          sessions: (() => {
-            const arr = withRelaySource2(this.mgr.snapshot(), this.extra?.relayName?.());
-            this.__lastSnapSessions = arr;
-            return arr;
-          })(),
-          logs: snapLogs.logs,
-          ...Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {}
-        };
-        if (payloadSize(probe2) > 700 * 1024) {
-          snapLogs = { logs: {}, logs_truncated: { "*": -1 } };
-        }
-      }
-    }
+    const snapSessions = withRelaySource2(this.mgr.snapshot(), this.extra?.relayName?.());
+    this.__lastSnapSessions = snapSessions;
+    const snapLogs = this.clampSnapshotLogs(snapSessions, this.mgr.buildSnapshotLogs());
     const snapshot = {
       seq: snapSeq,
       session_id: "",
@@ -80818,16 +82510,13 @@ var CloudClient = class {
         // W-SRC2 #134（本批②③）：wan resume 快照与 phone 密封面同键——per-session
         // relay_source + relay_name/lan_hint（#117 两键此前只挂密封面，wan 直连端
         // 收不到=源标链在此面全断）；旧客户端忽略未知键，向前兼容
-        sessions: (() => {
-          const arr = withRelaySource2(this.mgr.snapshot(), this.extra?.relayName?.());
-          this.__lastSnapSessions = arr;
-          return arr;
-        })(),
+        sessions: snapSessions,
+        // B2②：与探测同一次构建（原三遍重算收口）
         logs: snapLogs.logs,
         ...Object.keys(snapLogs.logs_truncated).length ? { logs_truncated: snapLogs.logs_truncated } : {},
         server_time: Date.now(),
         schema_version: SNAPSHOT_SCHEMA_VERSION,
-        boot: { phase: this.mgr.bootDataReady ? "ready" : "loading", loaded: this.__lastSnapSessions?.length ?? 0 },
+        boot: { phase: this.mgr.bootDataReady ? "ready" : "loading", loaded: snapSessions.length },
         // bootfast2-r1 P2-3
         review_seat: reviewSeatSnapshotPayload(),
         // W-REVIEWSEAT：云通道快照同键（#117 教训——云桥手机同享评审池配置面）：云通道快照补 boot 相位（#117 同步教训——云桥手机/网页同享 loading 可感）
@@ -80844,8 +82533,10 @@ var CloudClient = class {
     if (this.timer) clearTimeout(this.timer);
     if (this.hbTimer) clearInterval(this.hbTimer);
     if (this.acctDiscTimer) clearInterval(this.acctDiscTimer);
+    if (this.lagTimer) clearInterval(this.lagTimer);
     for (const t of this.routeRetryTimers.values()) clearTimeout(t);
     this.routeRetryTimers.clear();
+    this.replayDrains.clear();
     this.ws?.close();
   }
 };
@@ -80902,23 +82593,23 @@ ${label}`);
 }
 
 // src/todo-tools-env.ts
-import { existsSync as existsSync52, readFileSync as readFileSync65, writeFileSync as writeFileSync40 } from "node:fs";
-import { join as join77 } from "node:path";
-import { homedir as homedir29 } from "node:os";
+import { existsSync as existsSync53, readFileSync as readFileSync69, writeFileSync as writeFileSync43 } from "node:fs";
+import { join as join81 } from "node:path";
+import { homedir as homedir30 } from "node:os";
 var TODO_TOOLS_ENV_KEY = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
 function claudeConfigDir() {
-  return process.env.CLAUDE_CONFIG_DIR ?? join77(homedir29(), ".claude");
+  return process.env.CLAUDE_CONFIG_DIR ?? join81(homedir30(), ".claude");
 }
 function ensureTodoToolsEnv() {
   const dir = claudeConfigDir();
-  if (!existsSync52(dir)) return "skip-no-dir";
-  const file = join77(dir, "settings.json");
+  if (!existsSync53(dir)) return "skip-no-dir";
+  const file = join81(dir, "settings.json");
   let obj;
-  if (!existsSync52(file)) {
+  if (!existsSync53(file)) {
     obj = {};
   } else {
     try {
-      obj = JSON.parse(readFileSync65(file, "utf-8"));
+      obj = JSON.parse(readFileSync69(file, "utf-8"));
     } catch {
       return "skip-bad-json";
     }
@@ -80931,7 +82622,7 @@ function ensureTodoToolsEnv() {
   }
   obj.env = { ...env, [TODO_TOOLS_ENV_KEY]: "1" };
   try {
-    writeFileSync40(file, JSON.stringify(obj, null, 2) + "\n", "utf-8");
+    writeFileSync43(file, JSON.stringify(obj, null, 2) + "\n", "utf-8");
     return "written";
   } catch {
     return "error";
@@ -80955,9 +82646,9 @@ process.on("unhandledRejection", (reason) => {
   console.error(`[unhandledRejection] ${reason instanceof Error ? reason.stack : String(reason)}`);
 });
 {
-  const lockPath2 = join78(cfg.dataDir, "relay.lock");
+  const lockPath2 = join82(cfg.dataDir, "relay.lock");
   try {
-    const prev = Number(readFileSync66(lockPath2, "utf8").trim());
+    const prev = Number(readFileSync70(lockPath2, "utf8").trim());
     if (Number.isFinite(prev) && prev > 0 && prev !== process.pid) {
       const alive2 = process.platform === "win32" ? (() => {
         try {
@@ -80989,12 +82680,12 @@ process.on("unhandledRejection", (reason) => {
     }
   }
   try {
-    writeFileSync41(lockPath2, String(process.pid));
+    writeFileSync44(lockPath2, String(process.pid));
   } catch {
   }
   const wipe = () => {
     try {
-      if (Number(readFileSync66(lockPath2, "utf8").trim()) === process.pid) rmSync13(lockPath2);
+      if (Number(readFileSync70(lockPath2, "utf8").trim()) === process.pid) rmSync13(lockPath2);
     } catch {
     }
   };
@@ -81007,11 +82698,16 @@ process.on("unhandledRejection", (reason) => {
       ledger = null;
     }
     for (const l of gracefulExitLines(sig, process.pid, ledger)) console.warn(l);
+    try {
+      writeCleanExit(cfg.dataDir);
+    } catch {
+    }
     wipe();
     process.exit(0);
   };
   process.on("SIGINT", () => shutdownDiag("SIGINT"));
   process.on("SIGTERM", () => shutdownDiag("SIGTERM"));
+  process.on("SIGHUP", () => shutdownDiag("SIGHUP"));
 }
 var parentPid = Number(process.env.CCR_PARENT_PID ?? 0);
 if (parentPid > 0) {
@@ -81040,7 +82736,7 @@ if (cliArgs.has("--pair")) {
   let port = cfg.port;
   let bridgeToken = cfg.bridgeToken;
   try {
-    const b = JSON.parse(readFileSync66(join78(cfg.dataDir, "bridge.json"), "utf-8"));
+    const b = JSON.parse(readFileSync70(join82(cfg.dataDir, "bridge.json"), "utf-8"));
     if (b.port) port = b.port;
     if (b.token) bridgeToken = b.token;
   } catch {
@@ -81091,28 +82787,28 @@ if (cliArgs.has("--daemon")) {
     process.exit(1);
   }
   const rest = process.argv.slice(2).filter((a) => a !== "--daemon");
-  const logFd = openSync9(join78(cfg.dataDir, "relay.log"), "a");
+  const logFd = openSync10(join82(cfg.dataDir, "relay.log"), "a");
   const child = spawn9(process.execPath, [fileURLToPath5(import.meta.url), ...rest], {
     detached: true,
     stdio: ["ignore", logFd, logFd],
     env: { ...process.env, CC_DECK_DAEMON: "1" }
   });
   child.unref();
-  console.log(`CC Deck Relay \u5DF2\u8F6C\u540E\u53F0\u8FD0\u884C\uFF08\u65E5\u5FD7: ${join78(cfg.dataDir, "relay.log")}\uFF09`);
+  console.log(`CC Deck Relay \u5DF2\u8F6C\u540E\u53F0\u8FD0\u884C\uFF08\u65E5\u5FD7: ${join82(cfg.dataDir, "relay.log")}\uFF09`);
   process.exit(0);
 }
 function pidIsNode(pid) {
   try {
     if (process.platform === "win32") {
-      const out = execFileSync8("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], {
+      const out = execFileSync9("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], {
         encoding: "utf-8",
         timeout: 5e3,
         windowsHide: true
       });
       return /node/i.test(out);
     }
-    if (existsSync53("/proc")) return readFileSync66(`/proc/${pid}/comm`, "utf-8").includes("node");
-    return "node" === execFileSync8("ps", ["-o", "comm=", "-p", String(pid)], {
+    if (existsSync54("/proc")) return readFileSync70(`/proc/${pid}/comm`, "utf-8").includes("node");
+    return "node" === execFileSync9("ps", ["-o", "comm=", "-p", String(pid)], {
       encoding: "utf-8",
       timeout: 5e3
     }).trim().split(/[\\/]/).pop();
@@ -81121,9 +82817,9 @@ function pidIsNode(pid) {
   }
 }
 if (cliArgs.has("--stop")) {
-  const pidFile = join78(cfg.dataDir, "relay.pid");
+  const pidFile = join82(cfg.dataDir, "relay.pid");
   try {
-    const pid = Number(readFileSync66(pidFile, "utf-8").trim());
+    const pid = Number(readFileSync70(pidFile, "utf-8").trim());
     if (pid > 0 && pidIsNode(pid)) {
       process.kill(pid);
       console.log(`CC Deck Relay \u5DF2\u505C\u6B62\uFF08pid ${pid}\uFF09`);
@@ -81138,6 +82834,10 @@ if (cliArgs.has("--stop")) {
   } catch {
   }
   process.exit(0);
+}
+try {
+  rotateBootMarkers(cfg.dataDir);
+} catch {
 }
 {
   const st2 = resolveEmployeeHome(cfg.dataDir, cfg.freshInstall);
@@ -81156,27 +82856,27 @@ abiSentinelAtBoot();
   const st2 = storageStatus();
   console.log(`[storage-boot] \u8BFB=${st2.readMode}${st2.effectiveReadMode !== st2.readMode ? `\uFF08\u5B9E\u6548 ${st2.effectiveReadMode}\uFF09` : ""} \u5199=${st2.writeMode} \u5BFC\u5165=${st2.sessionImport} boot=${st2.bootFrom}${st2.driver === "failed" ? " \u26A0\uFE0F driver=failed" : ""}${st2.envFile.keys.length ? `\uFF08env \u6587\u4EF6\u5E94\u7528 ${st2.envFile.keys.length} \u952E\uFF09` : ""}`);
 }
-var persistPath = join78(cfg.dataDir, "events.ndjson");
+var persistPath = join82(cfg.dataDir, "events.ndjson");
 function sweepTmpImages(dir) {
   try {
-    for (const f of readdirSync25(dir)) {
+    for (const f of readdirSync26(dir)) {
       if (!f.startsWith("img-") && !f.startsWith("file-")) continue;
-      const p = join78(dir, f);
+      const p = join82(dir, f);
       try {
-        if (Date.now() - statSync26(p).mtimeMs > 7 * 864e5) rmSync13(p, { force: true });
+        if (Date.now() - statSync27(p).mtimeMs > 7 * 864e5) rmSync13(p, { force: true });
       } catch {
       }
     }
   } catch {
   }
 }
-var tmpImageDir = join78(cfg.dataDir, "..", "tmp");
+var tmpImageDir = join82(cfg.dataDir, "..", "tmp");
 sweepTmpImages(tmpImageDir);
 setInterval(() => sweepTmpImages(tmpImageDir), 6 * 36e5).unref?.();
 var boot = await bootReplayFile(persistPath);
 bootMark("replay-events");
 var kept = boot.kept;
-var eventsArchiveDir = process.env.CCR_EVENTS_ARCHIVE === "on" ? join78(cfg.dataDir, "events-archive") : void 0;
+var eventsArchiveDir = process.env.CCR_EVENTS_ARCHIVE === "on" ? join82(cfg.dataDir, "events-archive") : void 0;
 if (boot.compacted) {
   if (eventsArchiveDir) rewriteFileArchiving(persistPath, kept, eventsArchiveDir);
   else rewriteFile(persistPath, kept);
@@ -81191,38 +82891,12 @@ var replayed = boot.sessions;
 if (process.env.CCR_BOOT_FROM === "auto" || process.env.CCR_BOOT_FROM === "db") {
   try {
     const { ensureStoreQuiet: ensureStoreQuiet2, resolveDirs: rd2 } = await Promise.resolve().then(() => (init_read_mode(), read_mode_exports));
-    const { bootReconcile: bootReconcile2, dbRowsToReplayed: dbRowsToReplayed2 } = await Promise.resolve().then(() => (init_session_write(), session_write_exports));
+    const { bootReconcile: bootReconcile2, mergeDbOverReplayed: mergeDbOverReplayed2 } = await Promise.resolve().then(() => (init_session_write(), session_write_exports));
     const dbPort = ensureStoreQuiet2(rd2());
     bootReconcile2(dbPort, replayed);
     if (process.env.CCR_BOOT_FROM === "db") {
-      const fromDb = dbRowsToReplayed2(dbPort);
-      let merged = 0;
-      let fieldFallback = 0;
-      for (const [id2, rs2] of fromDb) {
-        if (!replayed.has(id2)) {
-          replayed.set(id2, rs2);
-          merged++;
-        } else {
-          const prev = replayed.get(id2);
-          if (prev?.state) {
-            const ns2 = rs2.state;
-            const dbTitle = typeof ns2.title === "string" ? ns2.title : "";
-            const dbSummary = typeof ns2.action_summary === "string" ? ns2.action_summary : "";
-            const dbTitleMissing = !dbTitle || dbTitle === id2.slice(0, 8);
-            const dbSummaryMissing = !dbSummary || dbSummary === "\uFF08\u5E93\u6062\u590D\uFF09";
-            const statsZero = ns2.stats?.files_changed === 0 && ns2.stats?.lines_added === 0;
-            if (dbTitleMissing && typeof prev.state.title === "string" && prev.state.title) {
-              ns2.title = prev.state.title;
-              fieldFallback++;
-            }
-            if (dbSummaryMissing && typeof prev.state.action_summary === "string" && prev.state.action_summary) ns2.action_summary = prev.state.action_summary;
-            if (statsZero && prev.state.stats && typeof prev.state.stats === "object") ns2.stats = prev.state.stats;
-            if (Array.isArray(prev.state.logs) && prev.state.logs.length > 0) rs2.logs = prev.state.logs;
-          }
-          replayed.set(id2, rs2);
-        }
-      }
-      console.log(`[boot-from-db] \u5207\u6E90\uFF1A\u5E93 ${fromDb.size} \u884C\uFF08\u65B0\u6536\u517B ${merged}\uFF0C\u8986\u76D6 ${fromDb.size - merged}\uFF0Cruntime \u57DF\u56DE\u653E\u515C\u5E95 ${fieldFallback}\uFF09`);
+      const r = mergeDbOverReplayed2(dbPort, replayed);
+      console.log(`[boot-from-db] \u5207\u6E90\uFF1A\u5E93 ${r.dbRows} \u884C\uFF08\u65B0\u6536\u517B ${r.merged}\uFF0C\u8986\u76D6 ${r.dbRows - r.merged}\uFF0Cruntime \u57DF\u56DE\u653E\u515C\u5E95 ${r.fieldFallback}\uFF09`);
     }
   } catch (err) {
     console.warn("[boot-from-db] \u5207\u6E90\u964D\u7EA7\uFF08boot \u4E0D\u53D7\u5F71\u54CD\uFF0C\u56DE\u653E\u515C\u5E95\u5168\u7A0B\u63A5\u7BA1\uFF09\uFF1A", err instanceof Error ? err.message : err);
@@ -81310,15 +82984,15 @@ startServer(bus, mgr, cfg, {
       lanPeersHub.start();
     }
     if (process.env.CC_DECK_DAEMON === "1") {
-      writeFileSync41(join78(cfg.dataDir, "relay.pid"), String(process.pid), "utf-8");
+      writeFileSync44(join82(cfg.dataDir, "relay.pid"), String(process.pid), "utf-8");
     }
     const bridgeJson = JSON.stringify({ port: cfg.port, token: cfg.bridgeToken });
-    writeFileSync41(join78(cfg.dataDir, "bridge.json"), bridgeJson, "utf-8");
-    const hookHome = join78(homedir30(), ".cc-deck", "data");
+    writeFileSync44(join82(cfg.dataDir, "bridge.json"), bridgeJson, "utf-8");
+    const hookHome = join82(homedir31(), ".cc-deck", "data");
     const sandboxed = !!process.env.CLAUDE_CONFIG_DIR || [tmpdir6(), "/tmp", "/private/tmp", "/var/tmp"].some((t) => (cfg.dataDir + sep9).startsWith(t + sep9));
-    if (process.env.CCR_NO_BRIDGE_MIRROR !== "1" && cfg.dataDir !== hookHome && !sandboxed && existsSync53(hookHome)) {
+    if (process.env.CCR_NO_BRIDGE_MIRROR !== "1" && cfg.dataDir !== hookHome && !sandboxed && existsSync54(hookHome)) {
       try {
-        writeFileSync41(join78(hookHome, "bridge.json"), bridgeJson, "utf-8");
+        writeFileSync44(join82(hookHome, "bridge.json"), bridgeJson, "utf-8");
       } catch {
       }
     }
@@ -81521,7 +83195,7 @@ void (async () => {
     } : void 0;
     new PatrolModule(mgr, {
       dataDir: cfg.dataDir,
-      reportPath: join78(cfg.dataDir, "patrol-report.md"),
+      reportPath: join82(cfg.dataDir, "patrol-report.md"),
       enabled: () => process.env.CCR_PATROL !== "0" && readPluginConfig().patrol,
       cloudPush: cloudPushLeg
     }).start();
@@ -81531,34 +83205,80 @@ void (async () => {
     const wakeupSvc = new WakeupService({
       dataDir: cfg.dataDir,
       push: async (title, body, level) => {
-        if (!cfg.cloudUrl) return;
-        await pushCloudAlertAll({ cloudUrl: cfg.cloudUrl, cloudToken: cfg.cloudToken, dataDir: cfg.dataDir }, title, body, level);
+        if (!cfg.cloudUrl) return { delivered: false, permanent: true, error: "\u4E91\u6865\u672A\u914D\u7F6E\u2014\u2014\u89E6\u8FBE\u9762\u7F3A\u5E2D" };
+        const r = await pushCloudAlertAll({ cloudUrl: cfg.cloudUrl, cloudToken: cfg.cloudToken, dataDir: cfg.dataDir }, title, body, level);
+        const delivered = r.results.some((x) => x.delivered);
+        const error = delivered ? void 0 : r.targets.length === 0 ? "\u65E0\u914D\u5BF9\u624B\u673A" : r.results.map((x) => `${x.status}${x.error ? ":" + x.error : ""}`).join(" ").slice(0, 120) || "unknown";
+        return { delivered, error };
       },
       facts: () => ({
         sessions: mgr.snapshot().map((s) => ({ sessionId: s.session_id, status: s.status, external: !!s.external })),
-        boardEntries: (listBoards() ?? []).flatMap((b) => (b.entries ?? []).map((e) => ({ text: String(e.text ?? ""), status: String(e.status ?? "") }))),
+        // v8-M2 E2 事实面升格：id 一等字段直传（entry_id 精确键的匹配面）；M1 弱锚
+        // 「text｜id」拼接退役（事实文本回纯 text——期望规则已切 entryId 等值锚，不再
+        // 依赖文本拼接；存量 textIncludes 规则的题名子串锚不受影响，M1 期 id 锚旧规则
+        // 由谓词侧 id 等值兼容兜底承接，见 wakeup.ts predicateHolds 注释）。
+        // boardGroups：children_done 组级事实（listBoards 推导不新增存储）——terminal
+        // 按 done 终态计数（「done 是终态无复核态」projects.ts 口径，computeReady 依赖
+        // 判定同源；submitted/ready_to_install 非终态不计入）。
+        boardEntries: (listBoards() ?? []).flatMap((b) => (b.entries ?? []).map((e) => ({ id: String(e.id ?? ""), text: String(e.text ?? ""), status: String(e.status ?? "") }))),
+        boardGroups: (listBoards() ?? []).map((b) => {
+          const es2 = b.entries ?? [];
+          return { id: String(b.gid ?? ""), total: es2.length, terminal: es2.filter((e) => e.status === "done").length };
+        }),
         notificationPending: mgr.notificationsList().filter((n) => !n.resolved_at).length
       }),
       report: (line) => {
         try {
-          appendFileSync13(join78(cfg.dataDir, "wakeup-report.md"), `[${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN", { hour12: false })}] ${line}
+          appendFileSync13(join82(cfg.dataDir, "wakeup-report.md"), `[${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN", { hour12: false })}] ${line}
 `);
         } catch {
         }
+      },
+      // v8-M1 E1 wake-session 外发腿：wake=pm/both 规则 fire → 唤醒卡注入 Leader
+      //（mgr.injectWakeupCard：external→bridge.extInput／托管→resumeAgent 双路径先例
+      // 复用；抛错回落手机腿兜底——双投先到先投）。频控同目标 ≥60s
+      //（CCR_WAKEUP_WAKE_GAP_MS 可调），同拍多规则聚合一次注入（digest 合并）。
+      wake: (batch) => {
+        mgr.injectWakeupCard(batch);
       }
     });
     wakeupSvc.start();
     setWakeupService(wakeupSvc);
-    console.log(`[wakeup] \u6761\u4EF6\u5524\u9192\u5DF2\u88C5\u914D\uFF08\u5468\u671F ${Number(process.env.CCR_WAKEUP_CHECK_MS) || 3e4}ms\uFF0C/api/wakeup \u53EF\u7528\uFF09`);
+    console.log(`[wakeup] \u6761\u4EF6\u5524\u9192\u5DF2\u88C5\u914D\uFF08\u5468\u671F ${envMs("CCR_WAKEUP_CHECK_MS", 3e4)}ms\uFF0C\u5FC5\u8FBE\u7A97 ${Math.round(envMs("CCR_WAKEUP_RETRY_MS", 864e5) / 36e5)}h\uFF0Cwake \u817F=on\uFF08v8-M1\uFF09\uFF0C/api/wakeup \u53EF\u7528\uFF1BE4 \u9891\u63A7\u4E09\u95F8\uFF1Agap\u226560s\uFF0B1h\u22646\uFF0B\u8FDE\u51FB3\u6682\u505C\u2014\u2014\u53EA\u6302\u6CE8\u5165\u817F\uFF0C\u624B\u673A\u817F/PM \u4E3B\u94FE\u4E0D\u53D7\u5F71\u54CD\uFF0Cenv \u53EF\u8C03\uFF09`);
   } else {
     console.log("[wakeup] CCR_WAKEUP=0\u2014\u2014\u6761\u4EF6\u5524\u9192\u7981\u7528\uFF08/api/wakeup \u56DE 503\uFF09");
   }
   if (process.env.CCR_WATCH_FEED !== "0" && process.env.CCR_PATROL !== "0" && readPluginConfig().patrol) {
     new WatchFeedModule(mgr, {
       dataDir: cfg.dataDir,
-      reportPath: join78(cfg.dataDir, "patrol-report.md"),
+      reportPath: join82(cfg.dataDir, "patrol-report.md"),
       enabled: () => process.env.CCR_WATCH_FEED !== "0" && process.env.CCR_PATROL !== "0" && readPluginConfig().patrol
     }).start();
+  }
+  {
+    const quotaWatch = new QuotaWatchModule(mgr, {
+      dataDir: cfg.dataDir,
+      reportPath: join82(cfg.dataDir, "quota-report.md"),
+      bus,
+      enabled: () => process.env.CCR_QUOTA !== "0" && readPluginConfig().usageQuota,
+      warnPct: () => readQuotaThresholds().warn,
+      stopPct: () => readQuotaThresholds().stop,
+      ...cfg.cloudUrl ? {
+        cloudPush: (title, body) => {
+          void pushCloudAlertAll({ cloudUrl: cfg.cloudUrl, cloudToken: cfg.cloudToken, dataDir: cfg.dataDir }, title, body, "critical").then((r) => {
+            if (r.results.some((x) => !x.ok)) {
+              console.log(`[quota] \u4E91\u63A8\u672A\u5168\u8FBE\uFF08${r.targets.length} \u76EE\u6807\uFF09\uFF1A${r.results.map((x) => `${x.status}${x.delivered ? "/dlv" : ""}${x.error ? ":" + x.error : ""}`).join(" ")}`);
+            }
+          }).catch(() => {
+          });
+        }
+      } : {}
+    });
+    globalThis.__ccQuotaPayload = () => quotaWatch.payload();
+    if (process.env.CCR_QUOTA !== "0") {
+      quotaWatch.start();
+      if (!readPluginConfig().usageQuota) console.log("[quota] usageQuota \u95F8\u5173\u2014\u2014\u5B9A\u65F6\u5668\u5F85\u547D\uFF08\u8BBE\u7F6E\u9875\u91CD\u5F00\u5373\u6062\u590D\uFF0C\u65E0\u9700\u91CD\u542F relay\uFF09");
+    } else console.log("[quota] CCR_QUOTA=0\u2014\u2014\u7528\u91CF\u989D\u5EA6\u54E8\u5175\u5E94\u6025\u505C\uFF08\u4E0D\u5EFA\u91C7\u96C6\u5B9A\u65F6\u5668\uFF09");
   }
   try {
     warmEngineAuthCacheAsync();
@@ -81580,7 +83300,7 @@ void (async () => {
   if (parkedRehydrated > 0) {
     console.log(`  \u56E2\u961F:   ${parkedRehydrated} \u4E2A\u6302\u8D77\u7EC4\u6210\u5458\u5DF2\u91CD\u5EFA\u9000\u4F11\u6807\u8BB0\uFF08\u4E0D\u81EA\u52A8\u62C9\u8D77\uFF09`);
   }
-  console.log(`  \u6865\u63A5:   ${join78(cfg.dataDir, "bridge.json")}\uFF08\u5916\u90E8 CLI \u4F1A\u8BDD\u7ECF hooks \u63A5\u5165\uFF09`);
+  console.log(`  \u6865\u63A5:   ${join82(cfg.dataDir, "bridge.json")}\uFF08\u5916\u90E8 CLI \u4F1A\u8BDD\u7ECF hooks \u63A5\u5165\uFF09`);
   console.log(
     cloudIdentity ? `  \u4E91\u6865:   ${cfg.cloudUrls.join(" + ")}\uFF08dev=${cloudIdentity.relayDev}\uFF0C\u5DF2\u914D\u5BF9 ${cloudIdentity.peers.size} \u53F0\u8BBE\u5907${cfg.cloudToken ? "" : "\uFF1B\u672A\u8BBE CCR_CLOUD_TOKEN\uFF0C\u4EC5\u53EF\u914D\u5BF9\u4E0D\u53EF\u8FDE\u6865"}\uFF09` : `  \u4E91\u6865:   \u672A\u542F\u7528\uFF08\u672A\u8BBE\u7F6E CCR_CLOUD_URL\uFF09`
   );
