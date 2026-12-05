@@ -171,8 +171,8 @@ await png("3-mobile-lane-404");
 
 // ---------- 相四b：LAN mock 生效（批D 合入后形态）→ 补拍重渲段出现 ----------
 await ev(`window.__mockLan.mode = "ok"`);
-await wait(5700); // 过 MOBILE_LAN 5s 节流窗（404 拍已记账 at——真实用户无此时序，探针 mock 切换的人为窗）
-await mobInfo(true); // 渲染拍：fetchMobileLanPeers 重新发起（异步——本拍渲染仍无 LAN）
+await wait(5700); // 过 LAN_PEERS 5s 节流窗（404 拍已记账 at——真实用户无此时序，探针 mock 切换的人为窗；旧名 MOBILE_LAN 已随 datasrc-B 双缓存归一退役）
+await mobInfo(true); // 渲染拍：fetchLanPeers 重新发起（异步——本拍渲染仍无 LAN；旧名 fetchMobileLanPeers 已随 datasrc-B 退役）
 await wait(2100); // fetch 落定 + 补拍计时 1.6s 重渲吃数据（laneSig 串变触发）
 g = JSON.parse(await mobInfo(false));
 ok(g.lanTag >= 1 && g.lanBtn, `⑯LAN 段条件渲染·数据面（「局域网」标+发起连接钮——API 在场即通，批D 合入后免改）`);
