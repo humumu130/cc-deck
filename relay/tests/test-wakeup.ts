@@ -30,7 +30,9 @@ import { parseAlertPayload, buildAlertFrame, createAlertLimiter } from "../../cl
 // ---- v8-M1 G 组（session-manager 联动）依赖 ----
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
-import { createGroup, setGroupStatus, loadBoard, upsertBoardEntry, setLightConfirmTrusted, listPendingConfirms, decideConfirm } from "../src/projects.js";
+// r-fix 合流（C-1 批修 rebase）：两侧都保留——S4 的 projects 扩展导入（findGroup/
+// listBoards，冻结探针/推导器用）＋S3 的 type DispatchEntry 与 pr-truth 采集腿导入。
+import { createGroup, setGroupStatus, findGroup, listBoards, loadBoard, upsertBoardEntry, setLightConfirmTrusted, listPendingConfirms, decideConfirm } from "../src/projects.js";
 import { readDispatchLog, type DispatchEntry } from "../src/org.js";
 // ---- v8-M3-S3（t-b42f7a20）：pr_checks 谓词＋pr-truth 采集腿 ----
 import {
@@ -1314,6 +1316,302 @@ const mkPrFacts = (prChecks: NonNullable<WakeupFacts["prChecks"]>, prDispatchUrl
 }
 
 await gMain();
+
+// ===== FZ 组 S4（v8-M3）：org_parked × wakeup 规则冻结 =====
+// 六面：冻结不评不 checks 不 expire／解冻墙钟补偿数值／parked 组 arm 拒／重启重验
+// 补冻结／跨组正交／推导不出 fail-open——外加内核集成（projects.setGroupStatus
+// 状态转移边真钩子）与形状面（gid 载荷/arm-on-dispatch 组籍）。
+async function fzMain() {
+  const FZ_FACTS: WakeupFacts = {
+    sessions: [{ sessionId: "s-fz", status: "ERROR", external: false }],
+    boardEntries: [{ id: "t-fz000001", text: "FZ 卡", status: "submitted" }],
+    boardGroups: [],
+    notificationPending: 0,
+  };
+  function mkFz(withProbe = true) {
+    const DATA = mkdtempSync(join(tmpdir(), "ccr-s4-data-"));
+    const groups: Record<string, { status: string; frozenSince?: number }> = {};
+    const boards: Array<{ gid: string; ids: string[] }> = [];
+    const reports: string[] = [];
+    let now = 1_000_000;
+    const svc = new WakeupService({
+      dataDir: DATA,
+      push: async () => ({ delivered: true }),
+      facts: () => FZ_FACTS,
+      now: () => now,
+      report: (l) => reports.push(l),
+      ...(withProbe
+        ? {
+            groupStatus: (gid: string) => groups[gid],
+            deriveGid: (rule: WakeupRule) => {
+              const p = rule.predicate;
+              if (p.kind === "children_done") return p.boardId;
+              if (p.kind === "board_entry_status") {
+                const key = p.entryId ?? p.textIncludes;
+                const hit = boards.find((b) => b.ids.includes(String(key)));
+                if (hit) return hit.gid;
+              }
+              return undefined;
+            },
+          }
+        : {}),
+    });
+    return { DATA, groups, boards, reports, svc, setNow: (n: number) => { now = n; }, getNow: () => now };
+  }
+
+  console.log("FZ-形状面（gid 载荷三口）");
+  {
+    const fx = mkFz();
+    fx.groups["pg-shape"] = { status: "active" };
+    const r1 = fx.svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t", body: "b", createdBy: "fz", gid: "pg-shape" });
+    ok(r1.gid === "pg-shape", "FZ-S1 arm 带 gid → 规则带组籍");
+    const ep = expectationArmParams("t-fzarm09", { dispatchId: "d-0001", workerSid: "sid-0001", title: "T", gid: "pg-shape" }, 2_000_000);
+    ok(ep.gid === "pg-shape", "FZ-S2 expectationArmParams gid 透传（arm-on-dispatch 组籍）");
+    const h1 = armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "session_status", status: "ERROR" }, gid: "pg-http123" });
+    ok(h1.ok && h1.rule!.gid === "pg-http123", "FZ-S3 HTTP 面 gid 收载");
+    const h2 = armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "session_status", status: "ERROR" }, gid: "  " });
+    ok(!h2.ok && /gid/.test(h2.error ?? ""), "FZ-S4 HTTP 面 gid 空串拒（防幽灵组籍）");
+  }
+
+  console.log("FZ-1 冻结不评不 checks 不 expire（hook 面＋tick 跳过）");
+  {
+    const fx = mkFz();
+    fx.groups["pg-a"] = { status: "active" };
+    // 事实恒成立（session_status ERROR）＋expiresAt 窗内——冻结前后行为对照
+    fx.svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t", body: "b", createdBy: "fz", gid: "pg-a", triggerAfterMs: 0, expiresInMs: 500_000 });
+    fx.setNow(fx.getNow() + 10_000);
+    let out = await fx.svc.tick();
+    ok(out.fired === 1, "FZ1-a 前置：未冻结时事实成立即 fire（对照基线）");
+    const r2 = fx.svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t2", body: "b", createdBy: "fz", gid: "pg-a", triggerAfterMs: 0, expiresInMs: 500_000 });
+    const F = fx.getNow() + 1_000;
+    fx.setNow(F);
+    fx.groups["pg-a"] = { status: "parked", frozenSince: F }; // park 边先落组状态（探针=projects.json SSOT 同步翻）
+    ok(fx.svc.freezeRulesForGroup("pg-a", F) === 1, "FZ1-b park 边冻结恰 1 条");
+    fx.setNow(F + 10_000_000); // 冻结后推远超 expires 窗＋trigger 窗
+    out = await fx.svc.tick();
+    const saved = loadWakeupRules(fx.DATA).find((x) => x.id === r2.id)!;
+    ok(out.fired === 0 && out.expired === 0 && saved.state === "armed", "FZ1-c 冻结规则不 fire 不 expire（state 保持 armed）");
+    ok(saved.checks === 0, `FZ1-d 冻结期零 checks（实得 ${saved.checks}——不评即不计数）`);
+    ok(saved.frozenAt === F, "FZ1-e frozenAt 落盘＝冻结边时刻");
+    await fx.svc.tick();
+    ok(loadWakeupRules(fx.DATA).find((x) => x.id === r2.id)!.state === "armed", "FZ1-f 多拍仍冻结（幂等持续）");
+  }
+
+  console.log("FZ-2 解冻墙钟补偿（数值断言——expiresAt 平移＋triggerAfter 有效创建时刻）");
+  {
+    const fx = mkFz();
+    fx.groups["pg-b"] = { status: "active" }; // active 建（parked 组 arm 被 FZ-3 闸拒）
+    const C = fx.getNow();
+    const PARK_MS = 600_000; // 挂起 10min
+    const r = fx.svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t", body: "b", createdBy: "fz", gid: "pg-b", triggerAfterMs: 300_000, expiresInMs: 900_000 });
+    ok(r.createdAt === C && r.expiresAt === C + 900_000, "FZ2-a 前置：createdAt/expiresAt 基线数值");
+    const F = C + 60_000; // 创建 1min 后冻结
+    fx.groups["pg-b"] = { status: "parked", frozenSince: F };
+    fx.svc.freezeRulesForGroup("pg-b", F);
+    const N = F + PARK_MS; // 挂起 10min 后解冻
+    fx.setNow(N);
+    ok(fx.svc.thawRulesForGroup("pg-b") === 1, "FZ2-b revive 边解冻恰 1 条");
+    const saved = loadWakeupRules(fx.DATA).find((x) => x.id === r.id)!;
+    ok(saved.frozenAt === undefined, "FZ2-c frozenAt 清零");
+    ok(saved.expiresAt === C + 900_000 + PARK_MS, `FZ2-d expiresAt 平移冻结时长（期望 ${C + 900_000 + PARK_MS}，实得 ${saved.expiresAt}）`);
+    ok(saved.frozenAccumMs === PARK_MS, `FZ2-e frozenAccumMs 累计（期望 ${PARK_MS}，实得 ${saved.frozenAccumMs}）`);
+    // triggerAfter：有效创建时刻=C+PARK_MS，窗 5min → N(=C+11min) 距有效窗满尚差 4min → wait
+    ok(evaluateWakeup(saved, FZ_FACTS, N).action === "wait", "FZ2-f 解冻即评：triggerAfter 剩余窗保留（墙钟 11min>5min 但有效窗未满——原样解冻）");
+    ok(evaluateWakeup(saved, FZ_FACTS, N + 239_999).action === "wait", "FZ2-g 有效窗差 1ms 仍 wait（边沿前一刻）");
+    ok(evaluateWakeup(saved, FZ_FACTS, N + 241_000).action === "fire", "FZ2-h 有效窗满即 fire（剩余等待时长不变）");
+    // expiresAt 补偿后不过期：事实不成立形态下新窗边沿
+    const neverHolds = { ...saved, predicate: { kind: "session_status" as const, status: "WORKING" } };
+    ok(evaluateWakeup(neverHolds, FZ_FACTS, N).action === "wait", "FZ2-i 事实不成立也不误 expire（补偿后窗未尽）");
+    ok(evaluateWakeup(neverHolds, FZ_FACTS, C + 900_000 + PARK_MS - 1).action === "wait", "FZ2-j 补偿后 expires 边沿前一刻仍 wait");
+    ok(evaluateWakeup(neverHolds, FZ_FACTS, C + 900_000 + PARK_MS).action === "expire", "FZ2-k 补偿后 expiresAt 硬上限语义保持（平移后那一拍才兜底）");
+  }
+
+  console.log("FZ-3 parked 组 arm 拒（边缘防御＋fail-open 口径）");
+  {
+    const fx = mkFz();
+    fx.groups["pg-p"] = { status: "parked" };
+    fx.groups["pg-ok"] = { status: "active" };
+    let threw = "";
+    try { fx.svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t", body: "b", createdBy: "fz", gid: "pg-p" }); }
+    catch (e) { threw = e instanceof Error ? e.message : String(e); }
+    ok(/组挂起中/.test(threw), `FZ3-a parked 组 arm 拒（实得「${threw.slice(0, 40)}」）`);
+    let armed = false;
+    try { fx.svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t", body: "b", createdBy: "fz", gid: "pg-ok" }); armed = true; } catch { armed = false; }
+    ok(armed, "FZ3-b active 组 arm 照常");
+    let armed2 = false;
+    try { fx.svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t", body: "b", createdBy: "fz" }); armed2 = true; } catch { armed2 = false; }
+    ok(armed2, "FZ3-c 无 gid 自由规则 arm 照常（不受组闸）");
+    const fx2 = mkFz(false); // 探针缺席形态
+    let armed3 = false;
+    try { fx2.svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "t", body: "b", createdBy: "fz", gid: "pg-p" }); armed3 = true; } catch { armed3 = false; }
+    ok(armed3, "FZ3-d 探针缺席 fail-open（独立单测/沙盒无组面形态）");
+  }
+
+  console.log("FZ-4 重启重验补冻结（tick 幂等对账——frozenSince 锚＋gid 回填）");
+  {
+    const fx = mkFz();
+    fx.boards.push({ gid: "pg-r", ids: ["t-fz000001"] });
+    fx.groups["pg-r"] = { status: "parked", frozenSince: 900_000 }; // 早于规则创建（900_000<1_000_000）
+    // 模拟存量：无 gid 规则（pre-S4 形态）直接落盘
+    const legacy: WakeupRule = { ...newWakeupRule({ predicate: { kind: "board_entry_status", status: "submitted", entryId: "t-fz000001" }, title: "t", body: "b", createdBy: "legacy" }, 1_000_000) };
+    saveWakeupRules(fx.DATA, [legacy]);
+    fx.setNow(2_000_000);
+    await fx.svc.tick();
+    const saved = loadWakeupRules(fx.DATA)[0];
+    ok(saved.gid === "pg-r", "FZ4-a 存量规则 gid 推导回填（entryId→板卡→组）");
+    ok(saved.frozenAt === 1_000_000, `FZ4-b 补冻结锚＝max(frozenSince, createdAt)（期望 1_000_000，实得 ${saved.frozenAt}——冻结不先于存在）`);
+    const frozenAt1 = saved.frozenAt!;
+    ok(saved.checks === 0 && saved.state === "armed", "FZ4-c 补冻结同拍即跳过评估（零 checks）");
+    // 重启窗对账：组恢复后冻结规则 tick 自动解冻＋补偿＋当拍可评
+    fx.groups["pg-r"] = { status: "active" };
+    fx.setNow(3_000_000);
+    const out = await fx.svc.tick();
+    const saved2 = loadWakeupRules(fx.DATA)[0];
+    ok(saved2.frozenAt === undefined && saved2.frozenAccumMs === 3_000_000 - frozenAt1, `FZ4-d revive 漏钩兜底：tick 自动解冻＋补偿（frozenAccumMs=${saved2.frozenAccumMs}）`);
+    ok(saved2.checks === 1, `FZ4-e 解冻当拍即评估（checks ${saved2.checks}——复活可评）`);
+    ok(out.fired === 1 && saved2.state === "fired", "FZ4-f 事实成立（卡 submitted）→ 解冻即 fire（规则复活）");
+  }
+
+  console.log("FZ-5 跨组正交＋推导不出 fail-open");
+  {
+    const fx = mkFz();
+    fx.groups["pg-x"] = { status: "active" };
+    fx.groups["pg-y"] = { status: "active" };
+    fx.svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "tx", body: "b", createdBy: "fz", gid: "pg-x", triggerAfterMs: 0, expiresInMs: 900_000 });
+    fx.svc.arm({ predicate: { kind: "session_status", status: "ERROR" }, title: "ty", body: "b", createdBy: "fz", gid: "pg-y", triggerAfterMs: 0, expiresInMs: 900_000 });
+    const orphan = { ...newWakeupRule({ predicate: { kind: "notification_pending", minCount: 5 }, title: "to", body: "b", createdBy: "free" }, fx.getNow()) }; // 无 gid 且推导不出
+    saveWakeupRules(fx.DATA, [...loadWakeupRules(fx.DATA), orphan]);
+    fx.groups["pg-x"] = { status: "parked" }; // 建规后翻挂起（真实序：park 边冻结）
+    const out = await fx.svc.tick();
+    const saved = loadWakeupRules(fx.DATA);
+    const rx = saved.find((r) => r.title === "tx")!;
+    const ry = saved.find((r) => r.title === "ty")!;
+    const ro = saved.find((r) => r.id === orphan.id)!;
+    ok(rx.frozenAt !== undefined && rx.state === "armed" && rx.checks === 0, "FZ5-a 挂起组规则冻结（pg-x）");
+    ok(ry.frozenAt === undefined && ry.state === "fired", "FZ5-b 在办组规则照评照 fire（pg-y 不陪葬）");
+    ok(ro.frozenAt === undefined && ro.checks === 1, `FZ5-c 推导不出 fail-open：不冻照评（checks=${ro.checks}——宁可多一声兜底）`);
+    ok(out.fired === 1, `FZ5-d 本拍 fire 计数仅 pg-y（实得 ${out.fired}——pg-x 冻结不在内；orphan 事实未达照 wait）`);
+  }
+
+  console.log("FZ-6 内核集成（projects.setGroupStatus 状态转移边真钩子——park 冻结/arm 拒/revive 补偿）");
+  {
+    const fzDirs: string[] = [];
+    const prev = { ...process.env } as Record<string, string | undefined>;
+    const DATA = mkdtempSync(join(tmpdir(), "ccr-s4-k-data-"));
+    const ORG = mkdtempSync(join(tmpdir(), "ccr-s4-k-org-"));
+    const ANCHOR = mkdtempSync(join(tmpdir(), "ccr-s4-k-anchor-"));
+    fzDirs.push(DATA, ORG, ANCHOR);
+    process.env.CCR_STORAGE_READ_MODE = "json";
+    process.env.CCR_ORG_DIR = ORG;
+    process.env.CCR_DATA_DIR = DATA;
+    process.env.CCR_CONFIG_FILE = join(mkdtempSync(join(tmpdir(), "ccr-s4-k-cfg-")), "config.json");
+    process.env.CCR_NO_TITLE_GEN = "1";
+    delete process.env.CCR_CWD;
+    setLightConfirmTrusted(true);
+    let clock = Date.now();
+    const reports: string[] = [];
+    const svc = new WakeupService({
+      dataDir: DATA,
+      push: async () => ({ delivered: true }),
+      facts: () => ({ sessions: [], boardEntries: [], boardGroups: [], notificationPending: 0 }),
+      now: () => clock,
+      report: (l) => reports.push(l),
+      groupStatus: (gid) => {
+        const g = findGroup(gid);
+        return g ? { status: g.status, frozenSince: g.parked_at ?? g.archived_at } : undefined;
+      },
+      deriveGid: () => undefined, // 内核用例全走显式 gid（推导面 FZ-4 已锁）
+    });
+    setWakeupService(svc); // 内核钩子经单例取用——真装配路径
+    try {
+      const cg = createGroup({ name: "S4 内核组", anchor_dir: ANCHOR, tier: "正经立项" });
+      ok(cg.ok, "FZ6-a 前置：建组成功");
+      const gid = cg.ok ? cg.group.id : "";
+      setGroupStatus(gid, "active");
+      const r = svc.arm({ predicate: { kind: "board_entry_status", status: "submitted", entryId: "t-k000001" }, title: "内核期望", body: "b", createdBy: "fz-k", gid, expiresInMs: 900_000 });
+      const E0 = r.expiresAt!;
+      clock = clock + 1_000;
+      const pr = setGroupStatus(gid, "parked");
+      if (!pr.ok) throw new Error(pr.error);
+      ok(pr.group.status === "parked", "FZ6-b 组挂起转移成功");
+      const parkedAt = pr.group.parked_at!; // 内核冻结锚＝组真挂起时刻（Date.now 落 projects.json——生产两钟同源；测试假钟与真钟的偏差不入断言）
+      const s1 = loadWakeupRules(DATA).find((x) => x.id === r.id)!;
+      ok(s1.frozenAt === parkedAt, `FZ6-c 内核钩子冻结（frozenAt=组 parked_at ${parkedAt}，实得 ${s1.frozenAt}）`);
+      let threw = "";
+      try { svc.arm({ predicate: { kind: "board_entry_status", status: "submitted", entryId: "t-k000002" }, title: "t2", body: "b", createdBy: "fz-k", gid }); }
+      catch (e) { threw = e instanceof Error ? e.message : String(e); }
+      ok(/组挂起中/.test(threw), `FZ6-d 挂起期 arm 拒（探针读真 projects.json）（实得「${threw.slice(0, 36)}」）`);
+      const PARK = 3_600_000; // 挂起 1h（服务假钟对齐 parkedAt 起算——消除时钟源偏差）
+      clock = parkedAt + PARK;
+      const rv = setGroupStatus(gid, "active");
+      if (!rv.ok) throw new Error(rv.error);
+      ok(rv.group.status === "active", "FZ6-e 组恢复转移成功");
+      const s2 = loadWakeupRules(DATA).find((x) => x.id === r.id)!;
+      ok(s2.frozenAt === undefined && s2.expiresAt === E0 + PARK && s2.frozenAccumMs === PARK, `FZ6-f 内核钩子解冻＋墙钟补偿（expiresAt 平移 ${PARK}ms，frozenAccumMs=${s2.frozenAccumMs}）`);
+      ok(s2.state === "armed", "FZ6-g 恢复后规则 armed（期望账原样解冻——M3 验收口径）");
+      ok(reports.some((l) => l.includes("FROZEN")) && reports.some((l) => l.includes("THAWED")), "FZ6-h 冻结/解冻报告行落账（wakeup-report 可观测）");
+    } finally {
+      setWakeupService(null as unknown as WakeupService); // 单例复位（不污染后续用例）
+      for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      for (const d of fzDirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
+    }
+  }
+  console.log("FZ-7 park 全链交互（orgCommand 序：先收口派单期望→后冻结——口径收窄锁行为，S4 反方 P1-1/P2-3）");
+  {
+    const fx = mkG();
+    try {
+      let clock = Date.now();
+      const svc = new WakeupService({
+        dataDir: fx.DATA,
+        push: async () => ({ delivered: true }),
+        facts: () => ({ sessions: [], boardEntries: [], boardGroups: [], notificationPending: 0 }),
+        now: () => clock,
+        report: () => {},
+        groupStatus: (gid) => { const g = findGroup(gid); return g ? { status: g.status, frozenSince: g.parked_at ?? g.archived_at } : undefined; },
+        deriveGid: (rule) => {
+          const p = rule.predicate;
+          if (p.kind === "children_done") return p.boardId;
+          if (p.kind === "board_entry_status") {
+            const key = p.entryId ?? p.textIncludes;
+            if (!key) return undefined;
+            for (const b of listBoards() ?? []) { for (const e of b.entries ?? []) { if (String(e.id ?? "") === key) return String(b.gid ?? "") || undefined; } }
+          }
+          return undefined;
+        },
+      });
+      setWakeupService(svc);
+      fx.ensureLeaderIdx();
+      fx.dispatch("FZ7 派单期望任务");
+      const expRule = loadWakeupRules(fx.DATA).find((r) => r.createdBy === EXPECT_RULE_CREATED_BY);
+      ok(!!expRule && expRule!.gid === fx.gid, `FZ7-a 派单期望规则带组籍（S4 形状——arm-on-dispatch gid 补全实链；gid=${expRule?.gid}）`);
+      const cw = svc.arm({ predicate: { kind: "children_done", boardId: fx.gid }, title: "FZ7 组守望", body: "b", createdBy: "fz7", gid: fx.gid, expiresInMs: 900_000 });
+      ok(cw.state === "armed" && cw.gid === fx.gid, "FZ7-b 前置：组守望规则 armed（带 gid——冻结面实际覆盖类）");
+      // orgCommand park 全链序复刻（session-manager:8701-8702）：先收成员（在途单
+      // failed 收口→cancelExpectationRule 终局派单期望）再进状态机内核（冻结钩子）
+      (fx.mgr as unknown as { parkGroupMembers(g: string): void }).parkGroupMembers(fx.gid);
+      const pr = setGroupStatus(fx.gid, "parked");
+      if (!pr.ok) throw new Error(pr.error);
+      ok(pr.group.status === "parked", "FZ7-c 组挂起转移成功（全链序）");
+      const parkedAt = pr.group.parked_at!;
+      const s1 = loadWakeupRules(fx.DATA);
+      const e1 = s1.find((r) => r.id === expRule!.id)!;
+      const c1 = s1.find((r) => r.id === cw.id)!;
+      ok(e1.state === "expired" && e1.firedReason === undefined && e1.frozenAt === undefined, `FZ7-d 派单期望＝收口终局（cancel 语义非冻结——挂起=收口不是暂停，死单期望冻结到 revive 只会放兜底噪声；state=${e1.state}）`);
+      ok(c1.state === "armed" && c1.frozenAt === parkedAt, `FZ7-e 组守望规则＝冻结存活（frozenAt=组挂起时刻 ${c1.frozenAt}）`);
+      clock = parkedAt + 3_600_000;
+      const rv = setGroupStatus(fx.gid, "active");
+      if (!rv.ok) throw new Error(rv.error);
+      ok(rv.group.status === "active", "FZ7-f 组恢复（全链序）");
+      const c2 = loadWakeupRules(fx.DATA).find((r) => r.id === cw.id)!;
+      ok(c2.frozenAt === undefined && c2.frozenAccumMs === 3_600_000 && c2.expiresAt === cw.expiresAt! + 3_600_000, `FZ7-g 组守望解冻＋墙钟补偿（frozenAccumMs=${c2.frozenAccumMs}——冻结面类的复活链实锁）`);
+      ok(loadWakeupRules(fx.DATA).find((r) => r.id === expRule!.id)!.state === "expired", "FZ7-h 派单期望不随 revive 复活（收口即终局——重派建新规则）");
+    } finally {
+      setWakeupService(null as unknown as WakeupService);
+      fx.cleanup();
+    }
+  }
+}
+await fzMain();
 for (const d of [...gDirs, ...zDirs]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
 
 console.log(`\nwakeup: ${pass} ok / ${fail} FAIL`);

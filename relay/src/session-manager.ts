@@ -6682,7 +6682,7 @@ ${lines.join("\n")}
     try {
       const svc = getWakeupService();
       if (!svc) return null; // CCR_WAKEUP=0：不 arm（回滚位——E3 全链退化）
-      const rule = svc.arm(expectationArmParams(input.taskRef, { dispatchId: input.dispatchId, workerSid: input.workerSid, title: input.title }));
+      const rule = svc.arm(expectationArmParams(input.taskRef, { dispatchId: input.dispatchId, workerSid: input.workerSid, title: input.title, gid: input.gid })); // S4（v8-M3）：组籍补全——规则带 gid（组挂起冻结键）
       this.emitChainAudit("expect-arm", `单 ${input.dispatchId.slice(0, 8)} 期望规则 ${rule.id} 已 arm（${input.taskRef}→submitted，wake=both）——派完即睡的守夜位`);
       return rule.id;
     } catch (e) {

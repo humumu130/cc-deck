@@ -96,6 +96,11 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
     return { ok: false, error: `wake 必须是 ${[...WAKE_TARGETS].join("/")}` };
   }
   const wake = p.wake === undefined ? undefined : String(p.wake) as WakeTarget;
+  // S4（v8-M3）：gid 可选（规则组籍——组挂起冻结键）。非空串校验同 entryId 口径
+  //（空串=显式给键但无值，拒）；组冻结态的拒收在 service.arm（探针判——HTTP 面
+  // 不直读 projects，分层不破）。
+  const gid = typeof p.gid === "string" ? p.gid.trim() : "";
+  if (p.gid !== undefined && !gid) return { ok: false, error: "gid 须为非空串（规则组籍）" };
   return {
     ok: true,
     rule: {
@@ -108,6 +113,7 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
       ...(expiresInMs !== undefined ? { expiresInMs } : {}),
       ...(expiresAt !== undefined ? { expiresAt } : {}),
       ...(wake ? { wake } : {}),
+      ...(gid ? { gid: gid.slice(0, 64) } : {}),
     },
   };
 }

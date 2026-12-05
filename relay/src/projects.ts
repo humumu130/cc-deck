@@ -22,6 +22,10 @@ import { withOrgWriteTx } from "./storage/org-write-tx.js";
 import { viaReadMode, projectGroupsFromDb, orgConfirmsFromDb, boardTaskEntriesFromDb, advanceOrgSourceCheckpoint } from "./storage/read-mode.js";
 import type { DutyPolicy } from "./leader-duty.js";
 import type { SessionEngine } from "./types.js";
+// S4（v8-M3）：组状态转移边的期望规则冻结/解冻（getWakeupService 单例取用——
+// wakeup-api 零运行时依赖（type-only import），本模块「纯 fs 底座不 import
+// session-manager/EventBus」的分层口径不破、无环）
+import { getWakeupService } from "./wakeup-api.js";
 
 // ---------- 类型 ----------
 
@@ -861,6 +865,25 @@ function setGroupStatusInner(id: string, to: ProjectGroupStatus, note?: string, 
   }
   if (!saveGroup(g, dir)) return { ok: false, error: "索引写入失败" };
   freezeBoard(g.id, to !== "active", dir);
+  // S4（v8-M3）：期望规则随组冻结/解冻——挂点单点化裁量：setGroupStatusInner 是
+  // 组状态机唯一内核（orgCommand WS / review-seat 确认激活 / 未来新入口全过此漏斗，
+  // freezeBoard 同跳先例），session-manager parkGroupMembers 只覆盖 park API 路径且
+  // 缺 archived 边。best-effort：服务缺席（CCR_WAKEUP=0/纯单测）或异常不阻断转移
+  // ——wakeup tick 每拍按组状态重验兜底（外部 org CLI 写盘路径同由此兜底覆盖）。
+  // wakeup-rules.json 是 relay 原生状态文件非 org 域——本写不进 org 事务语义
+  //（freezeBoard 同款跨域副作用先例）。
+  // 口径备案（S4 反方审查 P1-1）：orgCommand park 序＝先 parkGroupMembers（在途单
+  // 收口 failed＋cancelExpectationRule 终局派单期望）后进本钩子——派单类期望不走
+  // 冻结（挂起=收口不是暂停，死单期望冻结到 revive 只会放兜底噪声）；本钩子实际
+  // 冻结的是 park 边仍 armed 的 gid 规则（children_done 组守望/HTTP arm 带 gid/
+  // 存量可推导规则）。tests/test-wakeup.ts FZ-7 全链锁此行为。
+  try {
+    const svc = getWakeupService();
+    if (svc) {
+      if (to !== "active") svc.freezeRulesForGroup(g.id, g.parked_at ?? g.archived_at);
+      else svc.thawRulesForGroup(g.id);
+    }
+  } catch { /* 尽力而为：冻结/解冻失败不阻断状态转移（tick 重验幂等收敛） */ }
   return { ok: true, group: g };
 }
 
