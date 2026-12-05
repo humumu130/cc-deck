@@ -736,31 +736,25 @@ function connectLan(ctx) {
       // cloudSharedCloudServers）；排序口径一致：本机→在线同账号（名字序）→离线同账号（灰显）→配对码源。
       // 调用时序注记：本段先于 const acctAcctRelays/ctxPool 定义，但 refreshSourceSwitchers 全部
       // 调用点都在函数体内（IIFE 求值完成后才跑）——TDZ 窗口无调用，直引安全。
-      function connv4fAcctRelayList() {
-        return acctAcctRelays().filter((r) => r && typeof r.dev === "string");
-      }
       // 下拉行数据装配（纯读）：[{key,choice,dev,id,name,tag,sub,dot,offline}]
       // key=行对账锚（acct:dev / srv:id）；dot 三态入 sourceDotClass；sub=副行（上次在线/会话数/地址）
+      // datasrc-B（t-7595391d）：acct 段行装配上收 srcAcctRowData（与 sourceListRows/mobileSourceLaneRows
+      // 三口同源——排序/显隐判据单源）；下拉私有装配 connv4fAcctRelayList 直删零残留。
       function connv4fMenuSources() {
         const rows = [];
-        if (acctCred()) {
-          const relays = connv4fAcctRelayList();
-          const on = relays.filter((r) => r.online !== false).sort((a, b) => String(a.name || a.dev).localeCompare(String(b.name || b.dev), "zh-Hans"));
-          const off = relays.filter((r) => r.online === false);
-          for (const r of on.concat(off)) {
-            const offline = r.online === false;
-            const pc = ctxPool.get("acct:" + r.dev); // 批B 池内 ctx：已连源显会话数、冷连期显连接中
-            const sub = offline ? connLastSeenText(r.ts)
-              : pc && pc.status === "online" && pc.hasSnapshot ? String(pc.sessions.size) + " 会话"
-              : pc && pc.status === "connecting" ? "连接中…"
-              : "同账号 · 点击连接";
-            rows.push({ key: "acct:" + r.dev, choice: "acct", dev: String(r.dev), name: String(r.name || r.dev), tag: "账号",
-              sub, dot: offline ? "offline" : (pc && pc.status === "connecting" ? "connecting" : "online"), offline });
-          }
+        for (const r of srcAcctRowData()) {
+          const offline = r.offline;
+          const pc = ctxPool.get("acct:" + r.dev); // 批B 池内 ctx：已连源显会话数、冷连期显连接中
+          const sub = offline ? connLastSeenText(r.ts)
+            : pc && pc.status === "online" && pc.hasSnapshot ? String(pc.sessions.size) + " 会话"
+            : pc && pc.status === "connecting" ? "连接中…"
+            : "同账号 · 点击连接";
+          rows.push({ key: "acct:" + r.dev, choice: "acct", dev: r.dev, name: r.name, tag: "账号",
+            sub, dot: offline ? "offline" : (pc && pc.status === "connecting" ? "connecting" : "online"), offline });
         }
         const servers = cloudSharedCloudServers().filter((s) => s && s.cloud && s.cloud.paired); // 共享库已配对源（未配对条目走设置页输码流，不进下拉）
         for (const s of servers) {
-          const isFg = cloudCtx === homeCtx && !!(cloudCtx.cfg && cloudCtx.cfg.id === s.id);
+          const isFg = srcServerFacts(s).isFg; // datasrc-B：逐条事实单源（idMatch/isFg/paired 与 sdelServerRows 同源；池化指针语义分岔保留在事实层）
           const disp = sdelDisplayName(s, isFg); // 在线 fg 显对端 relay 名（改名映射同源），否则条目名/地址
           const sub = isFg ? (cloudCtx.status === "connecting" ? "连接中…" : cloudCtx.failKind === "unpaired" ? "未配对 · 输码" : (s.wsUrl ? hostOf(s.wsUrl) : "云桥")) : (s.wsUrl ? hostOf(s.wsUrl) : "未配置");
           rows.push({ key: "srv:" + s.id, choice: "server", id: String(s.id), name: disp, tag: "配对",
@@ -4635,10 +4629,10 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
       }
       function sdelServerRows(mobile) {
         const entries = cloudSharedCloudServers();
-        const curId = cloudCtx.cfg && cloudCtx.cfg.id;
         return entries.map((s) => {
-          const isCur = s.id === curId;
-          const paired = !!(s.cloud && s.cloud.paired);
+          const f = srcServerFacts(s); // datasrc-B：逐条事实单源（idMatch/paired 与下拉 connv4fMenuSources 同源；isCur=idMatch 口径原样冻结）
+          const isCur = f.idMatch;
+          const paired = f.paired;
           const disp = sdelDisplayName(s, isCur);
           const sub = sdelSubLine(s, isCur, paired);
           if (mobile) {
@@ -4686,6 +4680,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
       function acctLanToken() { return String(window.__ccDeck005Token || ""); } // :1782 全局（壳探测命中后更新）
       function acctQuery() { const c = acctCred(); return c && c.account_token ? "&acct=" + encodeURIComponent(c.account_token) : ""; } // wb- 桥连带（E1 两口消费）
       // ---------- CONNV4 批D（connv4d）：LAN 邻居发现段（源列表段4——离线同账号之后、配对码源之前，1117 排序口径） ----------
+      // datasrc-B（t-7595391d）：本缓存/拉取/发件三件（LAN_PEERS/fetchLanPeers/lanConnectSend）
+      // 升格桌面+mobile 双壳单源（批E mobile 独立副本已退役——行数据装配见 srcLanRowData）。
       // relay browse 同网 _ccdeck._tcp（/api/lan-peers 快照+发起端状态缓存）；组播被拦
       //（mdns:false）/无邻居/无 LAN token 形态=段隐藏非报错。安全口径：行名=对端 mDNS
       // TXT 自报（不可信展示层——真身份键=公钥派生 dev）；「发起连接」走本机 relay 密封
@@ -4710,20 +4706,16 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
         } catch (_) { LAN_PEERS.at = Date.now(); } // https 云形态等网络不可达：静默——段隐藏（非报错）
         finally { LAN_PEERS.busy = false; }
       }
-      function lanPeersRows() {
-        const d = LAN_PEERS.data;
-        if (!d || d.mdns !== true || !Array.isArray(d.peers) || !d.peers.length) return "";
-        const relays = acctAcctRelays(); // 同账号设备不双列（段2+3 已列且 rk 免码链已就绪，LAN 同意流对它是冗余）
-        return d.peers.filter((p) => p && typeof p.dev === "string" && !relays.some((r) => r && r.dev === p.dev)).map((p) => {
-          const name = esc(String(p.name || p.dev));
-          const conn = p.conn === "pending" || p.conn === "confirmed" || p.conn === "rejected" ? p.conn : "none";
+      function lanPeersRows() { // LAN 待连段桌面形态——行装配单源 srcLanRowData（datasrc-B），四态词形与锚留壳
+        return srcLanRowData().map((p) => {
+          const name = esc(p.name);
           let right = "";
           let sub = "同局域网设备 · 点「发起连接」，对方确认后建立";
-          if (conn === "none") {
+          if (p.conn === "none") {
             right = '<button class="row-share" data-lan-connect="' + esc(p.dev) + '" type="button" title="向对方发起连接请求（对方确认后才建立）">发起连接</button>';
-          } else if (conn === "pending") {
+          } else if (p.conn === "pending") {
             right = '<span class="tag action">等待对方确认</span>';
-          } else if (conn === "confirmed") {
+          } else if (p.conn === "confirmed") {
             right = '<span class="tag done" title="对方已同意连接请求——传输层准入已开放；数据信任仍需配对码或同账号（同意≠身份信任）">已同意</span><span class="tag" title="身份信任未建立：会话数据读写与配对码/账号源同构，不因 LAN 加宽">未验证</span>';
             sub = "对方已同意 · 数据信任待建立（配对码 / 同账号）";
           } else {
@@ -4735,7 +4727,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
             + right + srcTagHtml("局域网") + '</div>';
         }).join("");
       }
-      async function lanConnectSend(dev) {
+      async function lanConnectSend(dev) { // datasrc-B：LAN 发起单发器（桌面/mobile 两委托同归——词形逐字同款，批E 独立 mobile 版已退役）
         try {
           const r = await fetch(acctApiBase() + "/api/lan-connect-send?token=" + encodeURIComponent(acctLanToken()), { method: "POST", body: JSON.stringify({ dev, op: "request" }) }); // 无 content-type=简单请求免预检（acctApiSet 同款）
           const d = await r.json().catch(() => null);
@@ -4800,27 +4792,49 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
       function srcTagHtml(kind) { // 来源小标签（中性灰）
         return '<span class="tag" title="来源：' + kind + '">' + kind + '</span>';
       }
-      function localSourceRowHtml() { // 段1 本机（恒置顶）
-        const b4 = window.__ccDeck005B4; // 块级局部取桥（settings 域无全局 bridge 标识——裸引用 ReferenceError 实锤修）
-        const raw = String((b4 && b4.relayName) || "本机");
-        const name = esc(window.__ccDeck005SourceDisplayName ? window.__ccDeck005SourceDisplayName(raw) : raw);
-        const cur = viewSource() !== "cloud";
-        return '<div class="v8-swrow src-local-row' + (cur ? "" : " src-backdrop") + '" data-src-goto-local role="button" tabindex="0" title="本机 · 点击切回本机视角"><span class="v8-swico dev-ico desktop"><svg class="icon-inline" aria-hidden="true"><use href="#icon-desktop"></use></svg></span>'
-          + '<div class="v8-swtxt">' + name + '<div class="v8-swd">本机 · 会话与派单主源</div></div>'
-          + (cur ? '<span class="tag done">当前</span>' : srcTagHtml("本机")) + '</div>';
-      }
-      function acctSourceRowsHtml() { // 段2+3 同账号（在线名字序 → 离线灰显+上次在线）
-        const relays = acctAcctRelays().filter((r) => r && typeof r.dev === "string" && acctCred());
+      // ---------- datasrc-B（t-7595391d）：源行共享装配层（三口归一·批E 双缓存债兑现） ----------
+      // 三口=胶囊下拉 connv4fMenuSources / 桌面源列表卡 sourceListRows / mobile lane
+      // mobileSourceLaneRows（rev-c ⑥ 结构件）。本层收编三口的行数据构造+排序+显隐判据与
+      // LAN 缓存单源；DOM 形态与词形（sub/tag/按钮锚）归各口外壳——零用户可见行为变更
+      // （行集/行序/词形/显隐四冻结，冻结比对表见回执 w-datasrc-b-unify.md）。
+      function srcAcctRowData() { // acct 段行数据（三口同源）：[{relay,dev,name,offline,ts}] 在线名字序→离线灰显殿后
+        if (!acctCred()) return [];
+        const relays = acctAcctRelays().filter((r) => r && typeof r.dev === "string");
         const on = relays.filter((r) => r.online !== false).sort((a, b) => String(a.name || a.dev).localeCompare(String(b.name || b.dev), "zh-Hans"));
         const off = relays.filter((r) => r.online === false);
-        const row = (r, offline) => {
-          const sub = offline ? connLastSeenText(r.ts) : "同账号 · 点击连接切到这台电脑的视角";
-          return '<div class="v8-swrow acct-relay-row' + (offline ? " src-offline" : "") + '"><span class="v8-swico dev-ico ' + (offline ? "browser" : "desktop") + '"><svg class="icon-inline" aria-hidden="true"><use href="#icon-desktop"></use></svg></span>'
-            + '<div class="v8-swtxt">' + esc(String(r.name || r.dev)) + '<div class="v8-swd">' + (offline ? sub + ' · <span class="conn-dev-id">' + esc(String(r.dev)) + "</span>" : "同账号设备") + "</div></div>"
-            + (offline ? '<span class="tag" title="' + esc(sub) + '">离线</span>' : '<button class="row-share" data-acct-relay-connect="' + esc(String(r.dev)) + '" type="button" title="切换到这台电脑的视角">连接</button>')
+        return on.concat(off).map((r) => ({ relay: r, dev: String(r.dev), name: String(r.name || r.dev), offline: r.online === false, ts: r.ts }));
+      }
+      function srcServerFacts(entry) { // 配对码源逐条事实（下拉/列表两口同源）：idMatch=cfg.id 平配；isFg=本位前台（池化指针分岔保留在事实层防口径合并）
+        const idMatch = !!(cloudCtx.cfg && cloudCtx.cfg.id === entry.id);
+        return { id: String(entry.id), paired: !!(entry.cloud && entry.cloud.paired), idMatch, isFg: cloudCtx === homeCtx && idMatch };
+      }
+      function srcLanRowData() { // LAN 待连段行数据（桌面/mobile 同源；缓存=LAN_PEERS 单源——批E 双缓存债兑现）
+        const d = LAN_PEERS.data;
+        if (!d || d.mdns !== true || !Array.isArray(d.peers) || !d.peers.length) return [];
+        const relays = acctAcctRelays(); // 同账号设备不双列（rk 免码链已就绪，LAN 同意流对它冗余——批D/E 同款过滤）
+        return d.peers.filter((p) => p && typeof p.dev === "string" && !relays.some((r) => r && r.dev === p.dev))
+          .map((p) => ({ dev: String(p.dev), name: String(p.name || p.dev), conn: p.conn === "pending" || p.conn === "confirmed" || p.conn === "rejected" ? p.conn : "none" }));
+      }
+      function srcLocalFacts() { // 本机行事实（桌面/mobile 同源）：显示名（转义后）+当前视角位；块级局部取桥（settings 域无全局 bridge 标识——裸引用 ReferenceError 实锤修）
+        const b4 = window.__ccDeck005B4;
+        const raw = String((b4 && b4.relayName) || "本机");
+        return { name: esc(window.__ccDeck005SourceDisplayName ? window.__ccDeck005SourceDisplayName(raw) : raw), cur: viewSource() !== "cloud" };
+      }
+      function localSourceRowHtml() { // 段1 本机（恒置顶）——事实单源 srcLocalFacts，本函数只留桌面 DOM 形态
+        const f = srcLocalFacts();
+        return '<div class="v8-swrow src-local-row' + (f.cur ? "" : " src-backdrop") + '" data-src-goto-local role="button" tabindex="0" title="本机 · 点击切回本机视角"><span class="v8-swico dev-ico desktop"><svg class="icon-inline" aria-hidden="true"><use href="#icon-desktop"></use></svg></span>'
+          + '<div class="v8-swtxt">' + f.name + '<div class="v8-swd">本机 · 会话与派单主源</div></div>'
+          + (f.cur ? '<span class="tag done">当前</span>' : srcTagHtml("本机")) + '</div>';
+      }
+      function acctSourceRowsHtml() { // 段2+3 同账号（在线名字序 → 离线灰显+上次在线）——行装配单源 srcAcctRowData，本函数只留桌面词形与 DOM
+        const row = (r) => {
+          const sub = r.offline ? connLastSeenText(r.ts) : "同账号 · 点击连接切到这台电脑的视角";
+          return '<div class="v8-swrow acct-relay-row' + (r.offline ? " src-offline" : "") + '"><span class="v8-swico dev-ico ' + (r.offline ? "browser" : "desktop") + '"><svg class="icon-inline" aria-hidden="true"><use href="#icon-desktop"></use></svg></span>'
+            + '<div class="v8-swtxt">' + esc(r.name) + '<div class="v8-swd">' + (r.offline ? sub + ' · <span class="conn-dev-id">' + esc(r.dev) + "</span>" : "同账号设备") + "</div></div>"
+            + (r.offline ? '<span class="tag" title="' + esc(sub) + '">离线</span>' : '<button class="row-share" data-acct-relay-connect="' + esc(r.dev) + '" type="button" title="切换到这台电脑的视角">连接</button>')
             + srcTagHtml("账号") + "</div>";
         };
-        return on.map((r) => row(r, false)).join("") + off.map((r) => row(r, true)).join("");
+        return srcAcctRowData().map(row).join("");
       }
       function sourceListRows() { // 源列表卡唯一渲染口（两形态同源：cloudMode 与 LAN 桌面）
         const localHtml = localSourceRowHtml();
@@ -4967,77 +4981,41 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { tr
       // ---------- CONNV4 批E（connv4e）：mobile 源列表 lane 五段序同步 ----------
       // 桌面 sourceListRows 同构（1117 全栈一致性心智）：本机（恒置顶）→ 同账号（在线名字
       // 序/离线灰显）→ LAN 待连（批D 同构条件渲染）→ 配对码源（sdelServerRows(true)）+「＋添加」。
-      // LAN 段数据源=/api/lan-peers：本单基于不含批D 的 dev——404=能力缺席段隐藏（批C2
-      // 能力位分流同款手法），批D 合入后 API 在场即通。命名/锚与批D 桌面侧（LAN_PEERS/
-      // lanPeersRows/data-lan-connect）全错开：批D 合入后双缓存并存互不干扰（无 redeclare
-      // 冲突），缓存归一属后续重构裁量（回执记录）。
-      const MOBILE_LAN = { data: null, at: 0, busy: false };
-      async function fetchMobileLanPeers(force) {
-        if (MOBILE_LAN.busy) return;
-        if (!force && Date.now() - MOBILE_LAN.at < 5000) return; // 节流 5s（批D 同款）
-        const token = acctLanToken();
-        if (!token) return; // 壳探测未命中/无 token：fetch 到不了本机 relay——段隐藏
-        MOBILE_LAN.busy = true;
-        try {
-          const r = await fetch(acctApiBase() + "/api/lan-peers?token=" + encodeURIComponent(token));
-          if (!r.ok) { MOBILE_LAN.at = Date.now(); return; } // 404=旧 relay（批D 未合入）——段隐藏非报错
-          const d = await r.json();
-          if (d && d.ok) { MOBILE_LAN.data = d; MOBILE_LAN.at = Date.now(); }
-        } catch (_) { MOBILE_LAN.at = Date.now(); } // https 云形态等网络不可达：静默——段隐藏
-        finally { MOBILE_LAN.busy = false; }
-      }
-      function lanPeersMobileRows() { // LAN 待连段 mobile 形态（四态语义/文案与批D 桌面 lanPeersRows 同构）
-        const d = MOBILE_LAN.data;
-        if (!d || d.mdns !== true || !Array.isArray(d.peers) || !d.peers.length) return "";
-        const relays = acctAcctRelays(); // 同账号设备不双列（rk 免码链已就绪，LAN 同意流对它冗余——批D 同款过滤）
-        return d.peers.filter((p) => p && typeof p.dev === "string" && !relays.some((r) => r && r.dev === p.dev)).map((p) => {
-          const name = esc(String(p.name || p.dev));
-          const conn = p.conn === "pending" || p.conn === "confirmed" || p.conn === "rejected" ? p.conn : "none";
+      // datasrc-B（t-7595391d）：批E 遗留「双缓存并存」债兑现——MOBILE_LAN/fetchMobileLanPeers/
+      // lanConnectSendMobile 三件退役，mobile 侧改吃批D 桌面单源（LAN_PEERS 缓存/fetchLanPeers
+      // 拉取/lanConnectSend 发起：同端点同节流同词形，失效/刷新路径单源）。钮锚仍双轨
+      // （data-lan-connect-m=mobile 形态）——DOM 锚属四冻结不并，两委托同归单发器。
+      function lanPeersMobileRows() { // LAN 待连段 mobile 形态——行装配单源 srcLanRowData（datasrc-B），四态词形与 mobile 锚留壳（pending 副行词形与桌面有意分岔：批E 原状冻结）
+        return srcLanRowData().map((p) => {
+          const name = esc(p.name);
           let right = "";
           let sub = "同局域网设备 · 点「发起连接」，对方确认后建立";
-          if (conn === "none") right = '<button class="primary-btn" data-lan-connect-m="' + esc(p.dev) + '" type="button" style="font-size:var(--fs-A)">发起连接</button>';
-          else if (conn === "pending") { right = '<span class="tag action">等待对方确认</span>'; sub = "已发起 · 等待对方确认"; }
-          else if (conn === "confirmed") { right = '<span class="tag done" title="对方已同意连接请求——传输层准入已开放；数据信任仍需配对码或同账号（同意≠身份信任）">已同意</span><span class="tag" title="身份信任未建立：会话数据读写与配对码/账号源同构，不因 LAN 加宽">未验证</span>'; sub = "对方已同意 · 数据信任待建立（配对码 / 同账号）"; }
+          if (p.conn === "none") right = '<button class="primary-btn" data-lan-connect-m="' + esc(p.dev) + '" type="button" style="font-size:var(--fs-A)">发起连接</button>';
+          else if (p.conn === "pending") { right = '<span class="tag action">等待对方确认</span>'; sub = "已发起 · 等待对方确认"; }
+          else if (p.conn === "confirmed") { right = '<span class="tag done" title="对方已同意连接请求——传输层准入已开放；数据信任仍需配对码或同账号（同意≠身份信任）">已同意</span><span class="tag" title="身份信任未建立：会话数据读写与配对码/账号源同构，不因 LAN 加宽">未验证</span>'; sub = "对方已同意 · 数据信任待建立（配对码 / 同账号）"; }
           else { right = '<span class="tag" title="对方已拒绝连接请求——对方在「连进来的设备」里解除忽略后可重新发起">对方已拒绝</span>'; sub = "对方已拒绝 · 对方解除忽略后可重新发起"; }
           return '<div class="mobile-task"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:var(--fs-B)">' + name + '</strong><span class="tag" title="来源：局域网">局域网</span>' + right + '</div><p style="margin:4px 0 0;color:var(--dim)">' + sub + '</p></div>';
         }).join("");
       }
-      async function lanConnectSendMobile(dev) { // 发起连接（端点与批D 桌面同；独立函数避批D 合入撞名）
-        try {
-          const r = await fetch(acctApiBase() + "/api/lan-connect-send?token=" + encodeURIComponent(acctLanToken()), { method: "POST", body: JSON.stringify({ dev, op: "request" }) }); // 无 content-type=简单请求免预检（acctApiSet 同款）
-          const d = await r.json().catch(() => null);
-          if (r.ok && d && d.ok) showToast(d.status === "pending" ? "已发起 · 等待对方确认" : d.status === "confirmed" ? "对方已同意 · 数据信任待建立" : d.status === "rejected" ? "对方此前已拒绝——对方解除忽略后可重新发起" : "已发起");
-          else showToast("发起失败：" + ((d && d.error) || "网络异常"));
-        } catch (_) { showToast("发起失败：无法到达本机 relay"); }
-        MOBILE_LAN.at = 0;
-        void fetchMobileLanPeers(true);
-        if (typeof window.__ccDeck005RefreshSettingsLive === "function") window.__ccDeck005RefreshSettingsLive();
-      }
-      if (!window.__ccDeck005LanMobileWired) { // mobile 发起连接委托（一次挂载，渲染多拍不叠监听）
+      if (!window.__ccDeck005LanMobileWired) { // mobile 发起连接委托（一次挂载，渲染多拍不叠监听）——datasrc-B：同归桌面单发器 lanConnectSend（toast 词形逐字同款）；mobile lane 补拍由 laneSig 1.6s 链承接不变
         window.__ccDeck005LanMobileWired = true;
         document.addEventListener("click", (ev) => {
           const b = ev.target.closest("[data-lan-connect-m]");
-          if (b) void lanConnectSendMobile(b.getAttribute("data-lan-connect-m") || "");
+          if (b) void lanConnectSend(b.getAttribute("data-lan-connect-m") || "");
         });
       }
-      function localSourceRowMobileHtml() { // 段1 本机（恒置顶）——mobile-task 形态（sdelServerRows(true) 同族）；data-src-goto-local 与桌面共用锚（文档级委托切回本机视角）
-        const b4 = window.__ccDeck005B4;
-        const raw = String((b4 && b4.relayName) || "本机");
-        const name = esc(window.__ccDeck005SourceDisplayName ? window.__ccDeck005SourceDisplayName(raw) : raw);
-        const cur = viewSource() !== "cloud";
-        return '<div class="mobile-task" data-src-goto-local role="button" tabindex="0" title="本机 · 点击切回本机视角"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:var(--fs-B)">' + name + '</strong>' + (cur ? '<span class="tag done">当前</span>' : '<span class="tag">本机</span>') + '</div><p style="margin:4px 0 0;color:var(--dim)">本机 · 会话与派单主源 · 点击切回本机视角</p></div>';
+      function localSourceRowMobileHtml() { // 段1 本机（恒置顶）——mobile-task 形态（sdelServerRows(true) 同族）；事实单源 srcLocalFacts（datasrc-B），data-src-goto-local 与桌面共用锚（文档级委托切回本机视角）
+        const f = srcLocalFacts();
+        return '<div class="mobile-task" data-src-goto-local role="button" tabindex="0" title="本机 · 点击切回本机视角"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:var(--fs-B)">' + f.name + '</strong>' + (f.cur ? '<span class="tag done">当前</span>' : '<span class="tag">本机</span>') + '</div><p style="margin:4px 0 0;color:var(--dim)">本机 · 会话与派单主源 · 点击切回本机视角</p></div>';
       }
-      function acctSourceRowsMobileHtml() { // 段2+3 同账号（在线名字序 → 离线灰显+上次在线；锚/文案与桌面 acctSourceRowsHtml 同构）
-        const relays = acctAcctRelays().filter((r) => r && typeof r.dev === "string" && acctCred());
-        const on = relays.filter((r) => r.online !== false).sort((a, b) => String(a.name || a.dev).localeCompare(String(b.name || b.dev), "zh-Hans"));
-        const off = relays.filter((r) => r.online === false);
-        const row = (r, offline) => '<div class="mobile-task' + (offline ? " src-offline" : "") + '"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:var(--fs-B)">' + esc(String(r.name || r.dev)) + '</strong>'
-          + (offline ? '<span class="tag" title="' + esc(connLastSeenText(r.ts)) + '">离线</span>' : '<button class="primary-btn" data-acct-relay-connect="' + esc(String(r.dev)) + '" type="button" style="font-size:var(--fs-A)">连接</button>') + '<span class="tag" title="来源：账号">账号</span></div>'
-          + '<p style="margin:4px 0 0;color:var(--dim)">' + (offline ? connLastSeenText(r.ts) + ' · ' + esc(String(r.dev)) : "同账号设备 · 点击连接切到这台电脑的视角") + '</p></div>';
-        return on.map((r) => row(r, false)).join("") + off.map((r) => row(r, true)).join("");
+      function acctSourceRowsMobileHtml() { // 段2+3 同账号（在线名字序 → 离线灰显+上次在线）——行装配单源 srcAcctRowData（datasrc-B），锚/文案留 mobile 壳
+        const row = (r) => '<div class="mobile-task' + (r.offline ? " src-offline" : "") + '"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:var(--fs-B)">' + esc(r.name) + '</strong>'
+          + (r.offline ? '<span class="tag" title="' + esc(connLastSeenText(r.ts)) + '">离线</span>' : '<button class="primary-btn" data-acct-relay-connect="' + esc(r.dev) + '" type="button" style="font-size:var(--fs-A)">连接</button>') + '<span class="tag" title="来源：账号">账号</span></div>'
+          + '<p style="margin:4px 0 0;color:var(--dim)">' + (r.offline ? connLastSeenText(r.ts) + ' · ' + esc(r.dev) : "同账号设备 · 点击连接切到这台电脑的视角") + '</p></div>';
+        return srcAcctRowData().map(row).join("");
       }
       function mobileSourceLaneRows() { // mobile 源列表 lane 内容唯一渲染口（cloudMobileLane 与 mobile.js 非 cloud 分支同源消费）
-        void fetchMobileLanPeers(); // LAN 段条件渲染数据源（本拍吃缓存，到达后消费侧补拍重渲）
+        void fetchLanPeers(); // LAN 段条件渲染数据源（datasrc-B：批D 桌面单源拉取——本拍吃缓存，到达后消费侧补拍重渲）
         const localHtml = localSourceRowMobileHtml();
         const acctHtml = acctSourceRowsMobileHtml();
         const lanHtml = lanPeersMobileRows();

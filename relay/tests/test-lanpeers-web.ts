@@ -1,6 +1,7 @@
 // CONNV4 批D（connv4d）：源列表 LAN 段 web 探针——渲染链+发起动作+快照消费（行为级）。
 // 范式：真源码抽取直跑（test-280-conn-page 同款 blockFrom+link），靶子
-// web-console/js/settings-domain.js 的 lanPeersRows/lanConnectSend/fetchLanPeers/sourceListRows。
+// web-console/js/settings-domain.js 的 lanPeersRows/lanConnectSend/fetchLanPeers/sourceListRows
+// （datasrc-B 锚跟改：lanPeersRows 行装配上收 srcLanRowData——同款真源码抽取注入 deps）。
 //
 // 断言组：
 //   L 渲染链：LAN 段在五段序段4 位（acct 之后、配对码源之前）· 组播不可用/空邻居/无数据=段隐藏
@@ -67,6 +68,9 @@ deps.fetch = (async (url: unknown, init?: { body?: string }) => {
 const lanPeersRows = link(blockFrom("function lanPeersRows()"), [], deps) as () => string;
 const lanConnectSend = link(blockFrom("async function lanConnectSend(dev)"), ["dev"], deps, true) as (d: string) => Promise<void>;
 const fetchLanPeers = link(blockFrom("async function fetchLanPeers(force)"), ["force"], deps, true) as (f?: boolean) => Promise<void>;
+// datasrc-B（t-7595391d）：共享行装配真源码同链注入（lanPeersRows 体内消费——保行为级而非 mock）
+const srcLanRowData = link(blockFrom("function srcLanRowData()"), [], deps) as () => Array<{ dev: string; name: string; conn: string }>;
+(deps as Record<string, unknown>).srcLanRowData = srcLanRowData;
 
 // ---------- L 渲染链 ----------
 {
