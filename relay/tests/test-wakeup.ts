@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
   evaluateWakeup, loadWakeupRules, saveWakeupRules, newWakeupRule, WakeupService,
-  evaluateS1Convergence, expectationArmParams, EXPECT_RULE_CREATED_BY, envMs, envCount,
+  evaluateS1Convergence, expectationArmParams, EXPECT_RULE_CREATED_BY, envMs, envCount, partitionWakeBatch,
   type WakeupFacts, type WakeupRule, type WakeBatchItem, type WakeupPredicate,
 } from "../src/wakeup.js";
 import { armWakeupFromHttp, setWakeupService } from "../src/wakeup-api.js";
@@ -35,7 +35,7 @@ import { readDispatchLog, type DispatchEntry } from "../src/org.js";
 // ---- v8-M3-S3（t-b42f7a20）：pr_checks 谓词＋pr-truth 采集腿 ----
 import {
   ciOfRollup, parsePrViewJson, prTruthChecks, collectPrTruthTargets, freshPrTruthChecks,
-  loadPrTruthCache, writePrTruthCache, PrTruthModule, prTruthCacheExists,
+  loadPrTruthCache, writePrTruthCache, PrTruthModule, prTruthCacheExists, type PrTruthCache,
 } from "../src/pr-truth.js";
 import { claimWorktreeLock } from "../src/dispatch-lock.js";
 import type { RelayConfig } from "../src/config.js";
@@ -1201,16 +1201,20 @@ const mkPrFacts = (prChecks: NonNullable<WakeupFacts["prChecks"]>, prDispatchUrl
   ok(prTruthCacheExists(dir), "PT16 缓存文件落盘（pr-truth-cache.json 原子写）");
   const reload = loadPrTruthCache(dir);
   ok(reload.entries[U1]?.state === "MERGED" && reload.byDispatch["d-aaa"] === U1, "PT17 缓存 round-trip（write→load 等值）");
-  clock += 121_000; // 超 2 拍（staleTicks=2 × 60s）
+  clock += 121_000; // 超 2 拍（staleTicks=2 × 60s；2 目标<8 上限→自适应阈=基线 2 拍）
   ok(m.truthFacts().prChecks.length === 0, "PT18 陈旧阈：>2 拍未刷新的条目出事实面（fail-open——禁止旧真值触发唤醒）");
   ok(m.truthFacts().prDispatchUrl["d-aaa"] === U1, "PT19 关联账不受新鲜度过滤（身份映射非事实）");
-  // PT20 单条失败保旧值＋重采集恢复
+  // PT20 失败退避（r-fix C-1.1）：gh 全失败→记退避账；退避窗内跳过不重查；窗过恢复
   clock += 10_000; stub = async () => { throw new Error("gh down"); };
   const r2 = await m.cycleOnce();
-  ok(r2.fail === 2 && r2.ok === 0, `PT20 gh 全失败=跳过保旧值（fail 计数；实得 ${JSON.stringify(r2)}）`);
-  clock += 10_000; stub = async (u) => JSON.stringify(u === U1 ? { state: "MERGED", statusCheckRollup: [] } : { state: "OPEN", mergeable: "MERGEABLE", statusCheckRollup: [{ conclusion: "SUCCESS" }] });
+  ok(r2.fail === 2 && r2.ok === 0, `PT20a gh 全失败=跳过保旧值＋记退避账（实得 ${JSON.stringify(r2)}）`);
+  clock += 10_000;
+  stub = async (u) => JSON.stringify(u === U1 ? { state: "MERGED", statusCheckRollup: [] } : { state: "OPEN", mergeable: "MERGEABLE", statusCheckRollup: [{ conclusion: "SUCCESS" }] });
+  const r2b = await m.cycleOnce();
+  ok(r2b.polled === 0, `PT20b 退避窗内跳过（1 拍退避未满；实得 ${JSON.stringify(r2b)}）`);
+  clock += 55_000; // 退避窗过（count=1 → 60s）
   await m.cycleOnce();
-  ok(m.truthFacts().prChecks.length === 2, "PT21 恢复后事实面回满（新鲜度重置）");
+  ok(m.truthFacts().prChecks.length === 2, "PT21 退避窗过后重查恢复（事实面回满＋成功清退避账）");
   // PT22 单拍上限（maxPerTick=1：两目标只查一个）
   const dir2 = mkdtempSync(join(tmpdir(), "ccr-prtruth-cap-"));
   writeFileSync(join(dir2, "dispatch-log.ndjson"), [
@@ -1220,7 +1224,67 @@ const mkPrFacts = (prChecks: NonNullable<WakeupFacts["prChecks"]>, prDispatchUrl
   const m2 = new PrTruthModule({ dir: dir2, now: () => 5_000, execGh: stub, intervalMs: 60_000, maxPerTick: 1 });
   const r3 = await m2.cycleOnce();
   ok(r3.targets === 2 && r3.polled === 1, `PT22 集膨胀防护：单拍上限 1（实得 ${JSON.stringify(r3)}）`);
-  rmSync(dir, { recursive: true, force: true }); rmSync(dir2, { recursive: true, force: true });
+  // PT26 饥饿自适应（r-fix A-P2-2）：3 目标×上限 1——轮转周期 3 拍内条目保持新鲜
+  const dir4 = mkdtempSync(join(tmpdir(), "ccr-prtruth-adp-"));
+  const U3 = "https://github.com/o/r/pull/3";
+  writeFileSync(join(dir4, "dispatch-log.ndjson"), [
+    JSON.stringify({ ts: 1, id: "d-p", tier: "轻立项", target: "w", status: "running", session_id: "s", pr_url: U1 }),
+    JSON.stringify({ ts: 2, id: "d-q", tier: "轻立项", target: "w", status: "running", session_id: "s", pr_url: U2 }),
+    JSON.stringify({ ts: 3, id: "d-r", tier: "轻立项", target: "w", status: "running", session_id: "s", pr_url: U3 }),
+  ].join("\n") + "\n", "utf-8");
+  let c4 = 1_000;
+  const goodStub = async () => JSON.stringify({ state: "OPEN", mergeable: "MERGEABLE", statusCheckRollup: [{ conclusion: "SUCCESS" }] });
+  const m4 = new PrTruthModule({ dir: dir4, now: () => c4, execGh: goodStub, intervalMs: 60_000, maxPerTick: 1 });
+  await m4.cycleOnce(); // U1@1000
+  c4 += 60_000; await m4.cycleOnce(); // U2@61000
+  c4 += 60_000; await m4.cycleOnce(); // U3@121000
+  ok(m4.truthFacts().prChecks.length === 3, `PT26 饥饿自适应：N=3>上限 1 时陈旧阈随轮转周期放大（旧条目不出事实面；实得 ${m4.truthFacts().prChecks.length}——固定 2 拍阈下此形态首条已饿死）`);
+  // PT27 坏 URL 退避反垄断（r-fix C-1.1 探针复刻：恒败 URL 不再恒占队首）
+  const dir5 = mkdtempSync(join(tmpdir(), "ccr-prtruth-bad-"));
+  writeFileSync(join(dir5, "dispatch-log.ndjson"), [
+    JSON.stringify({ ts: 1, id: "d-bad", tier: "轻立项", target: "w", status: "in_review", session_id: "s", pr_url: U1 }),
+    JSON.stringify({ ts: 2, id: "d-good", tier: "轻立项", target: "w", status: "in_review", session_id: "s", pr_url: U2 }),
+  ].join("\n") + "\n", "utf-8");
+  let c5 = 1_000;
+  let badUrl: string | null = U1;
+  const m5 = new PrTruthModule({ dir: dir5, now: () => c5, intervalMs: 60_000, maxPerTick: 1, execGh: async (u) => { if (u === badUrl) throw new Error("permanent fail"); return JSON.stringify({ state: "MERGED", statusCheckRollup: [] }); } });
+  const rb1 = await m5.cycleOnce(); // 队首 U1 恒败
+  ok(rb1.polled === 1 && rb1.fail === 1, `PT27a 前置：队首坏 URL 本拍失败（实得 ${JSON.stringify(rb1)}）`);
+  c5 += 60_000;
+  const rb2 = await m5.cycleOnce(); // 坏 URL 退避中→好 URL 得以被查
+  ok(rb2.polled === 1 && rb2.ok === 1, `PT27b 坏 URL 退避让位（好 URL 查成——反垄断；实得 ${JSON.stringify(rb2)}）`);
+  const f5 = m5.truthFacts();
+  ok(f5.prChecks.some((x) => x.prUrl === U2 && x.merged), "PT27c 好 URL 真值进事实面（C-1.1 攻击路径被退避切断）");
+  rmSync(dir, { recursive: true, force: true }); rmSync(dir2, { recursive: true, force: true }); rmSync(dir4, { recursive: true, force: true }); rmSync(dir5, { recursive: true, force: true });
+}
+{
+  // PT24/25 缓存形状校验（r-fix B-F2）：坏条目滤除/防御跳过
+  const dir3 = mkdtempSync(join(tmpdir(), "ccr-prtruth-badcache-"));
+  writeFileSync(join(dir3, "pr-truth-cache.json"), JSON.stringify({
+    savedAt: 1,
+    byDispatch: { ok: "https://github.com/o/r/pull/1", bad: "not-url" },
+    entries: { bad1: null, bad2: { prUrl: "x" }, good: { prUrl: U1, fetchedAt: Date.now(), state: "MERGED", ci: "green" } },
+  }), "utf-8");
+  const c3 = loadPrTruthCache(dir3);
+  ok(!!c3.entries["good"] && c3.entries["bad1"] === undefined && c3.entries["bad2"] === undefined, "PT24 缓存形状校验（null/缺字段坏条目滤除，好条目保留）");
+  ok(c3.byDispatch["ok"] === U1 && c3.byDispatch["bad"] === undefined, "PT24b byDispatch 非 https 值滤除");
+  ok(freshPrTruthChecks({ savedAt: 0, byDispatch: {}, entries: { n: null as unknown as NonNullable<PrTruthCache["entries"]>[string] } }, Date.now(), 60_000).length === 0, "PT25 freshPrTruthChecks 对坏条目防御跳过不抛（facts() 崩溃面封死）");
+  rmSync(dir3, { recursive: true, force: true });
+}
+{
+  // PC24-26 定向分区纯函数（r-fix B-P1-F1/A-P2-1/C-3.5）
+  const part = partitionWakeBatch(
+    [
+      { id: "r1", title: "a", body: "b", dispatchId: "d-1", expect: "ci_red" },
+      { id: "r2", title: "a2", body: "b2", dispatchId: "d-2", expect: "merge_conflict" }, // 同 worker 第二单
+      { id: "r3", title: "a3", body: "b3", dispatchId: "d-3", expect: "ci_red" },        // running 态
+      { id: "r4", title: "a4", body: "b4", dispatchId: "d-4", expect: "merged" },        // merged 收割面
+      { id: "r5", title: "a5", body: "b5" },                                             // 无锚
+    ],
+    (did) => did === "d-3" ? { sessionId: "s-run", status: "running" } : { sessionId: "s-w", status: "in_review" },
+  );
+  ok(part.direct.length === 1 && part.direct[0]!.sessionId === "s-w" && part.direct[0]!.items.length === 2, `PC24 同会话聚合单卡（B-P1-F1 防双 resume 竞态；实得 ${part.direct.length} 组）`);
+  ok(part.toPm.length === 3 && part.toPm.some((i) => i.id === "r3") && part.toPm.some((i) => i.id === "r4") && part.toPm.some((i) => i.id === "r5"), "PC25 running 态/merged 收割面/无锚三形态全回落 PM（A-P2-1＋C-3.5）");
 }
 {
   // PT23-25 服务批次透传（fire→wake 批次带 dispatchId/taskRef）

@@ -99,7 +99,7 @@ import {
 // v8-M1（E1/E3/S1）：wakeup 期望账三面——arm/cancel 参数纯函数＋S1 判据＋唤醒卡注入
 // 载荷类型；服务单例经 wakeup-api 登记（index.ts 装配，CCR_WAKEUP=0 时缺席＝三面全退
 // 化为现状，回滚位）。
-import { evaluateS1Convergence, expectationArmParams, envMs, type S1Coverage, type WakeBatchItem } from "./wakeup.js";
+import { evaluateS1Convergence, expectationArmParams, envMs, partitionWakeBatch, type S1Coverage, type WakeBatchItem } from "./wakeup.js";
 import { getWakeupService } from "./wakeup-api.js";
 // M12-7 验收回写读面（acceptance.ts 零依赖本文件，无环）：收单判定+单读+待填汇总+目录锚
 import { acceptanceClosure, acceptanceDir, listAcceptances, loadAcceptance } from "./acceptance.js";
@@ -6746,25 +6746,23 @@ ${lines.join("\n")}
    * 手机腿。定向卡不置 dutySelfWakeLatch（闩是 PM 目标自触发抑制面——worker 的
    * turn-report 不在 PM 自唤链上，误置会静默关掉 PM 的 P5 续办语义）。 */
   injectWakeupCard(batch: WakeBatchItem[]): void {
-    const direct: Array<{ item: WakeBatchItem; sid: string }> = [];
-    const toPm: WakeBatchItem[] = [];
-    for (const b of batch) {
-      const t = b.dispatchId ? subFanTarget(b.dispatchId) : null;
-      if (t) direct.push({ item: b, sid: t.sessionId });
-      else toPm.push(b);
-    }
-    for (const d of direct) {
+    // v8-M3-S3 r-fix：分区逻辑上收纯函数 partitionWakeBatch（wakeup.ts——可测）：
+    // 同会话聚合单卡（B-P1-F1 双 resume 竞态）＋running 不直投（A-P2-1）＋merged 恒
+    // PM（C-3.5 收割面归 Leader）；本处只留注入与回落。
+    const { direct, toPm } = partitionWakeBatch(batch, (did) => subFanTarget(did));
+    const pmList = [...toPm];
+    for (const g of direct) {
       try {
-        this.injectWakeCardTo(d.sid, [d.item], true);
+        this.injectWakeCardTo(g.sessionId, g.items, true);
       } catch (e) {
-        this.emitChainAudit("wake-card-direct-fail", `定向唤醒回落 PM（单 ${String(d.item.dispatchId).slice(0, 8)}：${truncate(e instanceof Error ? e.message : String(e), 100)}）`);
-        toPm.push(d.item);
+        this.emitChainAudit("wake-card-direct-fail", `定向唤醒回落 PM（会话 ${g.sessionId.slice(0, 8)} ${g.items.length} 条：${truncate(e instanceof Error ? e.message : String(e), 100)}）`);
+        pmList.push(...g.items);
       }
     }
-    if (toPm.length > 0) {
+    if (pmList.length > 0) {
       const targetId = this.leaderId ?? this.dutyTargetId();
       if (!targetId) throw new Error("无唤醒目标（leader 缺席且无在册 PM）");
-      this.injectWakeCardTo(targetId, toPm, false);
+      this.injectWakeCardTo(targetId, pmList, false);
     }
   }
 

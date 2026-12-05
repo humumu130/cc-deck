@@ -272,6 +272,47 @@ export interface WakeBatchItem {
   /** v8-M3-S3：pr_checks fire 的定向唤醒锚——dispatchId 在场且单在途（subFanTarget
    *  台账权威）时 injectWakeupCard 直投交付 worker；终态/无归属留 PM 聚合卡。 */
   dispatchId?: string;
+  /** v8-M3-S3 r-fix（审查 C-3.5）：pr_checks 的 expect 旁注——merged=收割面归 Leader
+   *  （PM 聚合卡，即使单还在途：merge→收割窗内 in_review 单错投 worker 会把 one-shot
+   *  唤醒错向消耗）；ci_red/merge_conflict=干活人的事（定向直投）。 */
+  expect?: string;
+}
+
+/** v8-M3-S3 r-fix 定向分组（审查 A-P2-1/B-P1-F1 返修）：同会话聚合一张卡 */
+export interface WakeDirectGroup {
+  sessionId: string;
+  items: WakeBatchItem[];
+}
+
+/** v8-M3-S3 r-fix（审查返修）：定向分区纯函数——
+ *  ① **按 sessionId 聚合**（B-P1-F1）：同拍多条规则解析到同一 worker（redispatch 复用
+ *   veteran／同单 ci_red＋merge_conflict 双规则齐 fire——CONFLICTING 常伴红）时合成
+ *   一张卡一次注入，防连发双 resumeAgent 竞态（#189 spawn childPid 异步填充窗内二次
+ *   调用的 killTree 跳过/杀树=双子进程竞写同一 transcript）；
+ *  ② **running 态不直投**（A-P2-1）：托管 WORKING 会话 resumeAgent=接管换流
+ *  （stop+killTree）会打断在途回合——破坏性；worker 回合终了自会见面，事实进 PM
+ *   聚合卡。queued/dispatched/in_review 直投（未开工/审查等待期=唤醒无损且最对症）；
+ *  ③ **expect=merged 恒走 PM**（C-3.5）：merged=收割面归 Leader——merge→收割窗内单
+ *   仍 in_review，按在途直投会把 one-shot 唤醒错向消耗给 worker。
+ *  resolveTarget 缺席/终态/无归属 → toPm（口径6：推导不出走 Leader）。 */
+export function partitionWakeBatch(
+  batch: WakeBatchItem[],
+  resolveTarget: (dispatchId: string) => { sessionId: string; status: string } | null,
+): { direct: WakeDirectGroup[]; toPm: WakeBatchItem[] } {
+  const bySid = new Map<string, WakeBatchItem[]>();
+  const toPm: WakeBatchItem[] = [];
+  for (const b of batch) {
+    const directable = b.dispatchId && b.expect !== "merged";
+    const t = directable ? resolveTarget(b.dispatchId!) : null;
+    if (t && t.status !== "running") {
+      const g = bySid.get(t.sessionId);
+      if (g) g.push(b);
+      else bySid.set(t.sessionId, [b]);
+    } else {
+      toPm.push(b);
+    }
+  }
+  return { direct: [...bySid.entries()].map(([sessionId, items]) => ({ sessionId, items })), toPm };
 }
 
 /** E1 注入腿回调（v8-M1，index.ts 装配接 mgr.injectWakeupCard）：同拍多规则聚合
@@ -486,9 +527,9 @@ export class WakeupService {
             // E2（v8-M2）：taskRef 旁注对 entryId 规则同款补齐（可观测性不降级——entryId
             // 优先，textIncludes 兜底——旧规则旁注不变）
             ...(r.predicate.kind === "board_entry_status" && (r.predicate.entryId || r.predicate.textIncludes) ? { taskRef: r.predicate.entryId ?? r.predicate.textIncludes! } : {}),
-            // v8-M3-S3：pr_checks 规则带 dispatchId（定向唤醒锚）＋taskRef 旁注（dispatchId
-            // 优先，prUrl 兜底）
-            ...(r.predicate.kind === "pr_checks" ? { taskRef: r.predicate.dispatchId ?? r.predicate.prUrl, ...(r.predicate.dispatchId ? { dispatchId: r.predicate.dispatchId } : {}) } : {}),
+            // v8-M3-S3：pr_checks 规则带 dispatchId（定向唤醒锚）＋expect 旁注（r-fix
+            // C-3.5：merged 恒走 PM 收割面）＋taskRef 旁注（dispatchId 优先，prUrl 兜底）
+            ...(r.predicate.kind === "pr_checks" ? { taskRef: r.predicate.dispatchId ?? r.predicate.prUrl, expect: r.predicate.expect, ...(r.predicate.dispatchId ? { dispatchId: r.predicate.dispatchId } : {}) } : {}),
             ...(r.createdBy ? { createdBy: r.createdBy } : {}),
           }));
           try {

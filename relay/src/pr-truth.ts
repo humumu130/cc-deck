@@ -65,6 +65,10 @@ export interface PrTruthCache {
   byDispatch: Record<string, string>;
   /** prUrl → 真值条目 */
   entries: Record<string, PrTruthEntry>;
+  /** v8-M3-S3 r-fix（审查 C-1.1）：gh 恒败 URL 的退避账——lastFailAt 兼作排序键（无条目
+   *  的坏 URL 不再恒占队首：成功排序键=fetchedAt，失败=lastFailAt，退避窗内跳过不查）；
+   *  成功即清。防「错号回执正则/私有仓/已删 PR 恒 fail→垄断单拍上限→全腿饥饿」。 */
+  fails?: Record<string, { lastFailAt: number; count: number }>;
 }
 
 // ---------- 纯函数面（测试直测） ----------
@@ -153,14 +157,17 @@ export function collectPrTruthTargets(
 }
 
 /** 新鲜度过滤（fail-open 核心）：fetchedAt 距 now 超 staleMs 的条目剔除——旧真值
- *  不进事实面（谓词恒 false），宁可漏唤醒不可用陈旧事实误唤醒。 */
+ *  不进事实面（谓词恒 false），宁可漏唤醒不可用陈旧事实误唤醒。r-fix（审查 B-F2）：
+ *  条目形状防御（坏缓存/内存腐化条目跳过不抛——facts() 每 30s 被 wakeup tick 消费，
+ *  抛面=进程崩溃面）。 */
 export function freshPrTruthChecks(
   cache: PrTruthCache,
   now: number,
   staleMs: number,
 ): Array<{ prUrl: string; merged: boolean; ciRed: boolean; mergeConflict: boolean }> {
   const out: Array<{ prUrl: string; merged: boolean; ciRed: boolean; mergeConflict: boolean }> = [];
-  for (const e of Object.values(cache.entries)) {
+  for (const e of Object.values(cache.entries ?? {})) {
+    if (!e || typeof e !== "object" || typeof e.fetchedAt !== "number" || typeof e.prUrl !== "string" || typeof e.state !== "string") continue;
     if (now - e.fetchedAt > staleMs) continue;
     out.push({ prUrl: e.prUrl, ...prTruthChecks(e) });
   }
@@ -176,11 +183,26 @@ function truthCachePath(dir?: string): string {
 export function loadPrTruthCache(dir?: string): PrTruthCache {
   try {
     const raw = JSON.parse(readFileSync(truthCachePath(dir), "utf-8")) as Partial<PrTruthCache>;
-    return {
-      savedAt: typeof raw.savedAt === "number" ? raw.savedAt : 0,
-      byDispatch: raw.byDispatch && typeof raw.byDispatch === "object" ? raw.byDispatch : {},
-      entries: raw.entries && typeof raw.entries === "object" ? raw.entries : {},
-    };
+    // r-fix（审查 B-F2）：entries 形状校验——null/缺字段坏条目滤除（freshPrTruthChecks
+    // 每 30s 被 facts() 消费，坏条目抛面=进程崩溃面）；byDispatch 值须 https 串。
+    const entries: Record<string, PrTruthEntry> = {};
+    for (const [k, v] of Object.entries(raw.entries && typeof raw.entries === "object" ? raw.entries : {})) {
+      if (!v || typeof v !== "object") continue;
+      const e = v as Partial<PrTruthEntry>;
+      if (typeof e.prUrl !== "string" || typeof e.fetchedAt !== "number" || typeof e.state !== "string") continue;
+      entries[k] = { prUrl: e.prUrl, fetchedAt: e.fetchedAt, state: e.state, ...(typeof e.mergeable === "string" ? { mergeable: e.mergeable } : {}), ci: e.ci === "red" || e.ci === "green" ? e.ci : "unknown" };
+    }
+    const byDispatch: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw.byDispatch && typeof raw.byDispatch === "object" ? raw.byDispatch : {})) {
+      if (typeof v === "string" && v.startsWith("https://")) byDispatch[k] = v;
+    }
+    const fails: Record<string, { lastFailAt: number; count: number }> = {};
+    for (const [k, v] of Object.entries(raw.fails && typeof raw.fails === "object" ? raw.fails : {})) {
+      if (v && typeof v === "object" && typeof (v as { lastFailAt?: unknown }).lastFailAt === "number") {
+        fails[k] = { lastFailAt: (v as { lastFailAt: number }).lastFailAt, count: typeof (v as { count?: unknown }).count === "number" ? (v as { count: number }).count : 1 };
+      }
+    }
+    return { savedAt: typeof raw.savedAt === "number" ? raw.savedAt : 0, byDispatch, entries, ...(Object.keys(fails).length ? { fails } : {}) };
   } catch {
     return { savedAt: 0, byDispatch: {}, entries: {} };
   }
@@ -203,18 +225,36 @@ export function writePrTruthCache(cache: PrTruthCache, dir?: string): boolean {
 
 // ---------- 集成面（周期采集腿） ----------
 
-/** 生产 gh 调用（execFile 异步＋超时＋代理单源 env；借道 gh CLI 认证零新增密钥面） */
+/** r-fix（审查 C-轴4）：直连 env——剥全部代理变量（父环境带了 7890 时「直连」须真剥，
+ *  否则继承值仍在=伪直连）。 */
+function directEnv(): NodeJS.ProcessEnv {
+  const e = { ...process.env };
+  for (const k of ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"]) delete e[k];
+  return e;
+}
+
+/** 生产 gh 调用（execFile 异步＋超时；借道 gh CLI 认证零新增密钥面）。
+ *  r-fix（审查 C-轴4，wrangler-remote.sh 双路先例）：代理路失败且代理非显式配置
+ *  （CCR_GH_PROXY 未设/非空串）→ 当拍回落直连再试一次——双间歇环境（FlClash 死窗
+ *  ×直连被墙）下任一单路都有死窗，单押一路=采集腿整腿间歇失明。显式 CCR_GH_PROXY=""
+ *  （纯直连）或配了值（强制该路）不回落——运维显式意图优先。 */
 function ghPrView(prUrl: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      "gh",
-      ["pr", "view", prUrl, "--json", "state,mergeable,statusCheckRollup"],
-      { timeout: 10_000, maxBuffer: 4 * 1024 * 1024, env: ghSpawnEnv() },
-      (err, stdout) => {
-        if (err) reject(new Error(`gh pr view 失败（${prUrl}）: ${err.message.slice(0, 120)}`));
-        else resolve(String(stdout));
-      },
-    );
+  const run = (env: NodeJS.ProcessEnv) =>
+    new Promise<string>((resolve, reject) => {
+      execFile(
+        "gh",
+        ["pr", "view", prUrl, "--json", "state,mergeable,statusCheckRollup"],
+        { timeout: 10_000, maxBuffer: 4 * 1024 * 1024, env },
+        (err, stdout) => {
+          if (err) reject(new Error(`gh pr view 失败（${prUrl}）: ${err.message.slice(0, 120)}`));
+          else resolve(String(stdout));
+        },
+      );
+    });
+  const explicit = process.env.CCR_GH_PROXY;
+  return run(ghSpawnEnv()).catch((e: Error) => {
+    if (explicit !== undefined) throw e; // 显式配置（含 ""=纯直连已生效）：不回落
+    return run(directEnv());
   });
 }
 
@@ -237,6 +277,8 @@ export class PrTruthModule {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private cache: PrTruthCache = { savedAt: 0, byDispatch: {}, entries: {} };
+  /** r-fix（审查 A-P2-2）：最近一拍受查集规模——陈旧阈自适应的输入 */
+  private lastTargets = 0;
 
   constructor(private readonly opts: PrTruthOptions) {}
 
@@ -255,8 +297,13 @@ export class PrTruthModule {
     return Number.isInteger(n) && n >= 1 ? n : 8;
   }
   private staleMs(): number {
-    const ticks = this.opts.staleTicks ?? 2;
-    return Math.max(ticks, 1) * this.intervalMs();
+    // r-fix（审查 A-P2-2/C-1.2 饥饿自适应）：陈旧阈＝max(基线拍数, 轮转周期)——受查集
+    // N 超单拍上限时全集轮转一圈需 ceil(N/maxPerTick) 拍，固定 2 拍阈会使 N>16 的条目
+    // 「查完即过期」恒出事实面（谓词永不 fire 只等 expires）。自适应后条目在其轮转
+    // 周期内保持新鲜；集缩小时阈值随 lastTargets 收缩回基线。
+    const base = this.opts.staleTicks ?? 2;
+    const rotation = Math.max(1, Math.ceil(this.lastTargets / this.maxPerTick()));
+    return Math.max(base, rotation) * this.intervalMs();
   }
   private dir(): string {
     return this.opts.dir ?? orgDir();
@@ -295,8 +342,11 @@ export class PrTruthModule {
   }
 
   /** 单拍采集（测试直调面；生产由 start 档位驱动）。串行锁防重入；单条失败跳过保旧值
-   *  （fail-open：陈旧自动出事实面，不误唤醒）；最陈旧优先查（fetchedAt asc——集膨胀
-   *  时轮转覆盖，不是恒查头部几条）。 */
+   *  （fail-open：陈旧自动出事实面，不误唤醒）＋**失败退避**（r-fix C-1.1：恒败 URL
+   *  记 lastFailAt/count，退避窗内跳过——排序键成功=fetchedAt/失败=lastFailAt，坏 URL
+   *  不再恒占队首垄断单拍上限饿死全腿；成功清账）；最陈旧优先查（集膨胀时轮转覆盖）。
+   *  r-fix（B-F3）：整拍 catch 兜底（targets() 读面残余 fs 抛≠进程崩溃面——定时器 void
+   *  调用无外层接手，报告行留痕跳本拍）。 */
   async cycleOnce(): Promise<{ targets: number; polled: number; ok: number; fail: number }> {
     if (this.running) return { targets: 0, polled: 0, ok: 0, fail: 0 };
     this.running = true;
@@ -306,17 +356,28 @@ export class PrTruthModule {
       const now0 = this.now();
       const targets = this.targets();
       targetsN = targets.length;
+      this.lastTargets = targetsN;
       // byDispatch 全量刷新（关联账=身份映射，随受查集演进；离集单的关联保留到下一拍覆盖——
       // 谓词侧新鲜度只辖真值条目，关联不存在误唤醒面）
       for (const t of targets) this.cache.byDispatch[t.dispatchId] = t.prUrl;
-      // 去重 URL＋最陈旧优先＋单拍上限
-      const uniq = new Map<string, number>(); // prUrl → fetchedAt（排序键）
+      // 去重 URL＋最陈旧优先＋退避窗过滤＋单拍上限（排序键：成功=fetchedAt，恒败=lastFailAt）
+      const uniq = new Map<string, number>();
       for (const t of targets) {
+        const at = this.cache.entries[t.prUrl]?.fetchedAt ?? this.cache.fails?.[t.prUrl]?.lastFailAt ?? 0;
         const prev = uniq.get(t.prUrl);
-        const at = this.cache.entries[t.prUrl]?.fetchedAt ?? 0;
         if (prev === undefined || at < prev) uniq.set(t.prUrl, at);
       }
-      const queue = [...uniq.entries()].sort((a, b) => a[1] - b[1]).map(([u]) => u).slice(0, this.maxPerTick());
+      const interval = this.intervalMs();
+      const queue = [...uniq.entries()]
+        .filter(([u, at]) => {
+          const f = this.cache.fails?.[u];
+          if (!f) return true;
+          const backoff = Math.min(f.count, 6) * interval; // 1..6 拍线性退避封顶（5min 档=30min）
+          return now0 - f.lastFailAt >= backoff;
+        })
+        .sort((a, b) => a[1] - b[1])
+        .map(([u]) => u)
+        .slice(0, this.maxPerTick());
       const exec = this.opts.execGh ?? ghPrView;
       for (const url of queue) {
         polled++;
@@ -324,23 +385,35 @@ export class PrTruthModule {
           const parsed = parsePrViewJson(await exec(url));
           if (parsed) {
             this.cache.entries[url] = { prUrl: url, fetchedAt: this.now(), state: parsed.state, ...(parsed.mergeable ? { mergeable: parsed.mergeable } : {}), ci: parsed.ci };
+            if (this.cache.fails) delete this.cache.fails[url]; // 成功清退避账
             ok++;
           } else {
-            fail++; // 解析失败＝本条不更新（旧值留用，陈旧自动出事实面）
+            fail++;
+            this.noteFail(url, now0);
           }
         } catch {
-          fail++; // gh 失败同上——单条跳过不炸周期
+          fail++;
+          this.noteFail(url, now0);
         }
       }
       this.cache.savedAt = now0;
       writePrTruthCache(this.cache, this.dir());
       if (targets.length > 0 || fail > 0) {
-        this.opts.report?.(`cycle: 受查 ${targets.length}（板卡+台账）→ 查 ${polled}（ok ${ok}/fail ${fail}），新鲜条目 ${this.truthFacts().prChecks.length}`);
+        this.opts.report?.(`cycle: 受查 ${targets.length}（板卡+台账）→ 查 ${polled}（ok ${ok}/fail ${fail}），新鲜条目 ${this.truthFacts().prChecks.length}${Object.keys(this.cache.fails ?? {}).length ? `，退避中 ${Object.keys(this.cache.fails!).length}` : ""}`);
       }
+    } catch (e) {
+      this.opts.report?.(`cycle 失败（跳过本拍，下拍重试）: ${e instanceof Error ? e.message.slice(0, 120) : String(e)}`);
     } finally {
       this.running = false;
     }
     return { targets: targetsN, polled, ok, fail };
+  }
+
+  /** r-fix（C-1.1）：失败退避记账 */
+  private noteFail(url: string, at: number): void {
+    if (!this.cache.fails) this.cache.fails = {};
+    const prev = this.cache.fails[url];
+    this.cache.fails[url] = { lastFailAt: at, count: (prev?.count ?? 0) + 1 };
   }
 
   /** 事实面（wakeup facts 消费——新鲜条目＋关联账；fail-open：腿关/无数据=空集） */
