@@ -79,6 +79,9 @@ async function main() {
   const prevCwdEnv = process.env.CCR_CWD;
   const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_ORG_DIR = mkdtempSync(join(tmpdir(), "ccr-org-r1c-"));
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档解析 artifactsDir()，
+  // 未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑）。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-r1c-"));
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WT_ROOT = WT_ROOT;
   delete process.env.CCR_CWD;

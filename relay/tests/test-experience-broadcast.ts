@@ -40,6 +40,10 @@ const ENV_KEYS = ["CCR_ORG_DIR", "CCR_CONFIG_FILE", "CCR_STORAGE_READ_MODE", "CC
 for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
 const dirs: string[] = [];
 process.env.CCR_STORAGE_READ_MODE = "json";
+// DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档解析 artifactsDir()，
+// 未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑）。mkDir 注册
+// 进 dirs 随收尾清理；savedEnv 不含此键，还原不影响钉档。
+process.env.CCR_ARTIFACTS_DIR = mkDir("art");
 
 interface ExpFrame { type: string; seq: number; payload: { entries?: ExperienceEntry[]; entity_refs?: string[]; delta?: { upserts: ExperienceEntry[]; removes: string[] } } }
 

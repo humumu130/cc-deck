@@ -87,6 +87,10 @@ async function main() {
   const prevPmDuty = process.env.CCR_PM_DUTY;
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_ORG_DIR = ORG;
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——SessionManager/派单终态行经第四口闸
+  // 咽喉解析 artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（开发机拒跑）。钉满
+  // 进程生命周期（下方 L2 段自换 ORG_D 后还原，不触此钉）。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-leader-"));
   process.env.CCR_NO_TITLE_GEN = "1";
   // leader-weave-regression 修②：duty 值守显式关——duty-chain 批（448d31b3）把
   // CCR_PM_DUTY 由 opt-in 反转 opt-out 缺省开后，本套件缺省环境里 duty 喂活链

@@ -31,6 +31,10 @@ function mkEnv(extra: Record<string, string> = {}) {
   dirs.push(ORG, DATA);
   const prev = { CCR_ORG_DIR: process.env.CCR_ORG_DIR, CCR_DATA_DIR: process.env.CCR_DATA_DIR, CCR_STORAGE_READ_MODE: process.env.CCR_STORAGE_READ_MODE, CCR_CONFIG_FILE: process.env.CCR_CONFIG_FILE, CCR_NO_LEADER: process.env.CCR_NO_LEADER, CCR_NO_TITLE_GEN: process.env.CCR_NO_TITLE_GEN, ...Object.fromEntries(Object.keys(extra).map((k) => [k, process.env[k]])) };
   process.env.CCR_ORG_DIR = ORG; process.env.CCR_DATA_DIR = DATA;
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——SessionManager 收口终态行经第四口闸
+  // 咽喉解析 artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（开发机拒跑）。prev
+  // 快照不含此键，段末还原后钉仍在。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-v8m2s2-"));
   process.env.CCR_STORAGE_READ_MODE = "json"; process.env.CCR_NO_TITLE_GEN = "1";
   const cfgDir = mkdtempSync(join(tmpdir(), "s2-cfg-")); dirs.push(cfgDir);
   process.env.CCR_CONFIG_FILE = join(cfgDir, "config.json");

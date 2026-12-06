@@ -29,6 +29,10 @@ function assert(cond: boolean, name: string): void {
 const dataDir = mkdtempSync(join(tmpdir(), "cc-deck-d2-db-"));
 process.env.CCR_STORAGE_READ_MODE = "json"; // 显式钉档（SQLITE-FLIP 后缺省=sqlite，fixture 是 json 形态——缺省读空库；75-R 回归发现的漏网连带面）
 process.env.CCR_DATA_DIR = dataDir;
+// DEV-217（DEV-214 F1 转产）：artifacts 面钉档——:68/:71/:73/:90/:205 多条 done/failed
+// appendDispatch 真写路径经终态归档解析 artifactsDir()，未钉=缺省生产
+// ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑；CI 冷 HOME 假绿）。
+process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "cc-deck-d2-art-"));
 const fx = mkdtempSync(join(tmpdir(), "cc-deck-d2-org-"));
 console.log("临时目录纪律:");
 assert(dataDir.startsWith(tmpdir()) && fx.startsWith(tmpdir()), "dataDir/fixture orgDir 全落 tmpdir 前缀");

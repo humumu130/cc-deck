@@ -26,6 +26,10 @@ const ok = (cond: boolean, label: string): void => {
 const dirs: string[] = [];
 const now = Date.now();
 const DAY = 86_400_000;
+// DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档解析 artifactsDir()，
+// 未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑）。模块级钉满
+// 全文件（mkActiveOrg 各段自换 org 夹具，artifacts 面统一此钉）。
+process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-teamvis-art-"));
 
 function mkActiveOrg(): { org: string; gid: string; anchor: string } {
   const org = mkdtempSync(join(tmpdir(), "ccr-teamvis-org-")); dirs.push(org);

@@ -45,6 +45,9 @@ async function main() {
   const prev = { ...process.env };
   process.env.CCR_ORG_DIR = mkdtempSync(join(tmpdir(), "ccr-org-td-"));
   process.env.CCR_DATA_DIR = DATA;
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档解析 artifactsDir()，
+  // 未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑）。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-td-"));
   // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
   process.env.CCR_WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-td-"));
   process.env.CCR_STORAGE_READ_MODE = "json";

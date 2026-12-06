@@ -139,6 +139,10 @@ console.log("D 集成锚:");
 console.log("E P1 撤单驱逐（矛盾链根除）:");
 {
   // 最小 SessionManager harness：真实例+假工厂缝（test-dispatch 同款配方）
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档解析 artifactsDir()，
+  // 未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑）。prev 捕获前设，
+  // 还原后钉档仍在。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-boardtruth-"));
   const prevOrg = process.env.CCR_ORG_DIR, prevData = process.env.CCR_DATA_DIR, prevRead = process.env.CCR_STORAGE_READ_MODE;
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-btr1-")), DATA = mkdtempSync(join(tmpdir(), "ccr-data-btr1-"));
   process.env.CCR_ORG_DIR = ORG; process.env.CCR_DATA_DIR = DATA; process.env.CCR_STORAGE_READ_MODE = "json";

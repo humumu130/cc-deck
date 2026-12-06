@@ -21,6 +21,14 @@ function assert(cond: boolean, name: string) {
 
 const dir = mkdtempSync(join(tmpdir(), "cc-deck-org-"));
 
+// DEV-217（DEV-214 F1 转产·P2）：artifacts 面钉档——appendDispatch 终态钩子
+//（dispatch-run-archive.ts runDir）解析 artifactsDir()，未钉时缺省=~/.cc-deck/artifacts
+//（生产）。本套件 d1 段（running→done）实锤覆写生产 dispatch-runs/d1/{events-slice.
+// ndjson.gz,terminal-stats.json}（mtime 01:14:04→01:16:16）。test-m-observ:29 同款
+// 手法钉 mkdtemp；第四口闸挂起后本钉档是本套件在开发机（生产家在场）能跑的前提。
+const artDir = mkdtempSync(join(tmpdir(), "cc-deck-org-art-"));
+process.env.CCR_ARTIFACTS_DIR = artDir;
+
 // ---------- orgDir：默认路径 + env 覆盖逐次求值 ----------
 console.log("orgDir:");
 // DL-P1-9：缺省解析断言是纯字符串比对（零生产读写）——豁免窗只包这一行（开发机
@@ -575,7 +583,54 @@ console.log("org 家族生产写旋钮收口（DEV-207）:");
   try { rmSync(sandData, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
 }
 
+// ---------- DEV-217 件①：artifactsDir 第四口闸镜像（appendDispatch 终态钩子咽喉） ----------
+// DEV-214 F1 转产：artifacts 落点缺省=~/.cc-deck/artifacts（生产家内、同 CCR_* env
+// 旋钮家族、原无闸且 artifacts 写不算 productionDataPresent marker＝结构性盲区）；
+// 本套件 d1 段实锤经 appendDispatch 终态归档覆写生产 dispatch-runs/d1/*。补闸后锚
+// 两态（ensureOrgCli 段同款手法，HOME 替身家——真生产位零接触）：
+//   ①抛闸态：test-* runner × 替身生产家（data 标记在场）× CCR_ARTIFACTS_DIR 未钉
+//     → 终态行在 appendDispatch 咽喉处抛错拒跑（闸穿出 archiveDispatchTerminal 的
+//     尽力而为吞错——真拦=红，不是 warn 后静默跳归档）且替身家 artifacts 零物化；
+//   ②静默态：替身家空壳（无数据标记，CI runner 自建家同构）→ 闸静默、终态归档
+//     照常落替身家（run_ref 回填——合法形态不受扰，CI 恒绿口径锚死）。
+console.log("artifactsDir 第四口闸镜像（DEV-217 件①）:");
+{
+  const prevHome = process.env.HOME;
+  const prevArt = process.env.CCR_ARTIFACTS_DIR;
+  const prevData = process.env.CCR_DATA_DIR;
+  const prevExempt = process.env.CCR_TEST_PROD_DATA_OK;
+  // ① 抛闸态：替身生产家带数据标记 + CCR_ARTIFACTS_DIR 未钉（缺省解析形态）
+  const gateHome = mkdtempSync(join(tmpdir(), "ccr-art-gate-"));
+  mkdirSync(join(gateHome, ".cc-deck", "data"), { recursive: true });
+  writeFileSync(join(gateHome, ".cc-deck", "data", "cc-deck.sqlite3"), "PROD-DATA-MARKER", "utf-8");
+  process.env.HOME = gateHome; // os.homedir() 读 $HOME——生产位随替身家走（真生产位零接触）
+  delete process.env.CCR_ARTIFACTS_DIR;
+  delete process.env.CCR_TEST_PROD_DATA_OK;
+  const gateOrg = mkdtempSync(join(tmpdir(), "ccr-art-gate-org-"));
+  const thrown = (() => { try { appendDispatch(mkEntry("dev217-gate", "done", "success"), gateOrg); return null; } catch (e) { return e instanceof Error ? e.message : String(e); } })();
+  assert(thrown !== null && thrown.includes("artifactsDir") && thrown.includes("测试进程解析"), `① 终态行咽喉抛闸拒跑（artifactsDir 面，穿出尽力而为吞错；实得 ${thrown ? thrown.slice(0, 60) : "未抛——直写生产 artifacts"}）`);
+  assert(!existsSync(join(gateHome, ".cc-deck", "artifacts")), "①-b 抛闸不带写动作（artifacts 零物化——fail-fast 先于 mkdirSync/writeFileSync）");
+  // ② 静默态：替身家空壳（无数据标记）→ 闸静默，终态归档照常（CI/钉档形态零扰动）
+  const shellHome = mkdtempSync(join(tmpdir(), "ccr-art-shell-"));
+  const shellOrg = mkdtempSync(join(tmpdir(), "ccr-art-shell-org-"));
+  const shellData = mkdtempSync(join(tmpdir(), "ccr-art-shell-data-"));
+  process.env.HOME = shellHome;
+  process.env.CCR_DATA_DIR = shellData; // 归档链 events 切片源随沙盒走（缺省 cwd/data 也可，钉死防漂）
+  appendDispatch(mkEntry("dev217-shell", "running"), shellOrg);
+  appendDispatch(mkEntry("dev217-shell", "done", "success"), shellOrg);
+  const shellRun = join(shellHome, ".cc-deck", "artifacts", "dispatch-runs", "dev217-shell");
+  assert(existsSync(join(shellRun, "terminal-stats.json")) && existsSync(join(shellRun, "events-slice.ndjson.gz")), "② 空壳替身家硬闸静默、终态归档照常落替身家（terminal-stats+events-slice 真产出）");
+  assert(readDispatchLog(shellOrg).find((e) => e.id === "dev217-shell")?.run_ref === "dispatch-runs/dev217-shell", "②-b 终态行 run_ref 回填（归档链完整——P1-1 口径：空壳家不是生产数据）");
+  // 还原（后续段零波及）
+  if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+  if (prevArt === undefined) delete process.env.CCR_ARTIFACTS_DIR; else process.env.CCR_ARTIFACTS_DIR = prevArt;
+  if (prevData === undefined) delete process.env.CCR_DATA_DIR; else process.env.CCR_DATA_DIR = prevData;
+  if (prevExempt === undefined) delete process.env.CCR_TEST_PROD_DATA_OK; else process.env.CCR_TEST_PROD_DATA_OK = prevExempt;
+  for (const t of [gateHome, gateOrg, shellHome, shellOrg, shellData]) { try { rmSync(t, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
+}
+
 // ---------- 收尾 ----------
 rmSync(dir, { recursive: true, force: true });
+rmSync(artDir, { recursive: true, force: true });
 console.log(`\n${fail === 0 ? "PASS" : "FAIL"}: ${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

@@ -36,6 +36,10 @@ function assert(cond: boolean, name: string) {
 }
 function section(name: string) { console.log(name); }
 const mkDir = (tag: string) => mkdtempSync(join(tmpdir(), `ccr-rules-${tag}-`));
+// DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档解析 artifactsDir()，
+// 未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑）。模块级钉满全
+// 文件；savedEnv 不含此键，尾部还原不影响钉档。
+process.env.CCR_ARTIFACTS_DIR = mkDir("art");
 
 // 环境保存/恢复（进程级 env 是全局面，测试尾部统一还原）
 const savedEnv: Record<string, string | undefined> = {};

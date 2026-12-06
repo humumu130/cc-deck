@@ -23,6 +23,10 @@ ok(sm.includes('if (status === "done" || status === "failed") this.scheduleRecei
 
 // 沙盒集成（G3/G4/G5）
 const DATA = mkdtempSync(join(tmpdir(), "ccr-gatefix-"));
+// DEV-217（DEV-214 F1 转产）：artifacts 面钉档——回执核对链（receiptPath/runReceiptCheck）
+// 解析 artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后闸吞成静默跳
+// 过，G3/G4b/G5③ 回执面断言全瞎）。钉进本套件 DATA 沙盒。
+process.env.CCR_ARTIFACTS_DIR = DATA;
 process.env.CCR_RECEIPT_CHECK_MS = "300";
 const cfg: RelayConfig = { port: 18997, token: "t", tokenGenerated: false, defaultCwd: "", model: "m", bridgeToken: "bt", dataDir: DATA, cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "" };
 const mgr = new SessionManager(new EventBus(), cfg);

@@ -32,6 +32,9 @@ async function main() {
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_DATA_DIR = DATA;
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档解析 artifactsDir()，
+  // 未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑）。org/data 已钉、独缺此钉。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-observe3-"));
   process.env.CCR_CONFIG_FILE = CFG; // A 族全程指向沙盒配置（勿读生产 ~/.cc-deck/config.json）
   for (const k of ["CCR_AUTO_TIER_PATROL", "CCR_AUTO_TIER_CONVERGE", "CCR_AUTO_TIER_REVIVE"]) delete process.env[k];
   try {

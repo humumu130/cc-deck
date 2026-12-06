@@ -49,6 +49,10 @@ let exitCode = 1; // [exit-finally-hygiene] 退出码上提：try 尾赋码、fi
 try {
   process.env.CCR_DATA_DIR = join(root, "data");
   process.env.CCR_ORG_DIR = join(root, "org");
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档/任务书快照解析
+  // artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸吞面变 warn——钉死后
+  // 归档走沙盒，本地红只余既有 ABI/词表类失败，不叠新面）。
+  process.env.CCR_ARTIFACTS_DIR = join(root, "artifacts");
   // fixture 必须自建 org 目录（projects.json 原子写 tmp 落同目录，目录缺位=ENOENT
   // 「轻立项组 fixture 建成」假红连坐全束——org.ts/projects.ts 均不代建 CCR_ORG_DIR 本体）
   mkdirSync(join(root, "org"), { recursive: true });

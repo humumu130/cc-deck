@@ -92,6 +92,10 @@ ok(rLdr.ok === false && rLdr.reason === "leader", "Leader 拒（不可退休同�
   const { mkdtempSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const tmp = mkdtempSync(join(tmpdir(), "smimpl-seatgate-"));
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——appendDispatch 终态行经第四口闸咽喉
+  // 前置解析 artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（开发机直接拒跑）。
+  // 钉进本段 tmp（随 finally 清理；§F 起纯源码锚无 artifacts 面）。
+  process.env.CCR_ARTIFACTS_DIR = tmp;
   try {
     const id = "smimpl-rm-test-0001";
     const wrote = appendDispatch({ ts: Date.now(), id, tier: "正经立项", target: "org-command", status: "done", receipt: "completed", session_id: "sess-rm", receipt_missing: true }, tmp);

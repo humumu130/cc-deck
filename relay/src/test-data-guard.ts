@@ -12,18 +12,26 @@
 //      测试运行中把 ~/.cc-deck 自 mkdir 出来（ensureOrgDir org.ts 缺省创建点同族），
 //      空壳家触发闸=误杀 test:boardv2（PR #162 CI 实锤）——空壳（空目录+CLAUDE.md 种子）
 //      不是生产数据，不触发；
+//      DEV-217（2026-12-07，DEV-214 F1 转产）第四口闸配套：artifacts 面纳入 marker——
+//      ~/.cc-deck/artifacts 有真实内容（≥1 非隐藏条目）也算生产数据。盲区动机：只装
+//      deliver 面、relay 数据未落的机器（artifacts-only 生产家）原先永不武装；且
+//      test-org 曾经 appendDispatch 终态归档直写 ~/.cc-deck/artifacts/dispatch-runs/d1/*
+//      （mtime 01:14:04→01:16:16 实锤）。空 artifacts 目录与纯 dotfile（.DS_Store）不算
+//      （空壳教训同款）。marker 采用**按家冻结**口径（首判时刻定格，见下方冻结缓存
+//      头注）：本进程自写的测试产物不当生产数据（CI 冷 HOME 恒静默）；跨进程残留的
+//      产物（持久 HOME 上前次未钉套件所写）在后续进程首判时在场=武装；
 //   ③ 解析结果落在生产家：dataDir/orgDir 解析值位于 ~/.cc-deck 之下（CCR_DATA_DIR
 //      显式指向生产、或 orgDir 无隔离时的缺省 ~/.cc-deck/org、或插件 bundle 缺省）；
 //   ④ 未显式豁免：CCR_TEST_PROD_DATA_OK=1（只读诊断/迁移工具的声明门——bench-*/
 //      probe-* 命名不匹配 ①，本就不需要豁免）。
 //
 // 沙盒缺省（resolveDataDir 的 cwd/data、mkdtemp 夹具）不在 ~/.cc-deck 下——零波及：
-// 既有钉档测试全部照常。设计取舍：闸放在解析单点（config.resolveDataDir/org.orgDir），
-// 不做测试文件逐个改造（296 个 tests/test-*.ts 的机械翻新不减少任何风险面——
-// 单点闸一个不漏）。
-import { existsSync } from "node:fs";
+// 既有钉档测试全部照常。设计取舍：闸放在解析单点（config.resolveDataDir/org.orgDir/
+// artifacts.artifactsDir——DEV-217 第四口），不做测试文件逐个改造（296 个
+// tests/test-*.ts 的机械翻新不减少任何风险面——单点闸一个不漏）。
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 /** 测试语境判定：主入口脚本名形如 test-*.ts|tsx|mjs|cjs|js（CI/本地直跑同判）。
  * 纯函数导出供测试直测。 */
@@ -52,8 +60,9 @@ const ORG_DATA_MARKERS = [
 ] as const;
 
 /** 真实生产数据在场判定（P1-1 返修根修）：home 参数化供测试直测（缺省=真实生产家）。
- * 数据面 sqlite 库或 events 流在，或 org 面记账承载物任一在 → true；空壳家（被测
- * 代码 CI 上自 mkdir 的空目录/CLAUDE.md 种子）→ false。 */
+ * 数据面 sqlite 库或 events 流在，或 org 面记账承载物任一在，或 artifacts 面有真实
+ * 内容（DEV-217）→ true；空壳家（被测代码 CI 上自 mkdir 的空目录/CLAUDE.md 种子）
+ * → false。 */
 export function productionDataPresent(home: string = productionHome()): boolean {
   try {
     if (existsSync(join(home, "data", "cc-deck.sqlite3"))) return true;
@@ -61,10 +70,48 @@ export function productionDataPresent(home: string = productionHome()): boolean 
     for (const m of ORG_DATA_MARKERS) {
       if (existsSync(join(home, "org", m))) return true;
     }
+    if (artifactsContentPresentFrozen(home)) return true;
   } catch {
     return false; // 判定失败保守放行（闸静默——不拦沙盒是底线）
   }
   return false;
+}
+
+/** artifacts 面承载物判定（DEV-217 第四口闸配套）：~/.cc-deck/artifacts 下有至少一个
+ * 非隐藏条目=真生产产物在场（deliver 投递/dispatch 归档写的真东西——自由投递区，
+ * 刻意不枚举文件名）。空目录与纯 dotfile（.DS_Store 等）不算——P1-1 空壳教训同款：
+ * CI 上被测代码/系统杂物自建的壳不是生产数据。 */
+function artifactsContentPresent(home: string): boolean {
+  try {
+    return readdirSync(join(home, "artifacts")).some((name) => !name.startsWith("."));
+  } catch {
+    return false; // 目录不存在（常态：无 artifacts 面的机器/CI 冷 HOME）
+  }
+}
+
+/** artifacts marker 冻结缓存（DEV-217）：verdict 按家根在**首次判定时刻**冻结。
+ * 动机：归档链自身会往 artifacts 写内容（dispatch-run-archive 每次归档解析两次
+ * runDir、先写切片再写 stats）——活体判定会把「本进程刚写的测试产物」当生产数据，
+ * 同一次归档内第二次解析即自武装（CI 空 HOME 恒绿破防）。冻结口径＝「进程首判前
+ * 就在场的才算生产数据」：真生产机（数据先于测试存在）首判即真、全程武装；CI 冷
+ * HOME 首判假、本进程内恒静默。data/org/sqlite marker 保持活体判定（DL-P1-9 既有
+ * 语义零改动）——替身家测试段（HOME 覆写）各自首判各自冻结，互不串味。 */
+const artifactsMarkerFrozen = new Map<string, boolean>();
+
+function artifactsContentPresentFrozen(home: string): boolean {
+  const key = resolve(home);
+  let verdict = artifactsMarkerFrozen.get(key);
+  if (verdict === undefined) {
+    verdict = artifactsContentPresent(home);
+    artifactsMarkerFrozen.set(key, verdict);
+  }
+  return verdict;
+}
+
+/** 闸错识别（DEV-217）：归档面「尽力而为」catch 需要区分 IO 降级与硬闸拒跑——后者
+ * rethrow 保持 fail-fast（warn 后静默跳归档=漏钉无感、与咽喉前置口径矛盾）。 */
+export function isTestProdGuardError(err: unknown): boolean {
+  return err instanceof Error && err.message.includes("[test-data-guard]");
 }
 
 function insideProduction(dir: string): boolean {
@@ -84,7 +131,7 @@ export function assertTestNotTouchingProd(what: string, resolved: string): void 
   if (!insideProduction(resolved)) return;
   throw new Error(
     `[test-data-guard] 测试进程解析${what}到生产数据面：${resolved}——1122 生产库污染事故的复发通道，拒跑。` +
-      `测试请钉 CCR_DATA_DIR/CCR_ORG_DIR 到沙盒（mkdtemp 或 tests/test-lib.ts 的 pinSandbox）；确需读生产数据的诊断工具请改名非 test-* 前缀或显式 CCR_TEST_PROD_DATA_OK=1。`,
+      `测试请钉 CCR_DATA_DIR/CCR_ORG_DIR/CCR_ARTIFACTS_DIR 到沙盒（mkdtemp 或 tests/test-lib.ts 的 pinSandbox）；确需读生产数据的诊断工具请改名非 test-* 前缀或显式 CCR_TEST_PROD_DATA_OK=1。`,
   );
 }
 

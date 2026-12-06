@@ -189,6 +189,7 @@ async function bootRelay(block: string, port: number, dataDir: string, envExtra:
       CCR_ORG_DIR: join(dataDir, "org"),
       CCR_ORG_BIN_DIR: join(dataDir, "bin"),
       CCR_PROJECTS_ROOT: join(dataDir, "projects-root"),
+      CCR_ARTIFACTS_DIR: join(dataDir, "artifacts"), // DEV-217：spawn 型 relay 子进程 argv=src/index.ts 四口闸全静默——env 显式钉，防终态归档落生产 ~/.cc-deck/artifacts
       CCR_CLOUD_URL: "", // 禁云桥：loadConfig 缺省连公共桥，测试绝不能摸真桥
       CCR_NO_TITLE_GEN: "1",
       // 禁 bridge.json 生产镜像（index.ts #211 换班镜像）：CCR_DATA_DIR 已钉临时目录，

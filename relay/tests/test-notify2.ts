@@ -27,6 +27,9 @@ function ok(cond: boolean, msg: string): void {
 const ORG = mkdtempSync(join(tmpdir(), "ccr-n2-org-"));
 const DATA = mkdtempSync(join(tmpdir(), "ccr-n2-data-"));
 process.env.CCR_ORG_DIR = ORG;
+// DEV-217（DEV-214 F1 转产）：artifacts 面钉档——closeOpenDispatches/终态归档解析
+// artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑）。
+process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-n2-art-"));
 process.env.CCR_NO_TITLE_GEN = "1";
 process.env.CCR_STORAGE_READ_MODE = "json";
 try {
