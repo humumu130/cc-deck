@@ -1,7 +1,7 @@
 // X1 e2e 沙盒自举 fixture：一进程=一台「机器」（relay 全家桶：SessionManager+ws-server+
 // CloudClient+xmsg 传输面装配，仿 index.ts 云桥段的最小子集）。test-xmsg-e2e.ts 以不同
 // env 多开本文件模拟双机/三机；devfile 写本机 relayDev + pid，测试进程据此驱动。
-// env 契约：CCR_PORT/CCR_TOKEN/CCR_BRIDGE_TOKEN/CCR_DATA_DIR/CCR_ORG_DIR/CCR_CLOUD_URL/
+// env 契约：CCR_PORT/CCR_TOKEN/CCR_BRIDGE_TOKEN/CCR_DATA_DIR/CCR_ORG_DIR/CCR_ARTIFACTS_DIR（DEV-223 钉）/CCR_CLOUD_URL/
 // CCR_CLOUD_TOKEN/CCR_TENANT/CCR_TENANT_INVITE/CCR_XMSG/XMSG_E2E_DEVFILE（必填）；
 // CCR_INJECT_CMD/CCR_INJECT_LOG/CCR_NO_LEADER/CCR_NO_TITLE_GEN 等测试闸同 test-bridge 配方。
 import { writeFileSync } from "node:fs";

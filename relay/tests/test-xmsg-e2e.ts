@@ -97,6 +97,7 @@ function bootPeer(name: string, port: number, invite: string, xmsg: boolean): Pe
     ...process.env as Record<string, string>,
     CCR_DATA_DIR: dataDir,
     CCR_ORG_DIR: orgDir,
+    CCR_ARTIFACTS_DIR: join(dir, `${name}-artifacts`), // DEV-223（P3-③ 扫描补漏）：peer 子进程 argv=xmsg-e2e-peer.ts 不匹配 test-*、四口闸全静默，且 import 全家桶（SessionManager 含 artifactsDir() 消费面）＋env 展开带真 HOME——不钉则 artifacts 缺省落生产 ~/.cc-deck/artifacts
     CLAUDE_CONFIG_DIR: ccfg,
     CCR_PORT: String(port),
     CCR_CLOUD_URL: `ws://127.0.0.1:${BRIDGE_PORT}/cloud`,

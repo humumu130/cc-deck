@@ -157,7 +157,7 @@ async function startRelay(): Promise<{ proc: ReturnType<typeof spawn>; pid: numb
     // token 文件（config.ts:90-92）→ 本套件 existsSync(token) 断言链条件假红；
     // ③CCR_NO_BRIDGE_MIRROR="1"——隔离 DATA ≠ hookHome 时默认会把 hooks 配置镜像进
     // 用户真 ~/.claude（index.ts:543），测试不碰用户家目录（test-272:89 同款三钉先例）。
-    env: { ...process.env, CCR_DATA_DIR: DATA, CCR_PORT: String(PORT), CCR_NO_TITLE_GEN: "1", CCR_STORAGE_READ_MODE: "json", CCR_CLOUD_URL: "", CCR_TOKEN: "", CCR_NO_BRIDGE_MIRROR: "1", CCR_ARTIFACTS_DIR: join(DATA, "artifacts") },
+    env: { ...process.env, CCR_DATA_DIR: DATA, CCR_ORG_DIR: join(DATA, "org"), CCR_PORT: String(PORT), CCR_NO_TITLE_GEN: "1", CCR_STORAGE_READ_MODE: "json", CCR_CLOUD_URL: "", CCR_TOKEN: "", CCR_NO_BRIDGE_MIRROR: "1", CCR_ARTIFACTS_DIR: join(DATA, "artifacts") }, // DEV-223：CCR_ORG_DIR 显式钉（P3-③ org 面补齐——原先仅靠 org 随 data 联动，且 ...process.env 展开可把运行壳遗留 CCR_ORG_DIR 注入子进程，直跑头注 env -u 即此隐患）；钉法随 272/lan-boot 既有习语
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
   });
