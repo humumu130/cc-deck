@@ -191,6 +191,7 @@
     "test:colorlint",
     "test:coloranchor",
     "test:s3-r1-netfail",
+    "test:dev198-s3r1-proc",
     "test:005-englogin-web",
     "test:engine-login"
   ],
