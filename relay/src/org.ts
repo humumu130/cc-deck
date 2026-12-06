@@ -1621,10 +1621,29 @@ esac
 
 // 物化 ~/.cc-deck/bin/org（内容比对幂等；CCR_ORG_BIN_DIR 显式改落点便于测试，
 // CCR_ORG_DIR 覆盖态=测试沙盒，不碰用户家目录）。失败静默——CLI 丢了可重跑补。
+// DEV-192（DEV-191 P2-2）：CCR_DATA_DIR 隔离态（isDataDirIsolated 同口径）物化随
+// data 目录走（<CCR_DATA_DIR>/bin/org，orgDir() 的 <CCR_DATA_DIR>/org 联动同构）
+// ——修前 CCR_DATA_DIR-only 沙盒（常见测试 relay 形态，无 CCR_ORG_DIR/CCR_ORG_BIN_DIR）
+// 落点仍解析生产位 ~/.cc-deck/bin/org 且整文件覆写为进程自带模板：12-06 21:09:05
+// 生产位被 DEV-176 时代模板覆写回坏形即此机制实锤。取舍＝重定向进沙盒而非跳过：
+// CCR_DATA_DIR 是合法多实例形态（F-09），模板运行时经 env 自发现（$CCR_DATA_DIR
+// →token/bridge.json），落点搬进沙盒不失联、功能不减。
+let orgCliBannerShown = false;
 export function ensureOrgCli(): string | null {
-  const target =
-    process.env.CCR_ORG_BIN_DIR ??
-    (process.env.CCR_ORG_DIR ? null : join(homedir(), ".cc-deck", "bin", "org"));
+  let target: string | null;
+  if (process.env.CCR_ORG_BIN_DIR !== undefined) {
+    target = process.env.CCR_ORG_BIN_DIR; // 原空串语义保留：空串 → 下方 !target 返回 null
+  } else if (process.env.CCR_ORG_DIR) {
+    return null; // 覆盖态=测试沙盒，不碰用户家目录（原口径不动）
+  } else if (isDataDirIsolated()) {
+    target = join(process.env.CCR_DATA_DIR as string, "bin", "org");
+    if (!orgCliBannerShown) {
+      orgCliBannerShown = true;
+      console.log(`[org] CCR_DATA_DIR 隔离：org CLI 物化随 data 目录走 → ${target}（显式 CCR_ORG_BIN_DIR 可覆盖）`);
+    }
+  } else {
+    target = join(homedir(), ".cc-deck", "bin", "org");
+  }
   if (!target) return null;
   try {
     let cur = "";
