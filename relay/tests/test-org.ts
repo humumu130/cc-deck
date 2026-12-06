@@ -1,5 +1,5 @@
 // #26 矩阵式 M1 —— org.ts 单元测试：orgDir 覆盖 / 锚读写 / CLAUDE.md 幂等种子 / 台账追加与回读
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -172,6 +172,60 @@ console.log("CLI 悬空 flag（queue plan 七 flag 守卫）:");
     }
   }
   try { rmSync(binDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+}
+
+// ---------- DEV-178 池件③：通用尾 ok:false 映射 exit 码（真物化脚本实跑） ----------
+// 两层证法（同 test-watchagent ⑤-d 先例——本 CC 执行环境网络层吞 spawn-curl 对监听
+// 端口的流量，活服务真链路不可靠）：
+//   ①curl 桩（PATH 前置 stub，零网络）：真 CLI 真尾部逻辑对三种响应体映射 exit 码
+//     ＋stdout 恒透传（leader-harvest 判 '"ok":true' 在 stdout 的消费面零破坏锚）；
+//   ②真 curl 死端口（拒连 rc=7）：网络层失败 exit 原码直通（维持现状非 0）。
+console.log("CLI 通用尾 ok:false 映射 exit 码（DEV-178 池件③）:");
+{
+  const binDir = mkdtempSync(join(tmpdir(), "ccr-org-bin3-"));
+  const stubDir = mkdtempSync(join(tmpdir(), "ccr-org-curlstub-"));
+  const prevBin = process.env.CCR_ORG_BIN_DIR;
+  process.env.CCR_ORG_BIN_DIR = join(binDir, "org");
+  const cli = ensureOrgCli();
+  if (prevBin === undefined) delete process.env.CCR_ORG_BIN_DIR; else process.env.CCR_ORG_BIN_DIR = prevBin;
+  assert(typeof cli === "string" && !!cli, "CLI 物化成功（③ 沙盒落点）");
+  if (typeof cli === "string" && cli) {
+    // curl 桩：响应体走 env 进、stdout 出、exit 码可调（零网络——尾部判定逻辑真跑）
+    writeFileSync(join(stubDir, "curl"), '#!/bin/sh\nprintf \'%s\' "$ORG_STUB_BODY"\nexit "${ORG_STUB_RC:-0}"\n', "utf-8");
+    chmodSync(join(stubDir, "curl"), 0o755);
+    const runStub = (body: string, rc = 0) => {
+      const env = {
+        ...process.env, CCR_TOKEN: "t", CCR_PORT: "1", CCR_DATA_DIR: binDir,
+        ORG_STUB_BODY: body, ORG_STUB_RC: String(rc),
+        PATH: `${stubDir}:${process.env.PATH ?? ""}`,
+      } as Record<string, string>;
+      return spawnSync("bash", [cli, "status"], { env, encoding: "utf8", timeout: 15_000 });
+    };
+    // ①-a ok:true → exit 0，stdout 原样透传
+    const okBody = '{"ok":true,"data":{"projects":[]}}';
+    const ra = runStub(okBody);
+    assert(ra.status === 0, `①-a ok:true → exit 0（status=${ra.status}）`);
+    assert((ra.stdout ?? "") === okBody, `①-b stdout 恒透传响应体（stdout 消费方零破坏；实得 ${(ra.stdout ?? "").slice(0, 40)}）`);
+    // ①-c ok:false → exit 2，stderr 保留服务端 error 原文，stdout 仍透传
+    const denyBody = '{"ok":false,"error":"action「x」不开放 HTTP 通道"}';
+    const rb = runStub(denyBody);
+    assert(rb.status === 2, `①-c ok:false → exit 2 非 0（status=${rb.status}——旧尾 exec curl 此处 0=误判成功）`);
+    assert((rb.stderr ?? "").includes("不开放 HTTP 通道"), `①-d stderr 保留服务端 error 原文（实得 ${(rb.stderr ?? "").slice(0, 60)}）`);
+    assert((rb.stdout ?? "") === denyBody, "①-e ok:false stdout 仍透传（stdout 消费方双态都在）");
+    // ①-f 非 JSON（网关错页）→ exit 3
+    const rc3 = runStub("<html>502 Bad Gateway</html>");
+    assert(rc3.status === 3 && (rc3.stderr ?? "").includes("响应非 JSON"), `①-f 非 JSON → exit 3（status=${rc3.status}）`);
+    // ①-g curl 层失败（rc 5 模拟代理拒）→ 原码直通非 0
+    const rnet = runStub("", 5);
+    assert(rnet.status === 5, `①-g curl 层失败 exit 原码直通（status=${rnet.status}）`);
+    // ② 真 curl 死端口（PATH 无桩）：拒连 rc=7 直通（现状维持锚）
+    const envReal = { ...process.env, CCR_TOKEN: "t", CCR_PORT: "1", CCR_DATA_DIR: binDir, no_proxy: "*", NO_PROXY: "*" } as Record<string, string>;
+    for (const k of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]) delete envReal[k];
+    const r7 = spawnSync("bash", [cli, "status"], { env: envReal, encoding: "utf8", timeout: 15_000 });
+    assert(r7.status === 7, `② 真拒连 rc=7 原码直通（status=${r7.status}——网络层失败维持非 0）`);
+  }
+  try { rmSync(binDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+  try { rmSync(stubDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
 }
 
 // ---------- 收尾 ----------

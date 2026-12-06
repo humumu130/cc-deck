@@ -192,7 +192,7 @@ const CFG_KEY = "CCR_PATROL_DOING_STALE_MIN";
   assert(wsPath.ok === true, `⑤ orgCommand 咽喉直通出卡${wsPath.ok ? "" : `（${wsPath.error}）`}`);
   // ⑤-d 真 CLI 发卡（物化 org.sh）：执行轨迹断言——本 CC 执行环境的网络层吞 spawn-curl
   // 对监听端口的流量（实测：curl 连上 0 字节超时 28、Node fetch 同进程通；用户真机 shell
-  // 无此层不受影响），故 CLI 真链按 bash -x 轨迹验证（URL/token/port/body/exec curl 五要素
+  // 无此层不受影响），故 CLI 真链按 bash -x 轨迹验证（URL/token/port/body/尾部 curl 五要素
   // 全对+到达 curl 步=脚本全逻辑），网络传输层由 ⑤-a fetch 真 HTTP 覆盖——两层合证全链。
   writeFileSync(join(DATA, "bridge.json"), JSON.stringify({ port: PORT }), "utf-8");
   const cli = ensureOrgCli() as string;
@@ -203,7 +203,7 @@ const CFG_KEY = "CCR_PATROL_DOING_STALE_MIN";
   delete cliEnv.http_proxy; delete cliEnv.https_proxy; delete cliEnv.HTTP_PROXY; delete cliEnv.HTTPS_PROXY; delete cliEnv.all_proxy; delete cliEnv.ALL_PROXY;
   const cliRun = spawnSync("/bin/bash", ["-x", cli, "patrol-suggest", CFG_KEY, "45", "CLI 真链发卡验证"], { encoding: "utf-8" as const, env: cliEnv, timeout: 15_000 });
   const trace = cliRun.stderr ?? "";
-  assert(cliRun.status === 7 && trace.includes("exec curl") && trace.includes(`/api/org?token=${cfg2.token}`) && trace.includes('"key": "CCR_PATROL_DOING_STALE_MIN"') && trace.includes('"value": 45'), `⑤ CLI 发卡执行轨迹全对（bash -x：URL/token/body/exec 五要素+到达 curl 步 rc=7）［${cliRun.status} ${trace.split("\n").slice(-2).join(" | ").slice(0, 140)}］`);
+  assert(cliRun.status === 7 && trace.includes("curl -sS --max-time 25") && trace.includes(`/api/org?token=${cfg2.token}`) && trace.includes('"key": "CCR_PATROL_DOING_STALE_MIN"') && trace.includes('"value": 45'), `⑤ CLI 发卡执行轨迹全对（bash -x：URL/token/body/尾部 curl 五要素+到达 curl 步 rc=7——DEV-178 池件③ exec 撤捕获执行，断言随改）［${cliRun.status} ${trace.split("\n").slice(-2).join(" | ").slice(0, 140)}］`);
   // ⑤-e 用户 ✓（决议=用户面板等价，orgAction 单漏斗）→ 落效三面
   const dec = mgr.orgAction("confirm-decide", { confirm_id: cid, approve: true, by: "user-test" });
   assert(dec.ok, `⑤ confirm-decide ✓ 通过${dec.ok ? "" : `（${(dec as { error?: string }).error}）`}`);
