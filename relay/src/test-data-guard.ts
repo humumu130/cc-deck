@@ -87,3 +87,29 @@ export function assertTestNotTouchingProd(what: string, resolved: string): void 
       `测试请钉 CCR_DATA_DIR/CCR_ORG_DIR 到沙盒（mkdtemp 或 tests/test-lib.ts 的 pinSandbox）；确需读生产数据的诊断工具请改名非 test-* 前缀或显式 CCR_TEST_PROD_DATA_OK=1。`,
   );
 }
+
+/** hygiene3（DEV-206＝DEV-201 反方路 P3-新①）：用户家配置面边界——~/.claude（Claude
+ * Code 用户真实配置：settings.json/CLAUDE.md 等）。与生产家 ~/.cc-deck 分立的第二
+ * 边界：agent-teams on 写口（session-manager orgAction）落点是用户家而非生产家，
+ * insideProduction 够不着，需本边界镜像。 */
+function insideUserClaude(dir: string): boolean {
+  const norm = (p: string): string => p.replace(/\\/g, "/").replace(/\/+$/, "");
+  const root = norm(join(homedir(), ".claude"));
+  return (norm(dir) + "/").startsWith(root + "/") || norm(dir) === root;
+}
+
+/** 用户家配置面硬闸：assertTestNotTouchingProd 同款四条件语义镜像（①test-* runner
+ * × ②生产数据在场 × ③落 ~/.claude × ④未豁免 → 抛）。②沿用 productionDataPresent
+ *（~/.cc-deck 数据标记）：有真生产安装的机器=真用户在用 Claude Code（~/.claude 是
+ * 真配置面）；CI 空壳家静默——P1-1 同款防误杀（agent-teams on 写口自身会在 CI 首跑
+ * 物化 ~/.claude/settings.json，裸「文件存在」判定会二次跑误杀）。 */
+export function assertTestNotTouchingUserClaude(what: string, resolved: string): void {
+  if (process.env.CCR_TEST_PROD_DATA_OK === "1") return;
+  if (!looksLikeTestRunner()) return;
+  if (!productionDataPresent()) return;
+  if (!insideUserClaude(resolved)) return;
+  throw new Error(
+    `[test-data-guard] 测试进程解析${what}到用户家配置面：${resolved}——测试语境写真用户 ~/.claude（agent-teams on 写口，DEV-201 P3-新①），拒写。` +
+      `测试请钉 CCR_ORG_DIR 到沙盒（写口自动落 org 目录镜像）；确需写真用户家的诊断工具请改名非 test-* 前缀或显式 CCR_TEST_PROD_DATA_OK=1。`,
+  );
+}
