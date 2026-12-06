@@ -4,12 +4,17 @@
 // 上做「杀通路/换端点/杀进程」级故障注入，逐场景逐断言、每场景 ≥3 次取
 // min/median/max——对应 DEV-198 场景矩阵：
 //   S1A 断网恢复·杀通路（refused）：relay↔桥通路经 TCP 代理，sever 全部 socket
-//       → relay 侧 ws close（RST 即断）→ 恢复（代理复听）→ 自动重连＋黑洞窗事件
+//       → relay 侧 ws close（RST 即断）→ 恢复（代理复听）→ 自动重连＋空窗事件
 //       补发到达。实测：检出时延 / 恢复时延（对「秒级」承诺线）。
 //   S1B 断网恢复·黑洞（blackhole）：代理收而不转（pause+hold 新连接）——路径静默
 //       丢包不 RST，检出只能靠 relay 心跳判死（cloud-client 24s×pongMissN，缺省
 //       N=2 → ≥48s，CCR_CLOUD_PONG_MISS_N 可调）。这是「断网恢复」的诚实下界口径：
 //       RST 型断联秒级，静默黑洞型受心跳窗约束——如实报数不粉饰。
+//   S1A/S1B 注入位铁律（DEV-215）：空窗事件一律在「drop 检出断言通过后」注入——
+//       检出成立=ws 确定性非 OPEN，事件只入 bus 账本、lastSeq 冻结，恢复后必经
+//       补发路径（replayResumeOnOpen→resumePhone 同步 drain 首达）；早注（切断前）
+//       可能实时送达=冒领「补发」，切断后/黑洞期即注则帧滞 dying/paused socket 丢
+//       失、lastSeq 被假推，只能靠手机 hello 腿救回——都钉不住 relay 侧补发路径。
 //   S2  WiFi↔蜂窝切换（模拟＝端点/接口变更）两腿：
 //       relay 腿＝socket 级路径切换（旧连接 RST、新路径即刻可用——零空窗切换形态）；
 //       手机腿＝本机地址切换（ws 在 127.0.0.1↔::1 两环回族间换本地源址重连＋
@@ -343,12 +348,21 @@ async function main(): Promise<void> {
   for (const c of [{ tag: "长空窗8s", outage: 8_000 }, { tag: "短空窗2s", outage: 2_000 }]) {
     for (let i = 1; i <= 3; i++) {
       const drop0 = ledgerCount("drop"), gen0 = phoneWsGen, online0 = onlineCount();
-      await inject(`s1a-hole-${c.tag}-${i}`);
       const tCut = Date.now();
       await proxy!.sever();
       const detected = await waitFor(() => ledgerCount("drop") > drop0, 10_000);
       ok(detected, `${c.tag} R${i} 断即检出（账本 drop 行，实测 ${Date.now() - tCut}ms——RST 型 close 即断）`);
       const dropTs = (ledgerRows().find((r) => r.src === "bridge" && r.kind === "drop" && (r.ts ?? 0) > tCut - 100)?.ts) ?? tCut;
+      // DEV-215（P3-1 转产）：注入位=drop 检出断言之后——close 处理链里 ws=null 先于
+      // 账本 drop 行写出（cloud-client.ts close handler），检出成立=确定性非 OPEN，
+      // 零竞态。此态 onEnv 首行拦截，事件只入 bus 账本、st.lastSeq 冻结 → 恢复后
+      // replayResumeOnOpen→resumePhone replayAfter(st.lastSeq) 补发，「补发到达」断言
+      // 坐实（原注入位先于 sever，事件可能已实时送达=断言冒领补发）。勿回移「sever
+      // 后即注」（审查 P2-1/P3-1 修正口径）：close 在途窗 ws 可能仍 OPEN，帧写入将
+      // 死 socket 本地「成功」并推 lastSeq，帧随 socket 销毁丢失——手机 hello 腿按
+      // 设备上报 last_seq 重放虽能救回（断言仍绿），但钉不住 resumeOnOpen 补发腿，
+      // 且注入时刻 ws 状态在 close 处理前后摆动=不可控。
+      await inject(`s1a-hole-${c.tag}-${i}`);
       await wait(c.outage);
       const t0 = Date.now();
       await proxy!.listen(PROXY_PORT);
@@ -356,7 +370,7 @@ async function main(): Promise<void> {
       const recMs = Date.now() - t0;
       ok(rec, `${c.tag} R${i} 恢复后自动重连（relay-online 再广播，实测 ${recMs}ms）`);
       sample(`S1A-refused(${c.tag}) 恢复`, recMs);
-      ok(await waitFor(() => hasText(`dev198-s1a-hole-${c.tag}-${i}`), 15_000), `${c.tag} R${i} 空窗事件补发到达（relay 缓冲＋last_seq 续传）`);
+      ok(await waitFor(() => hasText(`dev198-s1a-hole-${c.tag}-${i}`), 15_000), `${c.tag} R${i} 空窗事件补发到达（检出后注入·非 OPEN 入账 lastSeq 冻结 → 重连 resumePhone replayAfter 重放——补发路径坐实）`);
       ok(procAlive(relayProc!), `${c.tag} R${i} 零软件重启（relay 子进程未退——exitCode=null）`);
       ok(phoneWsGen === gen0 && phoneOpen(), `${c.tag} R${i} 手机腿全程未断（同一 ws——桥腿断不连坐手机）`);
       const recon = ledgerRows().find((r) => r.src === "bridge" && r.kind === "reconnect" && (r.ts ?? 0) > t0 - 100);
@@ -369,13 +383,19 @@ async function main(): Promise<void> {
   console.log("S1B 断网恢复·黑洞（代理收而不转 → 心跳判死 → 恢复）：");
   for (let i = 1; i <= 3; i++) {
     const drop0 = ledgerCount("drop"), gen0 = phoneWsGen, online0 = onlineCount();
-    await inject(`s1b-hole-${i}`);
     const tCut = Date.now();
     proxy!.blackhole();
     const detected = await waitFor(() => ledgerCount("drop") > drop0, 80_000, 200);
     const detMs = Date.now() - tCut;
     ok(detected, `R${i} 黑洞检出（心跳判死 terminate，实测 ${detMs}ms——24s×pongMissN 节律，非 close 路径）`);
     sample("S1B-blackhole 检出", detMs);
+    // DEV-215（P3-1 转产）：注入位=黑洞检出（心跳判死 terminate）之后。黑洞期 ws 仍
+    // OPEN（paused），sendSealed 本地缓冲成功即推 st.lastSeq，帧滞缓冲随 terminate 丢
+    // 失——resumeOnOpen 腿 replayAfter(st.lastSeq) 不含它（lastSeq 已被假推过），只能
+    // 靠手机 hello 腿按设备上报 last_seq 救回（审查 P2-1 修正：断言仍绿、非确定性红，
+    // 但证不了 relay 侧补发腿且 ws 状态不可控）；terminate 后 ws=null，onEnv 拦截入
+    // 账、lastSeq 冻结 → 恢复后 resumeOnOpen 腿同步 drain 首达——与 S1A 同一稳态位。
+    await inject(`s1b-hole-${i}`);
     await wait(3_000);
     const t0 = Date.now();
     proxy!.resumeFromBlackhole();
@@ -383,7 +403,7 @@ async function main(): Promise<void> {
     const recMs = Date.now() - t0;
     ok(rec, `R${i} 恢复后自动重连（在途握手复活或下轮退避，实测 ${recMs}ms）`);
     sample("S1B-blackhole 恢复", recMs);
-    ok(await waitFor(() => hasText(`dev198-s1b-hole-${i}`), 15_000), `R${i} 黑洞窗事件补发到达`);
+    ok(await waitFor(() => hasText(`dev198-s1b-hole-${i}`), 15_000), `R${i} 黑洞窗事件补发到达（检出后注入——心跳判死 ws=null 后入账，重连必经补发重放）`);
     ok(procAlive(relayProc!) && phoneWsGen === gen0, `R${i} 零重启＋手机腿未断`);
     ok(await waitFor(async () => (await bridgeHealth()) === 2, 10_000), `R${i} 桥设备数回落 2`);
   }
