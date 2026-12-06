@@ -42,6 +42,7 @@ import {
   ORG_LEADER_BOOTSTRAP_PROMPT, ORG_LEADER_TITLE, orgDir, dispatchLogPath, readDispatchLog, readDispatchLogFile, readDispatchLogRaw, hasDispatchEvent, readOrgAnchor, readPmOverride, registerAnchorLockExempt, setPmOverride, writeOrgAnchor,
   clearDutyAppoint, readAppointRejected, readDutyAppoint, recordAppointRejected, readPmLastApproved, recordPmLastApproved, registerDispatchTerminalHook, setDutyAppoint, setDispatchClosedHook,
   appendDutyFeedPending, takeDutyFeedPending, restoreDutyFeedPending, // [W-DUTYWIRE] 值守唤醒 pending 队列（空窗期事件不丢，claim/回活补投；R1 restore=投递失败批量重入队口）
+  PLAN_BATCH_MAX, // plan-gate（DEV-176，池件①）：queue plan --batch 长度帽单源（CLI 物化面同口径——常量权威在 org.ts 头注）
 } from "./org.js";
 import { projectBoard, clearBoardProjectionCache } from "./board-projection.js"; // W-BOARDV2（1111 用户定调「查表即真相」）：看板读时投影（黑板事件链→泳道）
 import { chainBaseSlug, findContCard, harvestKeyOf } from "./board-recon.js"; // W-CARDLIFE-R2：slug 锚（同链前代卡寻址——pr-report MERGED 闭链）；W-ORPHANCARD 刀一/刀二（chainBaseSlug 基族扩展+findContCard 续跑复用）
@@ -100,7 +101,7 @@ import {
 // v8-M1（E1/E3/S1）：wakeup 期望账三面——arm/cancel 参数纯函数＋S1 判据＋唤醒卡注入
 // 载荷类型；服务单例经 wakeup-api 登记（index.ts 装配，CCR_WAKEUP=0 时缺席＝三面全退
 // 化为现状，回滚位）。
-import { evaluateS1Convergence, expectationArmParams, envMs, partitionWakeBatch, type S1Coverage, type WakeBatchItem } from "./wakeup.js";
+import { evaluateS1Convergence, expectationArmParams, envMs, partitionWakeBatch, CHAIN_KEY_MAX, type S1Coverage, type WakeBatchItem } from "./wakeup.js"; // plan-gate（DEV-176）：CHAIN_KEY_MAX=RR-3 sib 扫描切片域单源（与存侧 newWakeupRule 同帽——导出于 wakeup.ts RR-2 注）
 import { getWakeupService } from "./wakeup-api.js";
 // M12-7 验收回写读面（acceptance.ts 零依赖本文件，无环）：收单判定+单读+待填汇总+目录锚
 import { acceptanceClosure, acceptanceDir, listAcceptances, loadAcceptance } from "./acceptance.js";
@@ -9401,6 +9402,12 @@ ${lines.join("\n")}
               // 确认卡（预授权档位注释挂点，本批不实施）。
               const batch = str("batch");
               if (!batch) return { ok: false, error: "plan 须给 --batch <B>（放行批次——cron/quota 计划的载荷位）" };
+              // plan-gate（DEV-176，池件①）：batch 长度闸——根治 #280 互审 P2-1 的跨 cron 静默
+              // 并链：无闸时 ≥151 字批名构造的键 plan-cron:<batch>:<cron> 过 160 存侧切片后前缀
+              // 不可辨（后 plan 的载荷静默丢弃、hint 假文案、sib 披露 startsWith 恒 false 永不触
+              // 发）。源头拒长批名（帽 64=PLAN_BATCH_MAX 单源，CLI 物化面同口径）：前缀 75 字＋
+              // 常规 cron 远离 160 帽，切片域内前缀完整可辨。
+              if (batch.length > PLAN_BATCH_MAX) return { ok: false, error: `--batch 过长: ${batch.length} 字（帽 ${PLAN_BATCH_MAX}——计划链键 plan-cron:<batch>:<cron> 须在 160 切片域内前缀可辨；长批名切片后跨 cron 静默并链）` };
               const svc = getWakeupService();
               if (!svc) return { ok: false, error: "条件唤醒服务未装配（CCR_WAKEUP=0）——plan 不可用" };
               const wRaw = str("window");
@@ -9434,6 +9441,10 @@ ${lines.join("\n")}
                   // F11（wq-hygiene3）：整数闸补线——CLI 物化面 py int() 已拒小数，服务面
                   //（HTTP/orgAction 直调）Number() 只验有限/范围，2.5 直通落 2.5h 宽限与
                   // 「须为整数」文案自相矛盾；Number.isInteger 补齐两面同口径。
+                  // F11b（plan-gate，DEV-176，#280 互审 P3-2）：typeof 数值闸——Number(true)=1
+                  // 类型穿透：布尔/字符串（"2"）经 Number() 强转后连整数+范围闸一并穿落假宽限
+                  //（手搓 HTTP/WS 可达；CLI 物化面 py int() 只拦非整数字符串形）。先拒类型再谈值域。
+                  if (p.expires_hours !== undefined && typeof p.expires_hours !== "number") return { ok: false, error: `--expires-hours 须为数值（typeof ${typeof p.expires_hours}——布尔/字符串经 Number() 强转可穿整数闸，拒类型混淆）` };
                   if (!Number.isFinite(graceH) || !Number.isInteger(graceH) || graceH < 1 || graceH > 24) return { ok: false, error: "--expires-hours 须为 1..24 整数（放行窗宽限兜底帽）" };
                   // F4（plan-zombie，DEV-170）：僵尸计划闸——arm 前前瞻 48h（≥一个完整重 arm
                   // 周期，论证见 cronHitsMeetWindow 头注）内至少一次命中落窗，否则具名拒绝
@@ -9458,10 +9469,21 @@ ${lines.join("\n")}
                   // RR-1 quota 形「并链按旧值执行」）：同批已有键字面不同（同义异写如
                   // `0 22-8 * * *` 与 `0 22-23,0-7 * * *` 语义同集）的 armed cron 链在场时，hint
                   // 披露现行链键原文＋双链双放行风险；一致形（同批同字面）hint 零变化。
-                  const cronKey = `plan-cron:${batch}:${cron}`;
-                  const sib = svc.list().find((r) => !!r.chainKey && r.chainKey.startsWith(`plan-cron:${batch}:`) && r.chainKey !== cronKey);
+                  // plan-gate（DEV-176，#280 互审 P2-1 披露域小补）：sib 前缀与排除键均按
+                  // CHAIN_KEY_MAX 切片——存侧键是切片值，比对侧用原串则 ①前缀长于 160 时
+                  // startsWith 恒 false（长批名形披露失效，已由 batch 闸根治，此处为切片域
+                  // 收口）②排除键永不等（刚 arm 的链被误报为并行异写链）。与存侧同帽＝比对域一致。
+                  const cronKey = `plan-cron:${batch}:${cron}`.slice(0, CHAIN_KEY_MAX);
+                  const sibPrefix = `plan-cron:${batch}:`.slice(0, CHAIN_KEY_MAX);
+                  const sib = svc.list().find((r) => !!r.chainKey && r.chainKey.startsWith(sibPrefix) && r.chainKey !== cronKey);
                   const sibNote = sib ? `｜⚠ 同批异写 cron 链并行：现行链键 ${sib.chainKey}（键按字面比对——同义异写不去重＝双链双放行；确认重复先撤旧链再重建）` : "";
-                  return { ok: true, data: { rule_id: rule.id, at: ruleAt, expiresAt: rule.expiresAt, gid: rule.gid ?? "", window, hint: (ruleAt === at ? `下窗 ${new Date(at).toLocaleString("zh-CN", { hour12: false })}（fire 后自动重 arm 下下窗——计划存续=活规则链）` : `计划已在链上（链头下窗 ${new Date(ruleAt).toLocaleString("zh-CN", { hour12: false })}——同批同 cron 不重复建链）`) + sibNote } };
+                  // plan-gate（DEV-176，池件① 配套）：去重态 cron 对照披露——切片域内同键去重
+                  // 命中（长 cron 前缀并链形）时链头 action.cron 与请求字面可不一致，旧 hint 假称
+                  // 「同批同 cron 不重复建链」；按互审建议追加「链头 cron=X≠请求 Y」（口径同 RR-1
+                  // 对照链头真值——并链按链头执行，改 cron 先撤旧链再重建）。
+                  const dupCron = rule.action?.kind === "queue-release" ? rule.action.cron : undefined;
+                  const dupNote = dupCron !== undefined && dupCron !== cron ? `｜⚠ 链头 cron=${dupCron}≠请求 ${cron}（并链按链头 cron 执行；确认重复先撤旧链再重建）` : "";
+                  return { ok: true, data: { rule_id: rule.id, at: ruleAt, expiresAt: rule.expiresAt, gid: rule.gid ?? "", window, hint: (ruleAt === at ? `下窗 ${new Date(at).toLocaleString("zh-CN", { hour12: false })}（fire 后自动重 arm 下下窗——计划存续=活规则链）` : `计划已在链上（链头下窗 ${new Date(ruleAt).toLocaleString("zh-CN", { hour12: false })}${dupNote ? "——去重命中" : "——同批同 cron 不重复建链"}）`) + dupNote + sibNote } };
                 }
                 if (quotaPct === undefined || !Number.isFinite(quotaPct) || quotaPct < 0 || quotaPct > 100) return { ok: false, error: "--quota 须为 0..100 数值（pct5h 回落阈值）" };
                 const flapMs = p.flap_ms !== undefined ? Number(p.flap_ms) : PLAN_FLAP_DEFAULT_MS;

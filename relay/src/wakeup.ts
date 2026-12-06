@@ -88,8 +88,10 @@ export interface HourWindow { fromHour: number; toHour: number }
 
 /** RR-2（wq-hygiene3）：chainKey 长度帽——存侧（newWakeupRule）与比对侧（arm 去重闸）
  *  单一常量。修前存侧切片、比对侧原串：>160 键（plan 层 batch 长名可构造）比对永失配
- *  ＝同链永不去重双链；两处同帽后命中（>160 键的重 plan/对账补跑去重位成立）。 */
-const CHAIN_KEY_MAX = 160;
+ *  ＝同链永不去重双链；两处同帽后命中（>160 键的重 plan/对账补跑去重位成立）。
+ *  plan-gate（DEV-176）：导出——plan 面 RR-3 sib 扫描前缀/排除键同帽切片（消费方
+ *  session-manager；批闸收口后长 cron 仍可构造 >160 键，披露域须与存侧同切片）。 */
+export const CHAIN_KEY_MAX = 160;
 
 /** v8-M3-S2：执行器动作腿——fire 后要执行的动作（对象非扁平串：kind 词表起步单值
  *  queue-release；batch/cron/window 是重 arm 与窗闸的载荷位，扁平串装不下）。
@@ -1015,7 +1017,9 @@ export function mkPlanExecutor(deps: PlanExecutorDeps): (rule: WakeupRule) => vo
       // r.error 是 releasePlanQueue 自身失败（如队列回写落盘失败），旧括注「窗闸防白天
       // 放行」把失败语境错安到窗闸上误导排障；改陈链去向指针（REARMED/ONESHOT/RETIRED
       // 行在其后必然发声——cron 续链/one-shot 退场/quota 退役三分支全覆盖）。
-      deps.report(`EXECUTED [${rule.id}] ${rule.title}: releasePlanQueue ${r.ok ? `released=${rd?.released ?? 0} failed=${rd?.failed ?? 0} skipped=${rd?.skipped ?? 0}${act.batch ? `（batch=${act.batch}）` : ""}` : `失败——${r.error}（本窗不重试；链去向见后续 REARMED/ONESHOT/RETIRED 行）`}`);
+      // plan-gate（DEV-176，#280 互审 P3-1）：补列第四去向 EXECUTOR-PAUSED——cron 形重 arm
+      // 失败路径（非必然行，arm 抛错才发声；三分支是必然发声、四分支是可能去向全集）。
+      deps.report(`EXECUTED [${rule.id}] ${rule.title}: releasePlanQueue ${r.ok ? `released=${rd?.released ?? 0} failed=${rd?.failed ?? 0} skipped=${rd?.skipped ?? 0}${act.batch ? `（batch=${act.batch}）` : ""}` : `失败——${r.error}（本窗不重试；链去向见后续 REARMED/ONESHOT/RETIRED/EXECUTOR-PAUSED 行）`}`);
     }
     if (act.cron) {
       try {

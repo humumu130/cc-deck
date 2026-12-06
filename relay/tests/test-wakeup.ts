@@ -1806,14 +1806,24 @@ async function s2Main() {
       const rd1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 23 * * *", batch: "独批" }) as { ok: boolean; data?: { hint?: string }; error?: string };
       const rd2 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 23 * * *", batch: "独批" }) as { ok: boolean; data?: { hint?: string }; error?: string };
       ok(rd1.ok && rd2.ok && !rd2.data?.hint?.includes("同批异写"), `S2PC-RR3f 一致形（唯一链）重 plan hint 零变化——无异写披露（实得=${(rd2.data?.hint ?? JSON.stringify(rd2.error)).slice(0, 30)}…）`);
-      // RR-2（wq-hygiene3）：chainKey 160 帽切片比对——plan 层 batch 长名可构造 >160 键
-      //（plan 面 batch 无长度闸），修前比对侧用原串、存侧切片→同链永不去重双链；两侧同帽后命中。
-      const longBatch = "帽".repeat(150); // 键=10+150+1+9=170 字>160；存侧切片恰=`plan-cron:`+batch（160 字整，冒号与 cron 截去）
-      const rb1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "*/5 * * * *", batch: longBatch }) as { ok: boolean; data?: { rule_id: string }; error?: string };
-      ok(rb1.ok, `S2PC-RR2a plan 长批名（chainKey 170 字）过（${rb1.ok ? "" : rb1.error}）`);
-      const rb2 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "*/5 * * * *", batch: longBatch }) as { ok: boolean; data?: { rule_id: string }; error?: string };
+      // RR-2（wq-hygiene3）：chainKey 160 帽切片比对——plan 层长载荷可构造 >160 键，修前
+      // 比对侧用原串、存侧切片→同链永不去重双链；两侧同帽后命中。
+      // plan-gate（DEV-176，池件①）：#280 互审 P2-1 探针（150 字批名＋两异 cron 静默并链）
+      // 的根治=batch 长度闸（≤64）前置拒绝——该形不可构造，探针改验证闸拒绝路径；RR-2 的
+      // 切片域去重覆盖改由合法形承载：64 字批名（闸内边界）＋长 cron（minute 显式列表）
+      // 构造 >160 键，修前比对原串 vs 存侧切片同样失配。
+      const longBatch = "帽".repeat(150); // P2-1 探针原形：键=10+150+1+9=170 字>160
+      const rg0 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "*/5 * * * *", batch: longBatch }) as { ok: boolean; error?: string };
+      ok(!rg0.ok && !!rg0.error?.includes("--batch 过长"), `S2PC-RR2a0 P2-1 探针形（150 字批名）被 batch 闸前置拒（${rg0.error?.slice(0, 44)}）`);
+      ok(!loadWakeupRules(fx.DATA).some((r) => (r.chainKey ?? "").startsWith("plan-cron:帽")), "S2PC-RR2a1 拒先于 arm——盘上零规则（跨 cron 并链形不可构造）");
+      const rr2Batch = "帽".repeat(64); // 闸内边界：前缀 plan-cron:+64+:=75 字
+      const rr2Min = Array.from({ length: 45 }, (_, i) => i).join(","); // 0-44 显式列表=124 字（minute 词表合法形）
+      const rr2Cron = `${rr2Min} 22 * * *`; // 124+1+2+6=133 字；键=10+64+1+133=208 字>160
+      const rb1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: rr2Cron, batch: rr2Batch }) as { ok: boolean; data?: { rule_id: string }; error?: string };
+      ok(rb1.ok, `S2PC-RR2a plan 合法长键（批 64＋cron 133＝键 208 字）过（${rb1.ok ? "" : rb1.error}）`);
+      const rb2 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: rr2Cron, batch: rr2Batch }) as { ok: boolean; data?: { rule_id: string }; error?: string };
       ok(rb2.ok && rb2.data?.rule_id === rb1.data?.rule_id, `S2PC-RR2b 重 plan 命中同链头（rule_id 同——修前比对原串 vs 存侧切片失配→双链；实得 ${rb1.data?.rule_id} vs ${rb2.data?.rule_id}）`);
-      ok(loadWakeupRules(fx.DATA).filter((r) => r.chainKey === `plan-cron:${longBatch}`).length === 1, "S2PC-RR2c 盘上同链仅 1 规则（存侧 160 帽切片＝比对侧同切片——去重位闭合）");
+      ok(loadWakeupRules(fx.DATA).filter((r) => r.chainKey === `plan-cron:${rr2Batch}:${rr2Cron}`.slice(0, 160)).length === 1, "S2PC-RR2c 盘上同链仅 1 规则（存侧 160 帽切片＝比对侧同切片——去重位闭合）");
       // F11（wq-hygiene3）：--expires-hours 整数闸——CLI 物化面 py int() 已拒小数，服务面
       //（orgAction/HTTP 直调）修前 Number() 只验有限/范围：2.5 直通 2.5h 宽限，与「须为
       // 整数」报错文案自相矛盾；补 Number.isInteger 两面同口径。
@@ -1823,6 +1833,39 @@ async function s2Main() {
       ok(fe2.ok, `S2PC-F11b expires_hours=3 整数对照过（${fe2.ok ? "" : fe2.error}）`);
       const feRule = loadWakeupRules(fx.DATA).find((r) => r.id === (fe2 as { data: { rule_id: string } }).data?.rule_id);
       ok(!!feRule && feRule.predicate.kind === "timer" && feRule.expiresAt === feRule.predicate.at + 3 * 3_600_000, "S2PC-F11c 整数宽限 3h 落位（expiresAt=at+3h——锚 rule 自身 at）");
+      // F11b（plan-gate，DEV-176，#280 互审 P3-2）：typeof 数值闸——Number(true)=1 类型穿透：
+      // 修前 expires_hours:true（JSON 布尔）→ Number() 强转 1 → 整数+范围闸全过落 1h 假宽限；
+      // 字符串 "3" 同穿（CLI 物化面 py int() 已转数值，此处拒手搓 HTTP/WS 直调形）。
+      const fe3 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 1 * * *", batch: "宽限批", expires_hours: true }) as { ok: boolean; error?: string };
+      ok(!fe3.ok && !!fe3.error?.includes("typeof boolean"), `S2PC-F11d expires_hours=true 拒（Number(true)=1 穿透——${fe3.error?.slice(0, 36)}）`);
+      const fe4 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 1 * * *", batch: "宽限批", expires_hours: "3" }) as { ok: boolean; error?: string };
+      ok(!fe4.ok && !!fe4.error?.includes("typeof string"), `S2PC-F11e expires_hours="3" 字符串拒（数值面严格同 F6 口径——${fe4.error?.slice(0, 36)}）`);
+      // plan-gate（DEV-176，池件①）：batch 长度闸边界——65 字拒（具名指认参数与实长）/
+      // 64 字过（边界内不截断）；cron 与 quota 两形共用同闸（闸位在分支前）。
+      const gb1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "*/5 * * * *", batch: "批".repeat(65) }) as { ok: boolean; error?: string };
+      ok(!gb1.ok && !!gb1.error?.includes("--batch 过长: 65"), `S2PC-GATEa 65 字批名拒（响亮指认参数与长度——${gb1.error?.slice(0, 40)}）`);
+      ok(!loadWakeupRules(fx.DATA).some((r) => (r.chainKey ?? "").startsWith("plan-cron:批") || (r.chainKey ?? "").startsWith("plan-quota:批")), "S2PC-GATEb 拒先于 arm——盘上零规则（cron/quota 两形都不建）");
+      const gb2 = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: 50, batch: "批".repeat(64) }) as { ok: boolean; data?: { rule_id: string }; error?: string };
+      ok(gb2.ok, `S2PC-GATEc 64 字批名（边界）过——quota 形同闸（${gb2.ok ? "" : gb2.error}）`);
+      ok(!!loadWakeupRules(fx.DATA).find((r) => r.id === gb2.data?.rule_id && r.chainKey === `plan-quota:${"批".repeat(64)}`), "S2PC-GATEd 边界批名规则如实落盘（64 字全量保留——闸不截断只拒超限）");
+      // plan-gate（DEV-176，池件① 配套）：切片域并链的 cron 对照披露——批 64（前缀 75 字）
+      // ＋cron>85 字可构造「同批不同 cron、切片键相同」形：arm 去重并链（键面），链头
+      // action.cron 与请求字面不一致 → hint 追加「链头 cron=X≠请求 Y」（修前 P2-1 形该态
+      // 假称「同批同 cron 不重复建链」）；sib 排除键同帽切片后，刚并入的链头不再被误报为
+      // 「并行异写链」（修前排除键用原串≠存侧切片永不等→自误报）。差异位=hour 段（cron 尾，
+      // 键 208 字的切片外），minute 段前 160 字相同＝切片键同。
+      const dupBatch = "重".repeat(64);
+      const dupMin = Array.from({ length: 45 }, (_, i) => i).join(","); // 124 字——切片余量 85 字外
+      const dupCronA = `${dupMin} 22 * * *`;
+      const dupCronB = `${dupMin} 23 * * *`; // 仅 hour 段不同（hour 集 {22}/{23} 不相交→ruleAt≠at 恒成立不 flaky）
+      const dp1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: dupCronA, batch: dupBatch }) as { ok: boolean; data?: { rule_id: string; hint?: string }; error?: string };
+      ok(dp1.ok, `S2PC-DUPa 并链探针首形过（批 64＋cron 133——${dp1.ok ? "" : dp1.error}）`);
+      const dp2 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: dupCronB, batch: dupBatch }) as { ok: boolean; data?: { rule_id: string; hint?: string }; error?: string };
+      ok(dp2.ok && dp2.data?.rule_id === dp1.data?.rule_id, `S2PC-DUPb 异 cron 切片同键→去重并链（rule_id 同；实得 ${dp1.data?.rule_id} vs ${dp2.data?.rule_id}）`);
+      ok(!!dp2.data?.hint?.includes(`链头 cron=${dupCronA}≠请求 ${dupCronB}`), `S2PC-DUPc 并链态 hint 披露链头 cron≠请求（对照链头真值——实得=${(dp2.data?.hint ?? "").slice(0, 46)}…）`);
+      ok(!dp2.data?.hint?.includes("同批同 cron 不重复建链"), "S2PC-DUPd 并链态不再假称「同批同 cron」（修前 P2-1 形 hint 假文案）");
+      ok(!dp2.data?.hint?.includes("同批异写"), "S2PC-DUPe 排除键同帽切片——链头自身不被误报并行异写链（修前原串≠切片永不等→自误报）");
+      ok(loadWakeupRules(fx.DATA).filter((r) => (r.chainKey ?? "").startsWith("plan-cron:重")).length === 1, "S2PC-DUPf 盘上如实单链（并链不建新规则——键生成面零变化）");
       // PC-4：cron+quota 双给拒
       const r3 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 0 * * *", quota: 60, batch: "x" }) as { ok: boolean; error?: string };
       ok(!r3.ok && !!r3.error?.includes("其一"), `S2PC-4 cron+quota 双给拒（${r3.error?.slice(0, 30)}）`);
@@ -2041,6 +2084,7 @@ async function s2Main() {
       const line = rep.find((l) => l.startsWith("EXECUTED"));
       ok(!!line && line.includes("失败——放行已派发但队列回写落盘失败"), `S2R-F12-1 EXECUTED 失败行带 r.error 原文（实得=${(line ?? "无").slice(0, 60)}…）`);
       ok(!!line && !line.includes("窗闸防白天放行"), "S2R-F12-2 失败括注不再错安窗闸语境（修前：窗闸已过的分支里括「窗闸防白天放行」误导排障——窗闸语境属 EXECUTOR-SKIPPED 行）");
+      ok(!!line && line.includes("REARMED/ONESHOT/RETIRED/EXECUTOR-PAUSED"), "S2R-F12-4 去向指针补列第四去向 EXECUTOR-PAUSED（重 arm 失败路径——plan-gate P3-1：修前三分支漏列，失败后若重 arm 也失败则指针空转）");
       ok(rep.some((l) => l.startsWith("REARMED")), "S2R-F12-3 链续期照旧（REARMED 行承「下一窗」语义——窗闸/放行腿行为零变化）");
       rmSync(D, { recursive: true, force: true });
     }
