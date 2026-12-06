@@ -1088,7 +1088,7 @@ PY
   log-append)
     # X0 件5（PRD §4.7 #7）：非 deck 会话工作手动补录台账（一行一条）。带 cwd 供
     # relay 归属项目组（cwd 落组锚内 → 行带 project_anchor，组详情回执流/活动可见）
-    [ $# -ge 1 ] || { echo "用法: org log-append \"<做了什么>\"   补录一行已做工作入派单台账" >&2; exit 1; }
+    [ $# -ge 1 ] || { echo "用法: org log-append \\\"<做了什么>\\\"   补录一行已做工作入派单台账" >&2; exit 1; }
     body="$(python3 -c 'import json,sys,os;print(json.dumps({"action":"log-append","text":sys.argv[1],"cwd":os.getcwd()},ensure_ascii=False))' "$1")"
     ;;
   agent-teams)
@@ -1574,7 +1574,7 @@ except Exception:
   state=""
   for _ in \$(seq 1 25); do
     sleep 1
-    st="\$(post "{\"action\":\"xmsg-status\",\"msg_id\":\"\$mid\"}")"
+    st="\$(post "{\\\"action\\\":\\\"xmsg-status\\\",\\\"msg_id\\\":\\\"\$mid\\\"}")"
     state="\$(printf '%s' "\$st" | python3 -c 'import json,sys
 try:
   d=json.load(sys.stdin)
