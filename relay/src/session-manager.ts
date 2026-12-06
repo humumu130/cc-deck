@@ -794,6 +794,36 @@ export const SNAPSHOT_LOGS_LAN = {
   perSessionCap: SNAPSHOT_LOGS_PER_SESSION_LAN,
 };
 
+// ---------- F4（plan-zombie，DEV-170）：plan 入队校验 cron 命中落窗——拒僵尸计划 ----------
+// 病面：cron×窗永不相交（如 cron `0 9 * * *` + 窗 22-8）的 plan，规则链每命中都走执行器
+// 窗闸「拒放行不 return 续走重 arm」路径（mkPlanExecutor ①窗闸）＝永不放行、每命中空转
+// 一次、烧对账/patrol 检查，直到 expires 兜底才死。本闸只拦新 plan 入队（已在链旧规则
+// 不追溯、不做存量清洗）。红线：wakeup.ts 零触碰（wq-hygiene3 并行域）——窗判定式在此
+// 独立复刻，与执行器窗闸（半开 [from,to)、from>to 跨午夜回绕）逐字同式，test-wakeup
+// F4 组与 S2EX 执行器侧断言双侧对夹防两式漂移。
+
+/** 命中时刻的本地小时数是否落窗——判定式与 mkPlanExecutor 窗闸（wakeup.ts）同款：
+ *  半开 [from,to)（from 含 to 不含）＋from>to 跨午夜回绕（22-8 ≡ [22,24)∪[0,8)）。 */
+function planHitHourInWindow(h: number, w: { fromHour: number; toHour: number }): boolean {
+  return w.fromHour <= w.toHour ? h >= w.fromHour && h < w.toHour : h >= w.fromHour || h < w.toHour;
+}
+
+/** cron 命中×窗相交前瞻：firstHit（=nextRunAt(cron, now)，词表闸已过）起 48h 内是否至少
+ *  一次命中落窗。前瞻帽取时间帽而非次数帽（PM 口径「N 次或一个完整重 arm 周期，实读后
+ *  定」——实读结论）：本 cron 词表 dom/mon/dow 恒 `*`（nextRunAt 词表闸），命中模式=本地
+ *  时区日周期（每个 minute×hour 组合每日一拍），一个完整重 arm 周期=1 本地日（DST 回落
+ *  最长 25h）；48h 帽 ≥ 完整周期 ⇒「存在未来落窗命中」⟺「48h 内存在落窗命中」＝精确
+ *  判定（无误拒/误放；次数帽做不到——`0 9-21,23 * * *`×窗 22-8 的落窗命中（23 时）是
+ *  每日第 14 拍，次数帽 <14 会误拒）。复用运行时同源 nextRunAt 投影——校验所见即执行器
+ *  重 arm 所得，零解析漂移。 */
+function cronHitsMeetWindow(cron: string, firstHit: number, w: { fromHour: number; toHour: number }): boolean {
+  const horizon = firstHit + 48 * 3_600_000;
+  for (let t = firstHit; t <= horizon; t = nextRunAt(cron, t)) {
+    if (planHitHourInWindow(new Date(t).getHours(), w)) return true;
+  }
+  return false;
+}
+
 export class SessionManager {
   private sessions = new Map<string, ManagedSession>();
   // 幂等去重存首次回执（0.4.4 起）：旧实现重复固定回 ok:true——失败后的同 id 重试
@@ -9402,6 +9432,12 @@ ${lines.join("\n")}
                   const at = nextRunAt(cron, now); // 词表闸＝能算（解析+可达性双验）
                   const graceH = p.expires_hours !== undefined ? Number(p.expires_hours) : 2;
                   if (!Number.isFinite(graceH) || graceH < 1 || graceH > 24) return { ok: false, error: "--expires-hours 须为 1..24 整数（放行窗宽限兜底帽）" };
+                  // F4（plan-zombie，DEV-170）：僵尸计划闸——arm 前前瞻 48h（≥一个完整重 arm
+                  // 周期，论证见 cronHitsMeetWindow 头注）内至少一次命中落窗，否则具名拒绝
+                  //（响亮指认 --cron/--window 参数组合；拒绝先于 arm＝不建僵尸链）。
+                  if (!cronHitsMeetWindow(cron, at, window)) {
+                    return { ok: false, error: `cron 命中与窗永不相交——检查 --cron/--window: cron "${cron}" 的命中小时全在窗 ${window.fromHour}-${window.toHour} 外（未来 48h 前瞻零落窗命中——每命中都被执行器窗闸拒放行、空转到 expires 兜底＝僵尸计划），拒绝入队` };
+                  }
                   const rule = svc.arm({
                     predicate: { kind: "timer", at },
                     action: { kind: "queue-release", batch, cron, window },

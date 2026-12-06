@@ -1797,6 +1797,30 @@ async function s2Main() {
       ok(!r3.ok && !!r3.error?.includes("其一"), `S2PC-4 cron+quota 双给拒（${r3.error?.slice(0, 30)}）`);
       const r4 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 0 * * *", batch: "x", window: "9-9" }) as { ok: boolean; error?: string };
       ok(!r4.ok && !!r4.error?.includes("window"), `S2PC-5 窗 from==to 空窗拒（${r4.error?.slice(0, 36)}）`);
+      // F4（plan-zombie，DEV-170）：僵尸计划闸——永不相交形具名拒绝（先于 arm＝盘上零规则）
+      // ＋相交/跨午夜正反形＋半开边界（to 端不含，与执行器窗闸逐字同式）＋前瞻时间帽边界。
+      const zf1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 9 * * *", batch: "僵尸批" }) as { ok: boolean; error?: string };
+      ok(!zf1.ok && !!zf1.error?.includes("cron 命中与窗永不相交——检查 --cron/--window"), `F4A-1 永不相交形具名拒绝（缺省窗 22-8 × cron 命中 9 时——${zf1.error?.slice(0, 30)}）`);
+      ok(!loadWakeupRules(fx.DATA).some((r) => r.chainKey === "plan-cron:僵尸批:0 9 * * *"), "F4A-1b 拒绝先于 arm——盘上零规则（不建僵尸链）");
+      const zf2 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 23 * * *", batch: "跨午夜正" }) as { ok: boolean; error?: string };
+      ok(zf2.ok, `F4A-2 跨午夜窗相交形过（缺省窗 22-8 × 命中 23 时${zf2.ok ? "" : `——${zf2.error}`}）`);
+      const zf3 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 9 * * *", batch: "x", window: "22-8" }) as { ok: boolean; error?: string };
+      ok(!zf3.ok && !!zf3.error?.includes("永不相交"), `F4A-3 跨午夜窗显式负形拒（22-8 × 9 时）`);
+      const zf4 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 23 * * *", batch: "x", window: "8-22" }) as { ok: boolean; error?: string };
+      ok(!zf4.ok && !!zf4.error?.includes("永不相交"), `F4A-4 非回绕窗负形拒（8-22 × 23 时）`);
+      const zf5 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 12 * * *", batch: "x", window: "8-22" }) as { ok: boolean; error?: string };
+      ok(zf5.ok, `F4A-5 非回绕窗正形过（8-22 × 12 时${zf5.ok ? "" : `——${zf5.error}`}）`);
+      // 半开边界：from 含 to 不含（执行器窗闸同式）——命中 8 时不在窗 22-8（8 是 to 端）。
+      const zf6 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 7,8 * * *", batch: "x", window: "22-8" }) as { ok: boolean; error?: string };
+      ok(zf6.ok, `F4A-6 半开正形：命中含 7 时即相交（8 时是 to 端不含，不碍判定）`);
+      const zf7 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 8,9 * * *", batch: "x", window: "22-8" }) as { ok: boolean; error?: string };
+      ok(!zf7.ok && !!zf7.error?.includes("永不相交"), `F4A-7 半开负形拒：命中仅 8/9 时全在窗外（to 端不含——判定式与窗闸逐字同式的边界锚）`);
+      // 前瞻帽边界（时间帽 vs 次数帽判别形）：落窗命中（23 时）是每日第 14 拍——次数帽（如 3）
+      // 在多数起相下会误拒；48h 时间帽 ≥ 完整重 arm 周期（1 本地日）恒过。注：起相在 22-23
+      // 时段时首拍即落窗，判别力弱化（该 cron 相位性质，非闸缺陷），通过性恒成立不 flaky。
+      const zf8 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 9,10,11,12,13,14,15,16,17,18,19,20,21,23 * * *", batch: "前瞻边界" }) as { ok: boolean; data?: { rule_id: string }; error?: string };
+      ok(zf8.ok, `F4B-1 前瞻边界通过形：落窗命中在每日第 14 拍仍过（48h 时间帽≥完整周期——${zf8.ok ? "" : zf8.error}）`);
+      ok(zf8.ok && !!loadWakeupRules(fx.DATA).find((r) => r.id === zf8.data?.rule_id), "F4B-1b 相交形正常入队建链（arm 面不受闸影响）");
       // W1：抽方法对照——case release sub 走 releasePlanQueue 全链（S1 五 sub 行为零变面）
       savePlanQueue([
         ...enqueueItem([], { slug: "s2-w1a", title: "W1a", anchor: fx.ANCHOR, brief: "## 任务步骤\n1. 见 relay/src/org.ts:1。\n## 验收点\n- ok", gid: fx.gid, batch: "夜测" }, Date.now()).items,
