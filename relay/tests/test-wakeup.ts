@@ -24,7 +24,8 @@ import {
   mkPlanExecutor,
   type WakeupFacts, type WakeupRule, type WakeBatchItem, type WakeupPredicate,
 } from "../src/wakeup.js";
-import { armWakeupFromHttp, setWakeupService } from "../src/wakeup-api.js";
+import { armWakeupFromHttp, setWakeupService, clearWakeupServiceForTest } from "../src/wakeup-api.js";
+import { startServer } from "../src/ws-server.js";
 import { bridgeAlertEndpoint, pushBridgeAlert, pairedPhoneDevs } from "../src/cloud-push.js";
 import { parseBridgeAlert } from "../../expo-app/src/bridge-alert.js";
 import { parseAlertPayload, buildAlertFrame, createAlertLimiter } from "../../cloud-bridge/src/alert.js";
@@ -2058,6 +2059,59 @@ async function s2Main() {
   }
 }
 await s2Main();
+
+// ===== B2 组 DEV-178 池件②：/api/wakeup 未装配两态分诊（boot 装配窗 vs CCR_WAKEUP=0） =====
+// 真链路（startServer 真 HTTP 面）：①boot 窗态（env 未关＋登记空）②杀开关态（env=0＋
+// 登记空）两态 503 文案可区分（验收锚）；③装配后 200 正常应答（红线对照：未装配态
+// 照常应答不拒服务，装配闸/窗闸行为零变化）。env 与登记位用完还原，不渗其他组。
+{
+  const D2 = mkdtempSync(join(tmpdir(), "wakeup-bootexit-"));
+  const prevWakeup = process.env.CCR_WAKEUP;
+  const prevOrg = process.env.CCR_ORG_DIR;
+  const prevData = process.env.CCR_DATA_DIR;
+  const prevSweep = process.env.CCR_NO_DISPATCH_SWEEP;
+  const prevHeadless = process.env.CCR_NO_HEADLESS_SPAWN;
+  process.env.CCR_ORG_DIR = join(D2, "org");
+  process.env.CCR_DATA_DIR = D2;
+  process.env.CCR_NO_DISPATCH_SWEEP = "1";
+  process.env.CCR_NO_HEADLESS_SPAWN = "1";
+  process.env.CCR_NO_TITLE_GEN = "1";
+  delete process.env.CCR_WAKEUP; // 态①前提：杀开关未关
+  clearWakeupServiceForTest();
+  const cfgB2: RelayConfig = {
+    port: 19_100 + Math.floor(Math.random() * 800), token: "t-b2", tokenGenerated: false, defaultCwd: "",
+    model: "m", bridgeToken: "bt", dataDir: D2, cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
+  };
+  const busB2 = new EventBus();
+  const mgrB2 = new SessionManager(busB2, cfgB2);
+  const srv = startServer(busB2, mgrB2, cfgB2, {});
+  type WakeErr = { ok?: boolean; code?: string; error?: string };
+  const post = (body: string) =>
+    fetch(`http://127.0.0.1:${cfgB2.port}/api/wakeup?token=${cfgB2.token}`, { method: "POST", headers: { "content-type": "application/json" }, body })
+      .then(async (r) => ({ status: r.status, j: await r.json().catch(() => null) as WakeErr | null }));
+  try {
+    const a = await post('{"action":"list"}');
+    ok(a.status === 503 && a.j?.ok === false && a.j?.code === "wakeup_boot_pending" && !!a.j?.error?.includes("装配窗") && !(a.j.error ?? "").includes("CCR_WAKEUP=0"), `B2-1 boot 窗分诊：503+code/error 双明示（${a.status} ${a.j?.code}）`);
+    process.env.CCR_WAKEUP = "0"; // 态②：杀开关真关
+    const b = await post('{"action":"list"}');
+    ok(b.status === 503 && b.j?.code === "wakeup_disabled" && !!b.j?.error?.includes("CCR_WAKEUP=0"), `B2-2 杀开关分诊：503+常驻态明示（${b.status} ${b.j?.code}）`);
+    ok(a.j?.code !== b.j?.code && a.j?.error !== b.j?.error, "B2-3 两态 code+error 双区分（DEV-178 验收锚——不再共用一句误导文案）");
+    delete process.env.CCR_WAKEUP;
+    setWakeupService(new WakeupService({ dataDir: D2, push: async () => ({ delivered: true }), facts: () => FACTS, report: () => {} }));
+    const c = await post('{"action":"list"}');
+    ok(c.status === 200 && c.j?.ok === true, `B2-4 装配后正常应答 200（红线对照：装配位与本口解耦，${c.status}）`);
+  } finally {
+    if (prevWakeup === undefined) delete process.env.CCR_WAKEUP; else process.env.CCR_WAKEUP = prevWakeup;
+    if (prevOrg === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrg;
+    if (prevData === undefined) delete process.env.CCR_DATA_DIR; else process.env.CCR_DATA_DIR = prevData;
+    if (prevSweep === undefined) delete process.env.CCR_NO_DISPATCH_SWEEP; else process.env.CCR_NO_DISPATCH_SW = prevSweep;
+    if (prevHeadless === undefined) delete process.env.CCR_NO_HEADLESS_SPAWN; else process.env.CCR_NO_HEADLESS_SPAWN = prevHeadless;
+    clearWakeupServiceForTest();
+    await srv.close().catch(() => {});
+    rmSync(D2, { recursive: true, force: true });
+  }
+}
+
 for (const d of [...gDirs, ...zDirs]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
 
 console.log(`\nwakeup: ${pass} ok / ${fail} FAIL`);

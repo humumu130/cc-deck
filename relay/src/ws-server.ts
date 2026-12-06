@@ -1154,14 +1154,25 @@ export function startServer(
       return;
     }
     // T1 条件唤醒（DEV-43）：POST /api/wakeup——规则表 CRUD 口（arm/list/cancel），
-    // token 同 /api/notify 族（LAN 面）。谓词语义与 expires 兜底见 src/wakeup.ts；
-    // 服务未装配（唯一成因 CCR_WAKEUP=0——装配已解耦 patrol 闸，DEV-54；云桥禁用
-    // 只空挂外发腿不阻装配）回 503 不静默。
+    // token 同 /api/notify 族（LAN 面）。谓词语义与 expires 兜底见 src/wakeup.ts。
+    // 服务未装配回 503 不静默。DEV-178 池件②：未装配两态分诊——旧文案宣称「唯一成因
+    // CCR_WAKEUP=0」误导排障：装配已解耦 patrol 闸（DEV-54；云桥禁用只空挂外发腿不阻
+    // 装配），但装配序上 ws-server 起服先于 index.ts 装配块（wakeup-api.ts 头注释同
+    // 事实），boot 窗内打本口同样落此分支。按 env 分诊：CCR_WAKEUP=0=杀开关真关
+    //（常驻态，启用需清 env 重启）；否则=boot 装配窗（瞬态，稍候重试即好）。
+    // 可用性红线（DEV-178）：两态都照常应答本口（/health 不受此分支影响），不因
+    // 未装配拒绝服务——只分诊 code/error 文案，HTTP 状态维持 503 不变。
     if (url.pathname === "/api/wakeup") {
       if ((url.searchParams.get("token") ?? "") !== cfg.token) { res.writeHead(401).end("unauthorized"); return; }
       if (req.method !== "POST") { res.writeHead(405).end("method not allowed"); return; }
       const svc = getWakeupService();
-      if (!svc) { res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: "wakeup service not running" })); return; }
+      if (!svc) {
+        const notReady = process.env.CCR_WAKEUP === "0"
+          ? { ok: false as const, code: "wakeup_disabled", error: "wakeup service disabled: CCR_WAKEUP=0（杀开关关闭，常驻态——启用需清该 env 并重启 relay）" }
+          : { ok: false as const, code: "wakeup_boot_pending", error: "wakeup service not ready: relay 启动装配窗内（瞬态——稍候重试即可；杀开关未关，非禁用态）" };
+        res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify(notReady));
+        return;
+      }
       let body = "";
       req.on("data", (c: Buffer) => { body += c; if (body.length > 65536) req.destroy(); });
       req.on("end", () => {

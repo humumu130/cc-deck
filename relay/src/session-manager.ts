@@ -9402,7 +9402,9 @@ ${lines.join("\n")}
               const batch = str("batch");
               if (!batch) return { ok: false, error: "plan 须给 --batch <B>（放行批次——cron/quota 计划的载荷位）" };
               const svc = getWakeupService();
-              if (!svc) return { ok: false, error: "条件唤醒服务未装配（CCR_WAKEUP=0）——plan 不可用" };
+              // DEV-178 池件②同病面：未装配两态分诊（杀开关真关 vs boot 装配窗瞬态）——
+              // 旧「（CCR_WAKEUP=0）」静态括注在 boot 窗内误诊（与 /api/wakeup 503 同修）。
+              if (!svc) return { ok: false, error: process.env.CCR_WAKEUP === "0" ? "条件唤醒服务未装配（CCR_WAKEUP=0 杀开关关闭，常驻态）——plan 不可用" : "条件唤醒服务未装配（relay 启动装配窗内，瞬态——稍候重试，非 CCR_WAKEUP=0）——plan 暂不可用" };
               const wRaw = str("window");
               let window: { fromHour: number; toHour: number } | undefined;
               if (wRaw) {

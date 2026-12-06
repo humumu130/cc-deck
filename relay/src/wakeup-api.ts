@@ -10,6 +10,12 @@ export function setWakeupService(s: WakeupService): void {
   svc = s;
 }
 
+/** 测试缝：清登记回未装配态（DEV-178 池件②两态分诊断言用——生产零调用；
+ *  setWakeupService 只收非空实例，无法表达「回到 null」）。 */
+export function clearWakeupServiceForTest(): void {
+  svc = null;
+}
+
 export function getWakeupService(): WakeupService | null {
   return svc;
 }
