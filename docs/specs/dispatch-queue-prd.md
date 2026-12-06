@@ -54,7 +54,7 @@ org queue plan --cron "30 0 * * *" [--batch B]                                 #
 
 a. **手动**：`org queue release`（今日「夜间派发」口令的机器化）——按依赖拓扑+优先级+批次序，并行度 N（默认 4 席）。
 b. **定时窗口**：relay 侧 cron（patrol 家族挂点）——如每日 00:30 自动 release 第一批；**预授权挂接**（P81 体系：定时批挂预授权确认卡，用户睡前点一次=整夜自动派发合法化）。
-   - **计划链口径（实现注记，RR-4/F4 备案）**：计划链以 chainKey（`plan-cron:<batch>:<cron>`）去重存续，**改批名＝先撤旧链再重 plan**——chainKey 不辖更名，旧链悬空会续 fire 至宽限耗尽，与新名新链并行＝窗口期双放行；撤链=POST /api/wakeup `action=cancel`（rule_id 见 plan 响应）。入队闸（F4）：cron 命中与窗永不相交（如 `0 9 * * *` × 窗 22-8）的 plan 直接具名拒绝——防「每命中被窗闸拒放行、空转到 expires」的僵尸计划。
+   - **计划链口径（实现注记，RR-4/F4 备案）**：计划链以 chainKey（`plan-cron:<batch>:<cron>`）去重存续，**改批名＝先撤旧链再重 plan**——chainKey 不辖更名，旧链悬空会续 fire 至手动撤链（cron 链逐窗续命——重 arm 腿每窗重写 expiresAt＝下拍＋宽限，宽限逐窗递续不耗尽；relay 常开下无限空转），与新名新链并行＝窗口期双放行；撤链=POST /api/wakeup `action=cancel`（rule_id 见 plan 响应）。入队闸（F4）：cron 命中与窗永不相交（如 `0 9 * * *` × 窗 22-8）的 plan 直接具名拒绝——防「每命中被窗闸拒放行、逐窗空转」的僵尸计划（cron 重 arm 每窗续命，无 expires 自限）。
 c. **额度联动**（Q3）：额度探针（glm usage 查询链已有）——窗口恢复阈值触发 release；带 token_estimate 预算（「余量 Y 只派前 K 单」）。
 
 ## 6. 中断保护（自动快照）

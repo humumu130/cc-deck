@@ -797,7 +797,8 @@ export const SNAPSHOT_LOGS_LAN = {
 // ---------- F4（plan-zombie，DEV-170）：plan 入队校验 cron 命中落窗——拒僵尸计划 ----------
 // 病面：cron×窗永不相交（如 cron `0 9 * * *` + 窗 22-8）的 plan，规则链每命中都走执行器
 // 窗闸「拒放行不 return 续走重 arm」路径（mkPlanExecutor ①窗闸）＝永不放行、每命中空转
-// 一次、烧对账/patrol 检查，直到 expires 兜底才死。本闸只拦新 plan 入队（已在链旧规则
+// 一次、烧对账/patrol 检查；cron 重 arm 腿每窗无条件续命（expiresAt＝下拍＋宽限恒在
+// 未来），expires 永不耗尽——空转直到手动撤链，无自限性（DEV-177 措辞修正）。本闸只拦新 plan 入队（已在链旧规则
 // 不追溯、不做存量清洗）。红线：wakeup.ts 零触碰（wq-hygiene3 并行域）——窗判定式在此
 // 独立复刻，与执行器窗闸（半开 [from,to)、from>to 跨午夜回绕）逐字同式，test-wakeup
 // F4 组与 S2EX 执行器侧断言双侧对夹防两式漂移。
@@ -9439,7 +9440,7 @@ ${lines.join("\n")}
                   // 周期，论证见 cronHitsMeetWindow 头注）内至少一次命中落窗，否则具名拒绝
                   //（响亮指认 --cron/--window 参数组合；拒绝先于 arm＝不建僵尸链）。
                   if (!cronHitsMeetWindow(cron, at, window)) {
-                    return { ok: false, error: `cron 命中与窗永不相交——检查 --cron/--window: cron "${cron}" 的命中小时全在窗 ${window.fromHour}-${window.toHour} 外（未来 48h 前瞻零落窗命中——每命中都被执行器窗闸拒放行、空转到 expires 兜底＝僵尸计划），拒绝入队` };
+                    return { ok: false, error: `cron 命中与窗永不相交——检查 --cron/--window: cron "${cron}" 的命中小时全在窗 ${window.fromHour}-${window.toHour} 外（未来 48h 前瞻零落窗命中——每命中都被执行器窗闸拒放行、逐窗空转至手动撤链＝僵尸计划；cron 重 arm 每窗续命，expires 不兜底），拒绝入队` };
                   }
                   const rule = svc.arm({
                     predicate: { kind: "timer", at },

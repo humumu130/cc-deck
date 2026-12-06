@@ -1704,6 +1704,9 @@ async function s2Main() {
     ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60, window: { fromHour: 22, toHour: 8 } }) }, quotaFacts(50), localMs(12)).action === "wait", "S2Q-5 跨午夜窗 22→8：正午 12 点窗外→wait（白天备料不放行）");
     ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60 }) }, quotaFacts(50), localMs(12)).action === "fire", "S2Q-6 window 缺席恒真（正午也真——窗策略缺省在 plan 命令层，谓词层正交）");
     ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60, window: { fromHour: 8, toHour: 22 } }) }, quotaFacts(50), localMs(9)).action === "fire", "S2Q-7 顺向窗 8-22：9 点在窗内→fire（含跨午夜外另一形态）");
+    // anchor-winedge（DEV-177，#279 审查 P2-1）：谓词窗判定式 to 端边界锚——S2Q-4 的
+    // 23:30 是深窗内形，全组此前无 to 端锚（判定式 to 端改闭 h<=to 全组不红）。
+    ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60, window: { fromHour: 22, toHour: 8 } }) }, quotaFacts(50), localMs(8, 5)).action === "wait", "S2Q-8 跨午夜窗 22→8：08:05＝to 端外沿→wait（半开 to 不含——8 时不在 [22,24)∪[0,8)，pct 达标窗不进不放行）");
   }
 
   console.log("S2 arm 互斥闸（timer×triggerAfterMs）");
@@ -1938,7 +1941,7 @@ async function s2Main() {
       const realNow = Date.now;
       Date.now = () => noon;
       const quotaFacts = (): WakeupFacts => ({ ...EMPTY_FACTS, quota: { pct5h: 50 } });
-      const { svc, alive } = mkExecSvc(D, rep, { facts: quotaFacts, now: () => noon });
+      const { svc, rel, alive } = mkExecSvc(D, rep, { facts: quotaFacts, now: () => noon });
       alive.flag = true;
       svc.arm({ predicate: { kind: "quota_recovered", maxPct: 80 }, action: { kind: "queue-release", batch: "f2c", window: { fromHour: 22, toHour: 8 } }, title: "R-f2c", body: "b", createdBy: "s2r" });
       await svc.tick(); // 谓词无窗→fire；执行器窗闸拒（12 时不在 22-8）→SKIPPED＋重 arm（窗并入）
@@ -1948,6 +1951,17 @@ async function s2Main() {
       await svc.tick(); // 后继谓词窗外恒 false→不 fire 不 SKIPPED（循环面消）
       ok(rep.filter((l) => l.startsWith("EXECUTOR-SKIPPED")).length === 1 && loadWakeupRules(D).filter((r) => r.title === "R-f2c" && r.state === "fired").length === 1, "S2R-F2c-3 第二拍零 fire 零 SKIPPED（旧=窗外每拍 fire→SKIPPED→手机推送循环）");
       ok(succ?.state === "armed", "S2R-F2c-4 后继保持 armed（链不死——窗内自愈再放行）");
+      // anchor-winedge（DEV-177，#279 审查 P2-1）：执行器窗闸 to 端边界锚——F2c 组此前的
+      // 12 时是深窗外形（to 端改闭 h<=to 对 12 时仍窗外→全组不红，#279 互审变异 B 实锤
+      // 执行器侧 to 端全仓零锚）。08:05 恰落 to 端外沿：timer 谓词 fire（now 钉正午 ≥ at）
+      // →执行器闸 h=8 不在 [22,24)∪[0,8)→SKIPPED＋release 未调。复刻侧边界锚是 F4A-7
+      // （planHitHourInWindow），本锚为执行器侧独立锚——两式逐字同式靠双侧对夹防漂移。
+      const edge = new Date(2026, 5, 15, 8, 5, 0).getTime();
+      Date.now = () => edge;
+      svc.arm({ predicate: { kind: "timer", at: edge - 1_000 }, action: { kind: "queue-release", batch: "f2cb", window: { fromHour: 22, toHour: 8 } }, title: "R-f2cb", body: "b", createdBy: "s2r" });
+      await svc.tick(); // 08:05 fire→执行器窗闸 to 端外沿拒放行（拒放行不 return 续走 ONESHOT 退场）
+      ok(rep.some((l) => l.startsWith("EXECUTOR-SKIPPED") && l.includes("R-f2cb")), "S2R-F2c-5 08:05 fire × 窗 22-8：SKIPPED（to 端不含——8 时＝半开窗外沿，执行器侧独立锚非复刻侧 F4A-7）");
+      ok(rel.calls === 0, `S2R-F2c-6 releasePlanQueue 零调用（to 端外沿不放行——判定式 to 端改闭则本锚红，实得 ${rel.calls} 次）`);
       Date.now = realNow;
       rmSync(D, { recursive: true, force: true });
     }
