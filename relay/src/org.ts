@@ -1534,6 +1534,8 @@ if sys.argv[2]:
 if sys.argv[3]:
     if len(sys.argv[3]) > ${PLAN_BATCH_MAX}:
         print("batch 名过长（帽 ${PLAN_BATCH_MAX} 字，链键切片域防并链）: "+sys.argv[3][:24]+"…", file=sys.stderr); sys.exit(1)
+    if ":" in sys.argv[3]:
+        print("batch 名含 ':'（链键 plan-cron:<batch>:<cron> 以 ':' 为分隔符，跨批误报同批异写）——批名禁用冒号: "+sys.argv[3][:24]+"…", file=sys.stderr); sys.exit(1)
     d["batch"]=sys.argv[3]
 if sys.argv[4]: d["window"]=sys.argv[4]
 if sys.argv[5]:

@@ -3,6 +3,7 @@
 // 手边），HTTP 面经此单例取用——不把服务塞进 StartServerOptions（装配序：ws-server
 // 起在 patrol 之前，opts 传递时服务还不存在）。
 import type { ArmWakeupInput, HourWindow, WakeupAction, WakeupPredicate, WakeupService, WakeTarget } from "./wakeup.js";
+import { PLAN_BATCH_MAX } from "./org.js"; // numkey（DEV-183，池件②）：arm 面 rule_action.batch 长度帽单源（org.ts 头注权威——与 plan 面/CLI 物化面同口径；org 不依赖 wakeup 族，无环）
 
 let svc: WakeupService | null = null;
 
@@ -86,6 +87,9 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
     if (!boardId) return { ok: false, error: "children_done.boardId 必填（组 id）" };
     predicate = { kind: "children_done", boardId: boardId.slice(0, 64) };
   } else if (o.kind === "notification_pending") {
+    // numkey（DEV-183，池件①＝B 路 P3）：typeof 数值闸——Number(true)=1 类型穿透可穿
+    // 1..1000 整数闸（手搓 HTTP 直达；CLI 无此路径）。F11b 先例：先拒类型再谈值域。
+    if (typeof o.minCount !== "number") return { ok: false, error: `notification_pending.minCount 须为数值（typeof ${typeof o.minCount}——布尔/字符串经 Number() 强转可穿 1..1000 闸，拒类型混淆）` };
     const n = Number(o.minCount);
     if (!Number.isInteger(n) || n < 1 || n > 1000) return { ok: false, error: "notification_pending.minCount 须为 1..1000 整数" };
     predicate = { kind: "notification_pending", minCount: n };
@@ -109,12 +113,18 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
   } else if (o.kind === "timer") {
     // v8-M3-S2：one-shot 闹钟——at=epoch-ms 绝对时刻（正有限数；与 triggerAfterMs 互斥
     // 在下方统一闸——词表闸只管形状，互斥属语义）。
+    // numkey（DEV-183，池件①）：typeof 数值闸——Number(true)=1 类型穿透可穿正数闸落
+    // epoch 1ms 的 1970 幽灵闹钟（Math.floor(1)=1 合法形）；先拒类型再谈值域（F11b）。
+    if (typeof o.at !== "number") return { ok: false, error: `timer.at 须为数值（typeof ${typeof o.at}——布尔/字符串经 Number() 强转可穿正数闸，拒类型混淆）` };
     const at = Number(o.at);
     if (!Number.isFinite(at) || at <= 0) return { ok: false, error: "timer.at 须为 epoch-ms 毫秒时刻（正有限数）" };
     predicate = { kind: "timer", at: Math.floor(at) };
   } else if (o.kind === "quota_recovered") {
     // v8-M3-S2：额度恢复——maxPct=0..100 恢复阈值；window 可选（本地时区小时窗，缺省
     // 恒真——窗策略缺省在 plan 命令层，HTTP 高级用法可显式全窗）。
+    // numkey（DEV-183，池件①）：typeof 数值闸——Number(true)=1 类型穿透可穿 0..100 闸
+    //（B 路 P3 探针）；字符串形同拒（F6 数值面严格口径）。先拒类型再谈值域。
+    if (typeof o.maxPct !== "number") return { ok: false, error: `quota_recovered.maxPct 须为数值（typeof ${typeof o.maxPct}——布尔/字符串经 Number() 强转可穿 0..100 闸，拒类型混淆）` };
     const maxPct = Number(o.maxPct);
     if (!Number.isFinite(maxPct) || maxPct < 0 || maxPct > 100) return { ok: false, error: "quota_recovered.maxPct 须为 0..100 数值（pct5h 回落阈值）" };
     const w = parseHourWindow(o.window);
@@ -123,13 +133,24 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
   } else {
     return { ok: false, error: "predicate.kind 必须是 session_status|board_entry_status|children_done|notification_pending|pr_checks|timer|quota_recovered" };
   }
-  const numField = (v: unknown): number | undefined => {
-    const n = Number(v);
-    return Number.isFinite(n) && n >= 0 ? n : undefined;
+  // numkey（DEV-183，池件①）：numField 强转族收口——修前 Number() 把 true→1 合法化/
+  // "5000"→5000 强转/NaN·负数·null 静默吞为 undefined（防抖/兜底帽被无声抹掉＝显式给值
+  // 被当缺席）。显式给值须为非负有限真数，否则具名拒（absent=undefined 语义不变）；
+  // 返回 string=错误文案（parseHourWindow 同式，调用方判 typeof）。
+  const numField = (name: string, v: unknown): number | undefined | string => {
+    if (v === undefined) return undefined;
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return `${name} 须为非负有限数（typeof ${typeof v}——布尔/字符串经 Number() 强转可穿值域或被静默吞值，拒类型混淆）`;
+    return v;
   };
-  const triggerAfterMs = numField(p.triggerAfterMs);
-  const expiresInMs = numField(p.expiresInMs);
-  const expiresAt = numField(p.expiresAt);
+  const tAfter = numField("triggerAfterMs", p.triggerAfterMs);
+  if (typeof tAfter === "string") return { ok: false, error: tAfter };
+  const triggerAfterMs = tAfter;
+  const eIn = numField("expiresInMs", p.expiresInMs);
+  if (typeof eIn === "string") return { ok: false, error: eIn };
+  const expiresInMs = eIn;
+  const eAt = numField("expiresAt", p.expiresAt);
+  if (typeof eAt === "string") return { ok: false, error: eAt };
+  const expiresAt = eAt;
   // v8-M3-S2：timer 与 triggerAfterMs 互斥（HTTP 面早拒——service.arm 同闸双保险；
   // at 本身即时刻，误配反压合法触发）。
   if (predicate.kind === "timer" && triggerAfterMs !== undefined) {
@@ -154,11 +175,15 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
     if (!a || typeof a !== "object" || a.kind !== "queue-release") return { ok: false, error: "rule_action.kind 必须是 queue-release（词表起步单值——timer/quota fire 后的放行腿）" };
     const aBatch = typeof a.batch === "string" ? a.batch.trim() : "";
     if (a.batch !== undefined && !aBatch) return { ok: false, error: "rule_action.batch 须为非空串（放行批次）" };
+    // numkey（DEV-183，池件②＝B 路 P3-1）：>64 具名拒（PLAN_BATCH_MAX 单源——与 plan 面
+    // --batch 同口径）替代修前 slice(0,64) 静默截断：>64 手搓 arm 落「截断批名」规则，fire
+    // 时按截断名放行＝放错批；本批哲学响亮拒绝优于静默修正（cron 截断另案，见回执新发现）。
+    if (aBatch.length > PLAN_BATCH_MAX) return { ok: false, error: `rule_action.batch 过长: ${aBatch.length} 字（帽 ${PLAN_BATCH_MAX}——与 plan 面 --batch 同口径单源；fire 按截断名放错批，拒优于静默截断）` };
     const aCron = typeof a.cron === "string" ? a.cron.trim() : "";
     if (a.cron !== undefined && !aCron) return { ok: false, error: "rule_action.cron 须为非空 cron 表达式（fire 后重 arm 下一窗）" };
     const w = parseHourWindow(a.window);
     if (typeof w === "string") return { ok: false, error: `rule_action.${w}` };
-    action = { kind: "queue-release", ...(aBatch ? { batch: aBatch.slice(0, 64) } : {}), ...(aCron ? { cron: aCron.slice(0, 64) } : {}), ...(w ? { window: w } : {}) };
+    action = { kind: "queue-release", ...(aBatch ? { batch: aBatch } : {}), ...(aCron ? { cron: aCron.slice(0, 64) } : {}), ...(w ? { window: w } : {}) };
   }
   return {
     ok: true,

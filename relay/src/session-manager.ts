@@ -9409,6 +9409,14 @@ ${lines.join("\n")}
               // 发）。源头拒长批名（帽 64=PLAN_BATCH_MAX 单源，CLI 物化面同口径）：前缀 75 字＋
               // 常规 cron 远离 160 帽，切片域内前缀完整可辨。
               if (batch.length > PLAN_BATCH_MAX) return { ok: false, error: `--batch 过长: ${batch.length} 字（帽 ${PLAN_BATCH_MAX}——计划链键 plan-cron:<batch>:<cron> 须在 160 切片域内前缀可辨；长批名切片后跨 cron 静默并链）` };
+              // numkey（DEV-183，池件③＝B 路 P3-2）：batch 字符集闸拒 ':'——链键文法
+              // plan-cron:<batch>:<cron> 以 ':' 为分隔符且未转义：含 ':' 批名使 sib 前缀
+              // 比对跨批误报（B 路 C3 探针实锤：批 a:b 建链后 plan 批 a 被假指控「同批异写
+              // cron 链并行」，反向亦然）。主案=字符集闸（与长度闸同位同风格，键字面零变化
+              // ——备选键文法转义会改新键字面→旧链悬空，RR-3「键生成面零变化」同论证不取）；
+              // 闸位在 cron/quota 分支前＝批名一体规则（quota 形键 plan-quota:<batch> 虽无
+              // 分隔符歧义，plan 可放行批名统一禁 ':'，CLI 物化面同口径）。
+              if (batch.includes(":")) return { ok: false, error: `--batch 含 ':'（位置 ${batch.indexOf(":") + 1} 字起）: 批名禁用冒号——计划链键 plan-cron:<batch>:<cron> 以 ':' 为分隔符，含冒号批名使同批前缀比对跨批误报（假「同批异写」指控）；分隔符改用 '-' 或 '.' 等` };
               const svc = getWakeupService();
               // DEV-178 池件②同病面：未装配两态分诊（杀开关真关 vs boot 装配窗瞬态）——
               // 旧「（CCR_WAKEUP=0）」静态括注在 boot 窗内误诊（与 /api/wakeup 503 同修）。
@@ -9488,7 +9496,15 @@ ${lines.join("\n")}
                   const dupNote = dupCron !== undefined && dupCron !== cron ? `｜⚠ 链头 cron=${dupCron}≠请求 ${cron}（并链按链头 cron 执行；确认重复先撤旧链再重建）` : "";
                   return { ok: true, data: { rule_id: rule.id, at: ruleAt, expiresAt: rule.expiresAt, gid: rule.gid ?? "", window, hint: (ruleAt === at ? `下窗 ${new Date(at).toLocaleString("zh-CN", { hour12: false })}（fire 后自动重 arm 下下窗——计划存续=活规则链）` : `计划已在链上（链头下窗 ${new Date(ruleAt).toLocaleString("zh-CN", { hour12: false })}${dupNote ? "——去重命中" : "——同批同 cron 不重复建链"}）`) + dupNote + sibNote } };
                 }
+                // numkey（DEV-183，池件①＝B 路 P3）：typeof 数值闸——Number(true)=1 类型穿透
+                // 可穿 0..100 闸（手搓 HTTP/WS 直达 orgAction；CLI 物化面 py int() 已拦非数值
+                // 形）。F11b 先例：先拒类型再谈值域（口径同 --expires-hours）。连带病：类型
+                // 穿透建链后，后续同批真数值形并链按穿透旧值执行（红线 TY1e2 实测）。
+                if (p.quota !== undefined && typeof p.quota !== "number") return { ok: false, error: `--quota 须为数值（typeof ${typeof p.quota}——布尔/字符串经 Number() 强转可穿 0..100 闸，拒类型混淆）` };
                 if (quotaPct === undefined || !Number.isFinite(quotaPct) || quotaPct < 0 || quotaPct > 100) return { ok: false, error: "--quota 须为 0..100 数值（pct5h 回落阈值）" };
+                // numkey（DEV-183，池件①）：--flap-ms 同病同闸（Number(true)=1 穿非负闸落
+                // 1ms 假防抖＝防自反失效；字符串形同拒——数值面严格）。
+                if (p.flap_ms !== undefined && typeof p.flap_ms !== "number") return { ok: false, error: `--flap-ms 须为数值（typeof ${typeof p.flap_ms}——布尔/字符串经 Number() 强转可穿非负闸，拒类型混淆）` };
                 const flapMs = p.flap_ms !== undefined ? Number(p.flap_ms) : PLAN_FLAP_DEFAULT_MS;
                 if (!Number.isFinite(flapMs) || flapMs < 0) return { ok: false, error: "--flap-ms 须为非负毫秒（防抖窗——防「正在恢复途中 arm 即满足」自反噪声）" };
                 const rule = svc.arm({
