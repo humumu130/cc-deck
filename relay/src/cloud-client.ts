@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { connect as tcpConnect } from "node:net"; // DEV-205：退避期桥口 TCP probe（快路径事件源）
 import { homedir } from "node:os";
 import { monitorEventLoopDelay } from "node:perf_hooks"; // B2③（DEV-107）：事件循环滞胀实测直方图
 import { appendLinkEvent } from "./link-quality.js"; // [W-LINKQUALITY] 段②遥测（家 Mac↔CF 桥生命周期记账）
@@ -210,6 +211,9 @@ export class CloudClient {
   private lqDropReason = "";
   private stopped = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  // DEV-205（DEV-198 P2-1 转产）：退避等待期 TCP probe 快路径——见 startProbe
+  private probeTimer: ReturnType<typeof setTimeout> | null = null;
+  private probeBusy = false;
   private lastRecv = 0;
   private lastPingAt = 0;
   // #146 应用层端到端心跳：协议层 ping/pong 被 CF edge 代答（控制帧不透传），后段
@@ -416,6 +420,7 @@ export class CloudClient {
   }
   private connect(): void {
     if (this.stopped) return;
+    this.stopProbe(); // DEV-205：任何 connect（定时器到点/探测唤醒/手动 reconnect）都终结探测链
     let ws: WebSocket;
     try {
       ws = new WebSocket(this.bridgeUrl());
@@ -424,6 +429,7 @@ export class CloudClient {
       console.log(`[cloud] bridge connect throw: ${err instanceof Error ? err.message : err}, retry in ${this.delayMs}ms`);
       this.timer = setTimeout(() => this.connect(), this.delayMs);
       this.delayMs = Math.min(this.delayMs * 2, 15_000) /* [W-LINKQUALITY] 提速②：封顶 30→15s（断连风暴防护由 hookloop 限频兜底，退避长尾是「重连慢」主源之二） */;
+      this.startProbe(); // DEV-205：退避等待期照常探路（构造抛多为配置异常，探测目标解析不出会自让路）
       try { appendLinkEvent(this.cfg.dataDir, { ts: Date.now(), src: "bridge", kind: "retry-fail", reason: ("construct-throw: " + String(err instanceof Error ? err.message : err)).slice(0, 120) }); } catch { /* 遥测尽力而为 */ }
       return;
     }
@@ -521,6 +527,7 @@ export class CloudClient {
         this.ws = null;
         this.timer = setTimeout(() => this.connect(), this.delayMs);
         this.delayMs = Math.min(this.delayMs * 2, 15_000) /* [W-LINKQUALITY] 提速②：断线重试封顶同 15s */;
+        this.startProbe(); // DEV-205：退避等待期 TCP probe——通路恢复即提前唤醒 connect
         // [W-LINKQUALITY] 段②记账：drop（断因优先 lqDropReason——boot-guard 等；否则
         // ws-close）+存活时长
         try {
@@ -531,6 +538,72 @@ export class CloudClient {
         } catch { /* 遥测尽力而为 */ }
       }
     });
+  }
+
+  // DEV-205（DEV-198 S3-R1 回执 P2-1 转产）：relay 腿网络恢复事件驱动快路径。
+  // 根因：CloudClient 重连纯定时退避 1→2→4→8→15s 封顶，长空窗断联（refused 8s 级）
+  // 恢复点落在退避长尾——harness 实测 6992/7017/7020ms，超「恢复 ≤5s」承诺线；手机腿
+  // 有 A1 对等件（expo-app store.ts NetInfo 连通翻真→清退避直连），relay 腿（无头守护
+  // 进程，无 NetInfo 类事件源）此前缺位。补齐口径＝把「网络恢复」变成事件：退避等待期
+  // 对桥 host:port 周期 TCP probe（缺省 1s 档，CCR_CLOUD_PROBE_MS 可调），三次握手
+  // 即通 → 提前唤醒 connect，恢复压回 ~1s 级。
+  // 不变量（防抖动风暴）：probe 只做「提前唤醒」，绝不改退避档位——delayMs 的置 1000
+  // 只在 ws open（真链路建立）处，翻倍只在失败处，本块零触碰；探测失败（拒连/DNS 悬/
+  // 超时）静默复探不产日志噪音——退避原节奏照跑，probe 快路径失效即回到修前行为。
+  // 黑洞形态注意（harness S1B 实测面）：黑洞代理会 accept 新连接但不转发，TCP probe
+  // 会「假阳」提前唤醒——被唤醒的 connect 悬在 CONNECTING 由既有 15s bootGuard 掐掉
+  // 走统一 close→重连，节奏 ≈ 修前封顶档（bootGuard 15s 一轮），无风暴放大；且真恢复
+  // 时在途握手直接复活，S1B 恢复只会更快。
+  private probeTarget(): { host: string; port: number } | null {
+    try {
+      const u = new URL(this.url ?? this.cfg.cloudUrl);
+      if (!u.hostname) return null;
+      const port = Number(u.port) || (u.protocol === "wss:" ? 443 : 80);
+      return { host: u.hostname, port };
+    } catch {
+      return null; // URL 解析不出（配置异常）——探测自让路，退避原样
+    }
+  }
+  private startProbe(): void {
+    if (this.probeBusy || this.stopped) return; // 单飞：close 重入/多路唤起不叠链
+    const target = this.probeTarget();
+    if (!target) return;
+    this.probeBusy = true;
+    const probeMs = Number(process.env.CCR_CLOUD_PROBE_MS) > 0 ? Number(process.env.CCR_CLOUD_PROBE_MS) : 1_000;
+    const tick = (): void => {
+      this.probeTimer = null;
+      if (this.stopped || this.ws !== null) { this.probeBusy = false; return; } // 已在连/已收工——探测让位
+      const sock = tcpConnect({ host: target.host, port: target.port });
+      let settled = false;
+      const done = (reachable: boolean): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(kill);
+        try { sock.destroy(); } catch { /* 已关 */ }
+        // stopProbe 残拍分诊：close()（stopped）／connect() 已接管（ws 在场）——链就此终结，
+        // 不再排下一探（防 stopProbe 后在飞探针复活链条）
+        if (this.stopped || this.ws !== null) { this.probeBusy = false; return; }
+        if (reachable) {
+          this.probeBusy = false;
+          if (this.timer) { clearTimeout(this.timer); this.timer = null; } // 只取消未触发的退避拍，档位语义不动
+          console.log(`[cloud] bridge probe ok (${target.host}:${target.port}), reconnecting early (backoff ${this.delayMs}ms skipped)`);
+          this.connect();
+          return;
+        }
+        // 静默复探：拒连/超时＝通路未恢复，属退避期常态，不产日志噪音
+        this.probeTimer = setTimeout(tick, probeMs);
+        this.probeTimer.unref?.();
+      };
+      const kill = setTimeout(() => done(false), 2_000); // 整体看门狗：DNS 悬/丢包型黑洞兜底，防探针挂死叠仓
+      sock.once("connect", () => done(true));
+      sock.once("error", () => done(false));
+    };
+    this.probeTimer = setTimeout(tick, probeMs); // 首探不抢 close 同拍：断点刚失败，1s 后再探
+    this.probeTimer.unref?.();
+  }
+  private stopProbe(): void {
+    if (this.probeTimer) { clearTimeout(this.probeTimer); this.probeTimer = null; }
+    this.probeBusy = false;
   }
 
   // 出站链路心跳：10s 协议层 ping 保活 NAT 映射；无任何回包说明对端/路径已死
@@ -1535,6 +1608,7 @@ export class CloudClient {
     this.stopped = true;
     this.unsubscribe();
     if (this.timer) clearTimeout(this.timer);
+    this.stopProbe(); // DEV-205：探测链随实例收口（残拍分诊见 startProbe.done）
     if (this.hbTimer) clearInterval(this.hbTimer);
     if (this.acctDiscTimer) clearInterval(this.acctDiscTimer);
     if (this.lagTimer) clearInterval(this.lagTimer); // B2③：滞胀探针随实例收口
