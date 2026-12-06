@@ -101,7 +101,7 @@ import {
 // v8-M1（E1/E3/S1）：wakeup 期望账三面——arm/cancel 参数纯函数＋S1 判据＋唤醒卡注入
 // 载荷类型；服务单例经 wakeup-api 登记（index.ts 装配，CCR_WAKEUP=0 时缺席＝三面全退
 // 化为现状，回滚位）。
-import { evaluateS1Convergence, expectationArmParams, envMs, partitionWakeBatch, CHAIN_KEY_MAX, type S1Coverage, type WakeBatchItem } from "./wakeup.js"; // plan-gate（DEV-176）：CHAIN_KEY_MAX=RR-3 sib 扫描切片域单源（与存侧 newWakeupRule 同帽——导出于 wakeup.ts RR-2 注）
+import { evaluateS1Convergence, expectationArmParams, envMs, partitionWakeBatch, CHAIN_KEY_MAX, planCronChainBatchDefect, type S1Coverage, type WakeBatchItem } from "./wakeup.js"; // plan-gate（DEV-176）：CHAIN_KEY_MAX=RR-3 sib 扫描切片域单源（与存侧 newWakeupRule 同帽——导出于 wakeup.ts RR-2 注）；colonchain（DEV-193）：planCronChainBatchDefect=sib 扫描坏键过滤单源（boot 清扫腿同源——wakeup.ts 头注）
 import { getWakeupService } from "./wakeup-api.js";
 // M12-7 验收回写读面（acceptance.ts 零依赖本文件，无环）：收单判定+单读+待填汇总+目录锚
 import { acceptanceClosure, acceptanceDir, listAcceptances, loadAcceptance } from "./acceptance.js";
@@ -9486,7 +9486,13 @@ ${lines.join("\n")}
                   // 收口）②排除键永不等（刚 arm 的链被误报为并行异写链）。与存侧同帽＝比对域一致。
                   const cronKey = `plan-cron:${batch}:${cron}`.slice(0, CHAIN_KEY_MAX);
                   const sibPrefix = `plan-cron:${batch}:`.slice(0, CHAIN_KEY_MAX);
-                  const sib = svc.list().find((r) => !!r.chainKey && r.chainKey.startsWith(sibPrefix) && r.chainKey !== cronKey);
+                  // colonchain（DEV-193，DEV-189 P3-1 残余）：sib 扫描剔除 ':' 批名坏键——坏键
+                  // （charset 闸 DEV-183 前遗留的 plan-cron:a:b:* 形）startsWith 任意前缀批的
+                  // sibPrefix＝跨批假「同批异写」指控源；构造上坏键的批名段≠任何净批名，剔除
+                  // 即比对域收口（与上方 CHAIN_KEY_MAX 切片同族）。启动侧处置（清扫出局＋告警）
+                  // 在 wakeup.ts quarantineColonChainsOnBoot——本过滤是消费侧兜底：boot 窗内/
+                  // 盘上手改的坏链未及清扫时 sib 披露已不假阳性。
+                  const sib = svc.list().find((r) => !!r.chainKey && r.chainKey.startsWith(sibPrefix) && r.chainKey !== cronKey && planCronChainBatchDefect(r.chainKey) === undefined);
                   const sibNote = sib ? `｜⚠ 同批异写 cron 链并行：现行链键 ${sib.chainKey}（键按字面比对——同义异写不去重＝双链双放行；确认重复先撤旧链再重建）` : "";
                   // plan-gate（DEV-176，池件① 配套）：去重态 cron 对照披露——切片域内同键去重
                   // 命中（长 cron 前缀并链形）时链头 action.cron 与请求字面可不一致，旧 hint 假称
