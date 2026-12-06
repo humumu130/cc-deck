@@ -993,6 +993,9 @@ set -euo pipefail
 # 冲刺 F-09：CCR_DATA_DIR/CCR_PORT/CCR_TOKEN 环境覆盖（沙盒/多实例隔离）。
 # Leader 会话由 relay spawn，经 childEnv 继承 relay 的 CCR_* —— 沙盒 relay 拉起的
 # Leader 调本 CLI 自动打到沙盒；生产无这些 env 时行为与旧版逐字节一致。
+# 出口码（DEV-178 池件③）：0=服务端 ok:true；2=服务端 ok:false（stderr 附 error 原文，
+# stdout 仍透传响应体）；3=响应非 JSON；网络/curl 层失败=curl 原码（拒连 7/超时 28 等）；
+# 前置闸（用法/token 缺失等）=1。脚本消费方按 exit 码判成败，不再需要解析响应体。
 data="\${CCR_DATA_DIR:-\$HOME/.cc-deck/data}"
 token="\${CCR_TOKEN:-\$(cat "\$data/token" 2>/dev/null || true)}"
 [ -z "$token" ] && { echo "未找到 token（\$data/token 或环境变量 CCR_TOKEN，relay 未初始化？）" >&2; exit 1; }
@@ -1586,7 +1589,32 @@ except Exception:
   echo "xmsg 在途（state=\${state:-pending} msg_id=\$mid，25s 窗口未到终态——稍后可再查：org 分诊侧留 msg_id）"; exit 4
 fi
 
-exec curl -sS --max-time 25 -X POST "http://127.0.0.1:\${port}/api/org?token=\${token}" -H 'content-type: application/json' --data-binary "$body"
+# —— DEV-178 池件③：通用尾响应体 ok 字段映射 exit 码（服务端 ok:false 不再伪装成功）——
+# stdout 恒原样透传响应体（stdout 消费方零破坏——leader-harvest 判 '"ok":true' 在
+# stdout、不看 exit 码）；exit 0=ok:true / 2=ok:false（stderr 追加服务端 error 原文）/
+# 3=响应非 JSON（网关错页等）；curl 网络层失败（拒连 7/超时 28）exit 码经 set -e
+# 原码直通维持非 0。exec 撤换为捕获执行：curl 参数与 URL 逐字节不变，仅多一步
+# 响应体判定（脚本消费方只看 exit 码不再误判成功）。
+resp="$(curl -sS --max-time 25 -X POST "http://127.0.0.1:\${port}/api/org?token=\${token}" -H 'content-type: application/json' --data-binary "$body")"
+printf '%s' "$resp"
+verdict="$(printf '%s' "$resp" | python3 -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    print("nonjson"); raise SystemExit(0)
+if not isinstance(d, dict):
+    print("nonjson"); raise SystemExit(0)
+if d.get("ok"):
+    print("ok"); raise SystemExit(0)
+print("deny")
+e = d.get("error")
+sys.stderr.write("org: 服务端 ok:false——" + str(e) + "\\n" if e is not None else "org: 服务端 ok:false（无 error 字段）\\n")
+')"
+case "$verdict" in
+  ok) exit 0 ;;
+  deny) exit 2 ;;
+  *) printf 'org: 响应非 JSON（服务端异常或网关错页）：%s\\n' "$(printf '%s' "$resp" | head -c 200)" >&2; exit 3 ;;
+esac
 `;
 
 // 物化 ~/.cc-deck/bin/org（内容比对幂等；CCR_ORG_BIN_DIR 显式改落点便于测试，
