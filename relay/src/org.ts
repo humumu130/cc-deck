@@ -946,6 +946,20 @@ export function hasDispatchEvent(id: string, event: string, dir?: string): boole
  * 切片后前缀不可辨＝跨 cron 静默并链（#280 互审 P2-1 探针实锤）。帽取 64：前缀
  * plan-cron: + 64 + : = 75 字，常规 cron 远离 160 帽，切片域内前缀完整可辨。 */
 export const PLAN_BATCH_MAX = 64;
+
+/** DEV-197 件②（DEV-193 回执 P3）：plan 批名 ':' 禁用判定（单源函数）——计划链键
+ * plan-cron:<batch>:<cron> 以 ':' 为分隔符且未转义，含 ':' 批名使 sib 前缀比对跨批
+ * 误报（DEV-183 池件③ B 路 C3 探针实锤：批 a:b 建链后 plan 批 a 被假指控「同批异写
+ * cron 链并行」）。消费面：session-manager plan sub（--batch）与 wakeup-api HTTP arm
+ * （rule_action.batch）——两 TS 面共引本函数防三面漂移；CLI 物化面是独立 bash 模板
+ * （ORG_CLI_TEMPLATE 内嵌 python 同判定，模板本性不可 import——模板内注释锚互指）。
+ * 返回 null=合法；非 null=拒绝理由（不含面前缀，调用方拼 --batch / rule_action.batch
+ * 头——plan 面文案字节不变，S2PC-CS1 既有锚零漂移）。 */
+export function planBatchColonDeny(batch: string): string | null {
+  const i = batch.indexOf(":");
+  if (i < 0) return null;
+  return `含 ':'（位置 ${i + 1} 字起）: 批名禁用冒号——计划链键 plan-cron:<batch>:<cron> 以 ':' 为分隔符，含冒号批名使同批前缀比对跨批误报（假「同批异写」指控）；分隔符改用 '-' 或 '.' 等`;
+}
 const ORG_CLI_TEMPLATE = `#!/bin/bash
 # 矩阵式团队分诊 CLI（#26 M2，设计稿 docs/v8-team-matrix.html v3.1 §4）：
 # Leader 会话内的分诊指令通道——POST /api/org（token 鉴权循 deliver 先例）。
@@ -1666,7 +1680,8 @@ export function ensureOrgCli(): string | null {
 // 每会话开始）覆盖 relay 在册会话；本段覆盖「用户项目目录直接开的任意 CLI 会话」的
 // 可发现性——那些会话不经过 relay，只有读用户家 CLAUDE.md 一条通道。幂等 MARKER
 // 追加（org CLAUDE.md 种子同机制）；CCR_ORG_DIR 覆盖态=测试沙盒不碰用户家
-//（ensureOrgCli 同口径）。失败静默（尽力而为的广播面，丢了下轮启动补）。
+//（ensureOrgCli 同口径）；CCR_DATA_DIR 隔离态同不碰用户家（DEV-197 件①——跳过＋
+// once 告警，见函数内注释）。失败静默（尽力而为的广播面，丢了下轮启动补）。
 export const USER_CLAUDE_BROADCAST_MARKER = "## cc-deck 团队上下文（org 广播段）";
 const USER_CLAUDE_BROADCAST_SECTION = `${USER_CLAUDE_BROADCAST_MARKER}
 
@@ -1675,8 +1690,24 @@ const USER_CLAUDE_BROADCAST_SECTION = `${USER_CLAUDE_BROADCAST_MARKER}
 \`org log-append "<做了什么>"\` 补录台账。单会话内子任务自理，无需接入。
 （本段由 cc-deck 自动维护，可删除；删除后下次 relay 启动不重写——仅启动时补一次。）`;
 
+let userClaudeBroadcastSkipBannerShown = false;
 export function ensureUserClaudeBroadcast(): boolean {
   if (process.env.CCR_ORG_DIR || process.env.CCR_ORG_BIN_DIR) return false; // 测试沙盒：不碰用户家
+  // DEV-197 件①（DEV-192 回执 P3-新①）：CCR_DATA_DIR 隔离态（isDataDirIsolated 同口径，
+  // orgDir/ensureOrgCli 联动族）跳过＋once 告警——修前跳过条件只认 CCR_ORG_DIR/
+  // CCR_ORG_BIN_DIR，CCR_DATA_DIR-only 沙盒 relay 在未种子机器（无 marker）上写真用户
+  // ~/.claude/CLAUDE.md 广播段。取舍＝跳过而非 ensureOrgCli 的随沙盒走（#288）：广播段
+  // 唯一消费通道是真用户家文件（不经 relay 的用户 CLI 会话只读 $HOME/.claude/CLAUDE.md），
+  // 写 <CCR_DATA_DIR>/… 无任何读者=死字节，且 marker 双落点会把种子状态分叉；种子归属
+  // 机器级生产实例，隔离实例不代机器发言——生产 relay 启动时自补（尽力而为语义本就
+  // 「丢了下轮启动补」）。once 告警防热路径刷屏（orgDir 横幅同式）。
+  if (isDataDirIsolated()) {
+    if (!userClaudeBroadcastSkipBannerShown) {
+      userClaudeBroadcastSkipBannerShown = true;
+      console.log("[org] CCR_DATA_DIR 隔离：跳过用户家 ~/.claude/CLAUDE.md org 广播段种子（隔离实例不代机器发言；生产 relay 启动时自补）");
+    }
+    return false;
+  }
   try {
     const home = homedir();
     const marker = join(home, ".claude", ".cc-deck-org-broadcast-seeded");

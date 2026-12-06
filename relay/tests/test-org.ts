@@ -1,14 +1,15 @@
 // #26 矩阵式 M1 —— org.ts 单元测试：orgDir 覆盖 / 锚读写 / CLAUDE.md 幂等种子 / 台账追加与回读
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, chmodSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, chmodSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import {
   orgDir, ensureOrgDir, ensureOrgClaudeMd, ORG_CLAUDE_MD_SEED, ORG_CLAUDE_MD_M2_MARKER,
   ORG_CLAUDE_MD_M2P1_MARKER, ORG_CLAUDE_MD_M2P1_SECTION,
   readOrgAnchor, writeOrgAnchor, clearOrgAnchor,
   appendDispatch, readDispatchLog, dispatchLogPath, type DispatchEntry, type OrgAnchor,
-  ensureOrgCli,
+  ensureOrgCli, ensureUserClaudeBroadcast, USER_CLAUDE_BROADCAST_MARKER, planBatchColonDeny,
 } from "../src/org.js";
 
 let pass = 0;
@@ -384,6 +385,76 @@ console.log("ensureOrgCli 沙盒隔离闸（DEV-192）:");
   try { rmSync(prodHome, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
   try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
   try { rmSync(explicitDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+}
+
+// ---------- DEV-197 件①：ensureUserClaudeBroadcast 隔离对齐（CCR_DATA_DIR-only 禁写真用户家） ----------
+// 修前红锚（DEV-192 回执 P3-新①）：跳过条件只认 CCR_ORG_DIR||CCR_ORG_BIN_DIR，不认
+// isDataDirIsolated()——CCR_DATA_DIR-only 沙盒 relay 在未种子机器（无 marker）上写真
+// 用户 ~/.claude/CLAUDE.md 广播段。生产位全程零接触：HOME 覆写到 mkdtemp 替身家，
+// 「用户家」＝替身家内路径（os.homedir() 读 $HOME）。处置口径＝跳过＋once 告警（非
+// ensureOrgCli 的随沙盒走——广播段唯一消费通道是真用户家文件，写沙盒=死字节）。
+console.log("ensureUserClaudeBroadcast 隔离闸（DEV-197 件①）:");
+{
+  const prevHome = process.env.HOME;
+  const prevData = process.env.CCR_DATA_DIR;
+  const prevOrgDir = process.env.CCR_ORG_DIR;
+  const prevBin = process.env.CCR_ORG_BIN_DIR;
+  const standin = mkdtempSync(join(tmpdir(), "ccr-org-bcast-home-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "ccr-org-bcast-data-"));
+  const standinMd = join(standin, ".claude", "CLAUDE.md");
+  const standinMarker = join(standin, ".claude", ".cc-deck-org-broadcast-seeded");
+  mkdirSync(join(standin, ".claude"), { recursive: true });
+  writeFileSync(standinMd, "用户既有内容\n", "utf-8");
+  const mtimeBefore = statSync(standinMd).mtimeMs;
+  process.env.HOME = standin; // os.homedir() 读 $HOME——用户家随替身家走（真家零接触）
+  process.env.CCR_DATA_DIR = dataDir;
+  delete process.env.CCR_ORG_DIR;
+  delete process.env.CCR_ORG_BIN_DIR;
+  const r1 = ensureUserClaudeBroadcast();
+  assert(readFileSync(standinMd, "utf-8") === "用户既有内容\n", "① CCR_DATA_DIR-only 隔离态：替身 ~/.claude/CLAUDE.md 零触碰（字节不变——修前红：广播段被追加）");
+  assert(!existsSync(standinMarker), "② 隔离态不落种子 marker（修前红：marker 被写入）");
+  assert(r1 === false, `③ 隔离态返回 false（跳过不种子——实得 ${r1}）`);
+  // 已种子形态（marker 在场）行为不变：隔离分支与其早退等价（均 false 零写），锚死语义
+  writeFileSync(standinMarker, "123", "utf-8");
+  const mtimeBefore2 = statSync(standinMd).mtimeMs;
+  assert(ensureUserClaudeBroadcast() === false && statSync(standinMd).mtimeMs === mtimeBefore2, "④ 已种子形态（marker 在场）零写动作不变（早退口径不动）");
+  rmSync(standinMarker, { force: true });
+  // 正常形态对照：CCR_DATA_DIR 未设 → 非隔离，种子正常落替身家（隔离闸不误伤生产形态）
+  delete process.env.CCR_DATA_DIR;
+  const r2 = ensureUserClaudeBroadcast();
+  assert(r2 === true && readFileSync(standinMd, "utf-8").includes(USER_CLAUDE_BROADCAST_MARKER), "⑤ 非隔离正常形态仍正常种子（广播段落替身家——生产形态不误伤）");
+  assert(existsSync(standinMarker), "⑥ 正常形态种子 marker 落盘");
+  // 显式形态对照：CCR_ORG_DIR / CCR_ORG_BIN_DIR 在场仍跳过（既有口径零改动——与 CCR_DATA_DIR 并存时同）
+  writeFileSync(standinMd, "用户既有内容\n", "utf-8");
+  rmSync(standinMarker, { force: true });
+  const mtimeBefore3 = statSync(standinMd).mtimeMs;
+  process.env.CCR_DATA_DIR = dataDir;
+  process.env.CCR_ORG_DIR = join(dataDir, "org-x");
+  assert(ensureUserClaudeBroadcast() === false && statSync(standinMd).mtimeMs === mtimeBefore3, "⑦ CCR_ORG_DIR 覆盖态仍跳过（零写——原口径不动）");
+  delete process.env.CCR_ORG_DIR;
+  process.env.CCR_ORG_BIN_DIR = join(dataDir, "bin", "org");
+  assert(ensureUserClaudeBroadcast() === false && statSync(standinMd).mtimeMs === mtimeBefore3, "⑧ CCR_ORG_BIN_DIR 显式形态仍跳过（零写——原口径不动）");
+  // 还原（后续段零波及）
+  if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+  if (prevData === undefined) delete process.env.CCR_DATA_DIR; else process.env.CCR_DATA_DIR = prevData;
+  if (prevOrgDir === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrgDir;
+  if (prevBin === undefined) delete process.env.CCR_ORG_BIN_DIR; else process.env.CCR_ORG_BIN_DIR = prevBin;
+  try { rmSync(standin, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+  try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+}
+
+// ---------- DEV-197 件②：planBatchColonDeny 单源判定（plan 面 --batch 与 HTTP arm rule_action.batch 同源） ----------
+console.log("planBatchColonDeny 批名字符集单源（DEV-197 件②）:");
+{
+  const d1 = planBatchColonDeny("a:b");
+  assert(d1 !== null && d1.includes("含 ':'") && d1.includes("位置 2 字起"), `① 拒 ':' 批名且位置具名（实得 ${JSON.stringify(d1?.slice(0, 24))}）`);
+  assert(planBatchColonDeny("a-b.c_1") === null && planBatchColonDeny("") === null, "② 合法批名（'-'/'.'/'_'）与空串过闸返回 null");
+  // 单源锚：plan 面 / HTTP arm 面 consume 同一函数（改判定只动 org.ts 一处——防三面漂移）
+  const srcDir = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
+  const smSrc = readFileSync(join(srcDir, "session-manager.ts"), "utf-8");
+  assert(smSrc.includes("planBatchColonDeny(batch)"), "③ plan 面（session-manager --batch）消费同一判定函数（单源不漂移）");
+  const waSrc = readFileSync(join(srcDir, "wakeup-api.ts"), "utf-8");
+  assert(waSrc.includes("planBatchColonDeny(aBatch)"), "④ HTTP arm 面（wakeup-api rule_action.batch）消费同一判定函数");
 }
 
 // ---------- 收尾 ----------

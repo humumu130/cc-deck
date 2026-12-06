@@ -43,6 +43,7 @@ import {
   clearDutyAppoint, readAppointRejected, readDutyAppoint, recordAppointRejected, readPmLastApproved, recordPmLastApproved, registerDispatchTerminalHook, setDutyAppoint, setDispatchClosedHook,
   appendDutyFeedPending, takeDutyFeedPending, restoreDutyFeedPending, // [W-DUTYWIRE] 值守唤醒 pending 队列（空窗期事件不丢，claim/回活补投；R1 restore=投递失败批量重入队口）
   PLAN_BATCH_MAX, // plan-gate（DEV-176，池件①）：queue plan --batch 长度帽单源（CLI 物化面同口径——常量权威在 org.ts 头注）
+  planBatchColonDeny, // DEV-197 件②：--batch ':' 字符集判定单源（wakeup-api arm 面共引同一函数，防三面漂移——org.ts 头注权威）
 } from "./org.js";
 import { projectBoard, clearBoardProjectionCache } from "./board-projection.js"; // W-BOARDV2（1111 用户定调「查表即真相」）：看板读时投影（黑板事件链→泳道）
 import { chainBaseSlug, findContCard, harvestKeyOf } from "./board-recon.js"; // W-CARDLIFE-R2：slug 锚（同链前代卡寻址——pr-report MERGED 闭链）；W-ORPHANCARD 刀一/刀二（chainBaseSlug 基族扩展+findContCard 续跑复用）
@@ -9416,7 +9417,10 @@ ${lines.join("\n")}
               // ——备选键文法转义会改新键字面→旧链悬空，RR-3「键生成面零变化」同论证不取）；
               // 闸位在 cron/quota 分支前＝批名一体规则（quota 形键 plan-quota:<batch> 虽无
               // 分隔符歧义，plan 可放行批名统一禁 ':'，CLI 物化面同口径）。
-              if (batch.includes(":")) return { ok: false, error: `--batch 含 ':'（位置 ${batch.indexOf(":") + 1} 字起）: 批名禁用冒号——计划链键 plan-cron:<batch>:<cron> 以 ':' 为分隔符，含冒号批名使同批前缀比对跨批误报（假「同批异写」指控）；分隔符改用 '-' 或 '.' 等` };
+              // DEV-197 件②：判定单源化=planBatchColonDeny（org.ts）——wakeup-api HTTP arm
+              // 面 rule_action.batch 修前不闸字符集，本处改引同一函数，改判定只动 org.ts 一处。
+              const colonDeny = planBatchColonDeny(batch);
+              if (colonDeny) return { ok: false, error: `--batch ${colonDeny}` };
               const svc = getWakeupService();
               // DEV-178 池件②同病面：未装配两态分诊（杀开关真关 vs boot 装配窗瞬态）——
               // 旧「（CCR_WAKEUP=0）」静态括注在 boot 窗内误诊（与 /api/wakeup 503 同修）。

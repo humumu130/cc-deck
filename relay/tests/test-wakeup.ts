@@ -565,6 +565,14 @@ console.log("H 组 HTTP 载荷校验");
   ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, rule_action: { kind: "queue-release", batch: "臂".repeat(65) } }).ok, "H11 rule_action.batch 65 字拒（池件②——与 plan 面 --batch 同口径单源）");
   const h64 = armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, rule_action: { kind: "queue-release", batch: "臂".repeat(64) } });
   ok(h64.ok && h64.rule?.action?.kind === "queue-release" && h64.rule.action.batch === "臂".repeat(64), "H11b rule_action.batch 64 字（边界）过且不截断（闸只拒超限不静默修正）");
+  // DEV-197 件②（DEV-193 回执 P3）：arm 面 rule_action.batch 字符集闸——修前只闸长度不闸
+  // 字符集，':' 批名可经手搓 HTTP arm 落规则（plan 面/CLI 物化面已闸，#285；fire 腿与
+  // plan 链共用键文法 plan-cron:<batch>:<cron>，跨面不闸=同批名绕行落库）。判定单源=
+  // planBatchColonDeny（org.ts），与 plan 面 --batch 同函数。
+  const hcolon = armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, rule_action: { kind: "queue-release", batch: "a:b" } });
+  ok(!hcolon.ok && !!hcolon.error?.includes("rule_action.batch 含 ':'"), `H12 rule_action.batch 含 ':' 拒（字符集闸与 plan 面同口径单源——${(hcolon.error ?? "").slice(0, 36)}）`);
+  const hlegal = armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, rule_action: { kind: "queue-release", batch: "a-b.c_1" } });
+  ok(hlegal.ok && hlegal.rule?.action?.batch === "a-b.c_1", "H12b 合法批名（'-'/'.'/'_' 分隔符形）不受字符集闸影响（闸只拒 ':' 不收紧合法域）");
 }
 
 console.log("M 组 装配面（DEV-54 解耦锚）");

@@ -3,7 +3,7 @@
 // 手边），HTTP 面经此单例取用——不把服务塞进 StartServerOptions（装配序：ws-server
 // 起在 patrol 之前，opts 传递时服务还不存在）。
 import type { ArmWakeupInput, HourWindow, WakeupAction, WakeupPredicate, WakeupService, WakeTarget } from "./wakeup.js";
-import { PLAN_BATCH_MAX } from "./org.js"; // numkey（DEV-183，池件②）：arm 面 rule_action.batch 长度帽单源（org.ts 头注权威——与 plan 面/CLI 物化面同口径；org 不依赖 wakeup 族，无环）
+import { PLAN_BATCH_MAX, planBatchColonDeny } from "./org.js"; // numkey（DEV-183，池件②）：arm 面 rule_action.batch 长度帽单源（org.ts 头注权威——与 plan 面/CLI 物化面同口径；org 不依赖 wakeup 族，无环）。planBatchColonDeny=DEV-197 件②字符集闸同源（arm/plan 两 TS 面共引，防三面漂移）
 
 let svc: WakeupService | null = null;
 
@@ -179,6 +179,12 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
     // --batch 同口径）替代修前 slice(0,64) 静默截断：>64 手搓 arm 落「截断批名」规则，fire
     // 时按截断名放行＝放错批；本批哲学响亮拒绝优于静默修正（cron 截断另案，见回执新发现）。
     if (aBatch.length > PLAN_BATCH_MAX) return { ok: false, error: `rule_action.batch 过长: ${aBatch.length} 字（帽 ${PLAN_BATCH_MAX}——与 plan 面 --batch 同口径单源；fire 按截断名放错批，拒优于静默截断）` };
+    // DEV-197 件②（DEV-193 回执 P3）：batch 字符集闸——修前只闸长度不闸字符集，':' 批名
+    // 可经手搓 HTTP arm 落规则（plan 面/CLI 物化面已闸，DEV-183/#285）：fire 腿与 plan 链
+    // 共用键文法 plan-cron:<batch>:<cron>，跨面不闸=同批名绕行落库后 sib 前缀比对跨批
+    // 误报。判定单源=planBatchColonDeny（与 plan 面 --batch 同函数同文案域）。
+    const aColon = planBatchColonDeny(aBatch);
+    if (aColon) return { ok: false, error: `rule_action.batch ${aColon}（与 plan 面 --batch 同口径单源——fire 腿与 plan 链共用键文法）` };
     const aCron = typeof a.cron === "string" ? a.cron.trim() : "";
     if (a.cron !== undefined && !aCron) return { ok: false, error: "rule_action.cron 须为非空 cron 表达式（fire 后重 arm 下一窗）" };
     const w = parseHourWindow(a.window);
