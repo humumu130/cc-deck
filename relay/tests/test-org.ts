@@ -457,6 +457,51 @@ console.log("planBatchColonDeny 批名字符集单源（DEV-197 件②）:");
   assert(waSrc.includes("planBatchColonDeny(aBatch)"), "④ HTTP arm 面（wakeup-api rule_action.batch）消费同一判定函数");
 }
 
+
+// ---------- hygiene2（DEV-200 件①）：ensureOrgCli 缺省分支测试硬闸镜像 ----------
+// DEV-195 反方 P3-①：orgDir 缺省分支（org.ts :136）有 assertTestNotTouchingProd
+//（DL-P1-9），同 env 下 ensureOrgCli 缺省分支（非隔离、无 CCR_ORG_DIR/CCR_ORG_BIN_DIR）
+// 静默物化生产位 ~/.cc-deck/bin/org——测试语境无钉形态仍敞开。补镜像后锚两态：
+//   ①抛闸态：test-* runner × 替身生产家（data 标记在场＝productionDataPresent 真）
+//     × 缺省形态 → 抛错拒跑且零写动作（fail-fast 先于 mkdir/write——真生产位全程
+//     零接触，HOME 覆写替身家）；
+//   ②静默态：替身家空壳（无数据标记，CI runner 自建家同构）→ 硬闸静默、缺省物化
+//     照常落替身家（既有钉档/空壳形态零扰动）。
+console.log("ensureOrgCli 缺省分支测试硬闸镜像（DEV-200 件①）:");
+{
+  const prevHome = process.env.HOME;
+  const prevData = process.env.CCR_DATA_DIR;
+  const prevOrgDir = process.env.CCR_ORG_DIR;
+  const prevBin = process.env.CCR_ORG_BIN_DIR;
+  const prevExempt = process.env.CCR_TEST_PROD_DATA_OK;
+  // ① 抛闸态：替身生产家带数据标记 + 缺省形态（三无：CCR_DATA_DIR/CCR_ORG_DIR/CCR_ORG_BIN_DIR）
+  const gateHome = mkdtempSync(join(tmpdir(), "ccr-orgcli-gate-"));
+  mkdirSync(join(gateHome, ".cc-deck", "data"), { recursive: true });
+  writeFileSync(join(gateHome, ".cc-deck", "data", "cc-deck.sqlite3"), "PROD-DATA-MARKER", "utf-8");
+  process.env.HOME = gateHome; // os.homedir() 读 $HOME——生产位随替身家走（真生产位零接触）
+  delete process.env.CCR_DATA_DIR;
+  delete process.env.CCR_ORG_DIR;
+  delete process.env.CCR_ORG_BIN_DIR;
+  delete process.env.CCR_TEST_PROD_DATA_OK;
+  const thrown = (() => { try { ensureOrgCli(); return null; } catch (e) { return e instanceof Error ? e.message : String(e); } })();
+  assert(thrown !== null && thrown.includes("ensureOrgCli") && thrown.includes("测试进程解析"), `① 测试语境缺省形态抛闸拒跑（orgDir :136 同款镜像；实得 ${thrown ? thrown.slice(0, 60) : "未抛——静默物化生产位"}）`);
+  assert(!existsSync(join(gateHome, ".cc-deck", "bin")), "①-b 抛闸不带写动作（bin 零物化——fail-fast 先于 mkdirSync/writeFileSync）");
+  // ② 静默态：替身家空壳（无数据标记）→ 硬闸静默，缺省物化照常（CI/钉档形态零扰动）
+  const shellHome = mkdtempSync(join(tmpdir(), "ccr-orgcli-shell-"));
+  process.env.HOME = shellHome;
+  const cli = ensureOrgCli();
+  assert(cli === join(shellHome, ".cc-deck", "bin", "org"), `② 空壳替身家硬闸静默、缺省物化照常（实得 ${cli}）`);
+  assert(!!cli && readFileSync(cli, "utf-8").includes("矩阵式团队分诊 CLI"), "②-b 物化出真模板（合法形态不受扰——P1-1 返修口径：空壳家不是生产数据）");
+  // 还原（后续段零波及）
+  if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+  if (prevData === undefined) delete process.env.CCR_DATA_DIR; else process.env.CCR_DATA_DIR = prevData;
+  if (prevOrgDir === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrgDir;
+  if (prevBin === undefined) delete process.env.CCR_ORG_BIN_DIR; else process.env.CCR_ORG_BIN_DIR = prevBin;
+  if (prevExempt === undefined) delete process.env.CCR_TEST_PROD_DATA_OK; else process.env.CCR_TEST_PROD_DATA_OK = prevExempt;
+  try { rmSync(gateHome, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+  try { rmSync(shellHome, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+}
+
 // ---------- 收尾 ----------
 rmSync(dir, { recursive: true, force: true });
 console.log(`\n${fail === 0 ? "PASS" : "FAIL"}: ${pass} passed, ${fail} failed`);

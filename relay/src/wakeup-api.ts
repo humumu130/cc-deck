@@ -29,6 +29,12 @@ const BOARD_STATUSES = new Set(["planned", "backlog", "claimed", "submitted", "r
 const WAKE_TARGETS = new Set(["pm", "user", "both"]);
 // v8-M3-S3：pr_checks expect 词表（与台账 pr_state 词表对齐子集，三值起步——防幽灵键）
 const PR_CHECKS_EXPECTS = new Set(["ci_red", "merge_conflict", "merged"]);
+// hygiene2（DEV-200 件②＝DEV-197 回执 P4-①）：rule_action.cron 长度帽——修前
+// slice(0,64) 静默截断的历史帽显式化，超长具名拒（#290 batch 闸同哲学：拒优于静默
+// 修正）。截断形 cron 落规则表，fire 后 nextRunAt 按截断形投影下一窗且重 arm 永续
+// 携带（wakeup.ts 执行器）＝错窗计划；≤64（含 64 边界）零扰动。cron 无跨面共享口径
+//（batch 有 plan 面 --batch 才做 PLAN_BATCH_MAX 单源），本帽只属 HTTP arm 面，不导出。
+const RULE_ACTION_CRON_MAX = 64;
 
 /** v8-M3-S2：小时窗载荷校验（0-23 整数对、from≠to——半开 [from,to) 下 from===to 为空窗
  *  拒收防「以为设了窗」的幽灵规则；from>to 跨午夜合法如 22→8）。返回 undefined=载荷缺席、
@@ -177,7 +183,8 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
     if (a.batch !== undefined && !aBatch) return { ok: false, error: "rule_action.batch 须为非空串（放行批次）" };
     // numkey（DEV-183，池件②＝B 路 P3-1）：>64 具名拒（PLAN_BATCH_MAX 单源——与 plan 面
     // --batch 同口径）替代修前 slice(0,64) 静默截断：>64 手搓 arm 落「截断批名」规则，fire
-    // 时按截断名放行＝放错批；本批哲学响亮拒绝优于静默修正（cron 截断另案，见回执新发现）。
+    // 时按截断名放行＝放错批；本批哲学响亮拒绝优于静默修正（cron 截断另案已收口＝下方
+    // cron 闸，DEV-200 件②）。
     if (aBatch.length > PLAN_BATCH_MAX) return { ok: false, error: `rule_action.batch 过长: ${aBatch.length} 字（帽 ${PLAN_BATCH_MAX}——与 plan 面 --batch 同口径单源；fire 按截断名放错批，拒优于静默截断）` };
     // DEV-197 件②（DEV-193 回执 P3）：batch 字符集闸——修前只闸长度不闸字符集，':' 批名
     // 可经手搓 HTTP arm 落规则（plan 面/CLI 物化面已闸，DEV-183/#285）：fire 腿与 plan 链
@@ -187,9 +194,12 @@ export function armWakeupFromHttp(p: Record<string, unknown>): { ok: boolean; ru
     if (aColon) return { ok: false, error: `rule_action.batch ${aColon}（与 plan 面 --batch 同口径单源——fire 腿与 plan 链共用键文法）` };
     const aCron = typeof a.cron === "string" ? a.cron.trim() : "";
     if (a.cron !== undefined && !aCron) return { ok: false, error: "rule_action.cron 须为非空 cron 表达式（fire 后重 arm 下一窗）" };
+    // hygiene2（DEV-200 件②）：>64 具名拒替代修前 slice(0,64) 静默截断（batch 闸
+    // 注释自认的「cron 截断另案」即此）——截断形落表 fire 后按截断形重 arm＝错窗计划。
+    if (aCron.length > RULE_ACTION_CRON_MAX) return { ok: false, error: `rule_action.cron 过长: ${aCron.length} 字（帽 ${RULE_ACTION_CRON_MAX}——fire 后按截断形重 arm＝错窗计划，拒优于静默截断）` };
     const w = parseHourWindow(a.window);
     if (typeof w === "string") return { ok: false, error: `rule_action.${w}` };
-    action = { kind: "queue-release", ...(aBatch ? { batch: aBatch } : {}), ...(aCron ? { cron: aCron.slice(0, 64) } : {}), ...(w ? { window: w } : {}) };
+    action = { kind: "queue-release", ...(aBatch ? { batch: aBatch } : {}), ...(aCron ? { cron: aCron } : {}), ...(w ? { window: w } : {}) };
   }
   return {
     ok: true,

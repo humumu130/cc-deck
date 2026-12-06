@@ -1656,7 +1656,13 @@ export function ensureOrgCli(): string | null {
       console.log(`[org] CCR_DATA_DIR 隔离：org CLI 物化随 data 目录走 → ${target}（显式 CCR_ORG_BIN_DIR 可覆盖）`);
     }
   } else {
-    target = join(homedir(), ".cc-deck", "bin", "org");
+    const prod = join(homedir(), ".cc-deck", "bin", "org");
+    // hygiene2（DEV-200 件①＝DEV-195 反方 P3-①）：缺省物化=生产 bin——测试语境拒跑，
+    // orgDir 缺省分支同款镜像（DL-P1-9 四条件闸：test-* runner × 生产数据在场 × 落
+    // 生产家 × 未豁免才抛；生产 relay 入口非 test-* 永不触发，零扰动）。抛在 try 外
+    // ——fail-fast 直达调用方，不落「物化失败返回 null」的静默桶（那是 IO 失败语义）。
+    assertTestNotTouchingProd("ensureOrgCli", prod);
+    target = prod;
   }
   if (!target) return null;
   try {
