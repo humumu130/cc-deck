@@ -21,7 +21,7 @@ import { randomUUID } from "node:crypto";
 import {
   evaluateWakeup, loadWakeupRules, saveWakeupRules, newWakeupRule, WakeupService,
   evaluateS1Convergence, expectationArmParams, EXPECT_RULE_CREATED_BY, envMs, envCount, partitionWakeBatch,
-  mkPlanExecutor,
+  mkPlanExecutor, planCronChainBatchDefect,
   type WakeupFacts, type WakeupRule, type WakeBatchItem, type WakeupPredicate,
 } from "../src/wakeup.js";
 import { armWakeupFromHttp, setWakeupService, clearWakeupServiceForTest } from "../src/wakeup-api.js";
@@ -1957,6 +1957,22 @@ async function s2Main() {
       const after = loadPlanQueue();
       ok(rel.ok && rel.data?.released === 2 && rel.data?.skipped === 0 && rel.data?.failed === 0, `S2W-1 orgAction release sub→releasePlanQueue 全链（released=${rel.data?.released}——抽方法纯重构零行为变更）`);
       ok(after.find((x) => x.slug === "s2-w1a")?.status === "dispatched" && after.find((x) => x.slug === "s2-w1b")?.status === "dispatched", "S2W-2 双单 dispatched 落队列（同锚双 gid 单批放行——r-fix 终态随方法走）");
+      // colonchain（DEV-193，DEV-189 P3-1 残余）：plan 面 sib 扫描坏键过滤——预置 ':' 存量链
+      //（arm 面已被上方 S2PC-CS1 闸断，saveWakeupRules 物化闸前遗留盘态）后 plan 批 a：
+      // 修前 sibPrefix=plan-cron:a: 假命中坏键 → hint 假「同批异写」；修后消费侧过滤＋
+      // 启动侧清扫（quarantineColonChainsOnBoot）双防线。
+      const qzKey = "plan-cron:a:b:*/5 * * * *";
+      saveWakeupRules(fx.DATA, [
+        ...loadWakeupRules(fx.DATA),
+        newWakeupRule({ predicate: { kind: "timer", at: Date.now() + 3_600_000 }, action: { kind: "queue-release", batch: "a:b", cron: "*/5 * * * *" }, chainKey: qzKey, title: "存量坏链", body: "b", createdBy: "v8-plan" }),
+      ]);
+      const qa = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "*/7 * * * *", batch: "a" }) as { ok: boolean; data?: { hint?: string; rule_id: string }; error?: string };
+      ok(qa.ok && !(qa.data?.hint ?? "").includes("同批异写"), `S2QZ-P1 坏链在场 plan 批 a 无假「同批异写」（消费侧过滤——修前 sibPrefix plan-cron:a: 假命中坏键；实得 hint=${((qa.data?.hint ?? JSON.stringify(qa.error)) as string).slice(0, 40)}…）`);
+      svc.quarantineColonChainsOnBoot();
+      ok(!loadWakeupRules(fx.DATA).some((r) => r.chainKey === qzKey && r.state === "armed"), "S2QZ-P2 启动侧清扫出局（armed 面摘除——链亡不重 arm、tick 不再评估）");
+      const qa2 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "*/7 * * * *", batch: "a" }) as { ok: boolean; data?: { hint?: string; rule_id: string }; error?: string };
+      ok(qa2.ok && qa2.data?.rule_id === qa.data?.rule_id && !(qa2.data?.hint ?? "").includes("同批异写"), `S2QZ-P3 清扫后真同批比对恢复（重 plan 去重命中同链头 ${qa.data?.rule_id}——hint 干净）`);
+      ok(!!loadWakeupRules(fx.DATA).find((r) => r.id === qa.data?.rule_id && r.state === "armed" && r.chainKey === "plan-cron:a:*/7 * * * *"), "S2QZ-P4 批 a 净链 armed 在位（RR-3 sib 面只剩真同批——坏键不可见）");
     } finally {
       setWakeupService(null as unknown as WakeupService);
       fx.cleanup();
@@ -2150,6 +2166,77 @@ async function s2Main() {
       const succ = loadWakeupRules(D).find((r) => r.state === "armed" && r.chainKey === "plan-cron:ckt:*/5 * * * *");
       ok(!!succ && succ.predicate.kind === "timer", "S2R-CK-5 重 arm 后继透传链键（对账补跑去重位成立——F1 幂等链闭合）");
       rmSync(D, { recursive: true, force: true });
+    }
+
+    console.log("  colonchain（DEV-193，DEV-189 P3-1 残余）：plan-cron ':' 存量链 load 侧防线");
+    {
+      // DEV-189 复现配方：预置 chainKey plan-cron:a:b:* 规则（charset 闸 DEV-183 前 arm 的
+      // 存量形——arm 面已被 S2PC-CS1 闸断，saveWakeupRules 直接物化盘态=闸前遗留等价构造）。
+      const badKey = "plan-cron:a:b:*/5 * * * *";
+      const mkLegacy = (over: Partial<WakeupRule> = {}): WakeupRule => ({
+        ...newWakeupRule({ predicate: { kind: "timer", at: Date.now() + 3_600_000 }, action: { kind: "queue-release", batch: "a:b", cron: "*/5 * * * *" }, chainKey: badKey, title: "存量坏链", body: "b", createdBy: "v8-plan" }),
+        ...over,
+      });
+      // —— 纯函数面（坏形判定三态＋污染源实锤）
+      ok(planCronChainBatchDefect(badKey) === "a:b", "S2QZ-1a 坏形判定：批名段 a:b 提取（余段 lastIndexOf ':' 分隔——cron 词表 `*`/数字/a-b/a,b 无冒号，末分隔符前即批名）");
+      ok(planCronChainBatchDefect("plan-cron:净批:*/5 * * * *") === undefined, "S2QZ-1b 净键放行（单分隔符合法形零误报）");
+      ok(planCronChainBatchDefect("plan-quota:a:b") === undefined && planCronChainBatchDefect("plan-cron:无段") === undefined, "S2QZ-1c 非 plan-cron 键／缺分隔符残形零辖（quota 形无前缀比对面；残形无 sib 污染面）");
+      ok(badKey.startsWith("plan-cron:a:"), "S2QZ-1d 污染源实锤（坏键 startsWith 批 a 的 sib 前缀 plan-cron:a:——修前 plan 批 a 假「同批异写」的比对源）");
+      // —— 清扫执行（armed 活链＋fired 残骸两态辖；terminal 残骸/净链零扰动）
+      const D = mkdtempSync(join(tmpdir(), "ccr-s2qz-"));
+      const rep: string[] = [];
+      const audit: string[] = [];
+      const rel = { calls: 0 };
+      const holder: { svc?: WakeupService } = {};
+      const svc = new WakeupService({
+        dataDir: D, push: async () => ({ delivered: true }), facts: () => EMPTY_FACTS,
+        report: (l) => rep.push(l), reconcileAudit: (l) => audit.push(l),
+        executor: mkPlanExecutor({
+          releasePlanQueue: () => { rel.calls++; return { ok: true, data: { released: 0, failed: 0, skipped: 0 } }; },
+          batchAlive: () => true, report: (l) => rep.push(l), svc: () => holder.svc!,
+        }),
+      });
+      holder.svc = svc;
+      saveWakeupRules(D, [
+        mkLegacy(),
+        mkLegacy({ id: "wk-qz-debris", state: "fired", firedAt: Date.now() - 60_000, firedReason: "predicate" }), // 残骸（actionDoneAt 缺席）
+        mkLegacy({ id: "wk-qz-done", state: "fired", firedAt: Date.now() - 60_000, firedReason: "predicate", actionDoneAt: Date.now() - 30_000 }), // terminal 残骸
+        newWakeupRule({ predicate: { kind: "timer", at: Date.now() + 3_600_000 }, action: { kind: "queue-release", batch: "净批", cron: "*/5 * * * *" }, chainKey: "plan-cron:净批:*/5 * * * *", title: "净链", body: "b", createdBy: "v8-plan" }),
+      ]);
+      const hits = svc.quarantineColonChainsOnBoot();
+      ok(hits.length === 2, `S2QZ-2a 清扫辖 armed 活链＋fired 残骸两态（terminal 残骸不辖——实得 ${hits.length}）`);
+      const live = loadWakeupRules(D).find((r) => r.title === "存量坏链" && r.id !== "wk-qz-debris" && r.id !== "wk-qz-done");
+      ok(live?.state === "expired" && live?.firedAt !== undefined && live?.firedReason === undefined, "S2QZ-2b 活链清扫=cancel 签名终态（expired＋firedAt＋firedReason 缺席——无外发、必达扫描跳过永不重发）");
+      ok(loadWakeupRules(D).find((r) => r.id === "wk-qz-debris")?.state === "expired", "S2QZ-2c fired 残骸同清扫（reconcileFiredOnBoot 同形判据——先清防补跑腿 executor 以旧键重 arm 复活）");
+      const doneRow = loadWakeupRules(D).find((r) => r.id === "wk-qz-done");
+      ok(doneRow?.state === "fired" && doneRow?.actionDoneAt !== undefined, "S2QZ-2d terminal 残骸零扰动（已记 actionDoneAt 无复活面——惰性留档）");
+      ok(loadWakeupRules(D).find((r) => r.title === "净链")?.state === "armed", "S2QZ-2e 净链零误伤（armed 照旧——过滤只认 ':' 坏形）");
+      const qline = rep.find((l) => l.startsWith("QUARANTINED-COLONCHAIN"));
+      ok(!!qline && qline.includes(badKey) && qline.includes("org queue plan"), `S2QZ-3a 具名告警（含 chainKey 原文＋修复动作指针——实得=${(qline ?? "无").slice(0, 60)}…）`);
+      ok(audit.some((l) => l.startsWith("boot-quarantine 2 条")), "S2QZ-3b 审计帧落账（boot 处置族复用 reconcileAudit 通道——事件流可检索归因）");
+      // —— 幂等＋链亡核验
+      ok(svc.quarantineColonChainsOnBoot().length === 0 && rep.filter((l) => l.startsWith("QUARANTINED")).length === 1, "S2QZ-4 二次清扫零命中零噪声（幂等不循环）");
+      await svc.tick();
+      ok(rel.calls === 0 && !loadWakeupRules(D).some((r) => r.chainKey === badKey && r.state === "armed"), `S2QZ-5 清扫后 tick 零 fire 零 executor（链亡不重 arm——实得 executor ${rel.calls} 次）`);
+      ok(!svc.list().some((r) => r.chainKey === badKey), "S2QZ-6 svc.list() armed 面摘除（plan 面 RR-3 sib 扫描数据源——真同批比对恢复）");
+      // —— start() 全链序核验：清扫先于对账（残骸补跑不复活旧键）
+      const D2 = mkdtempSync(join(tmpdir(), "ccr-s2qz-boot-"));
+      saveWakeupRules(D2, [mkLegacy({ id: "wk-qz-boot", state: "fired", firedAt: Date.now() - 60_000, firedReason: "predicate" })]);
+      const repB: string[] = [];
+      const relB = { calls: 0 };
+      const holderB: { svc?: WakeupService } = {};
+      const svcB = new WakeupService({
+        dataDir: D2, push: async () => ({ delivered: true }), facts: () => EMPTY_FACTS, report: (l) => repB.push(l),
+        executor: mkPlanExecutor({ releasePlanQueue: () => { relB.calls++; return { ok: true, data: { released: 0, failed: 0, skipped: 0 } }; }, batchAlive: () => true, report: (l) => repB.push(l), svc: () => holderB.svc! }),
+      });
+      holderB.svc = svcB;
+      svcB.start(); // 真 boot 腿（quarantine→reconcile 序）
+      svcB.stop();
+      ok(loadWakeupRules(D2).find((r) => r.id === "wk-qz-boot")?.state === "expired", "S2QZ-7a start() 全链：清扫腿先于对账腿（残骸被清=expired——对账 filter 只辖 fired）");
+      ok(relB.calls === 0 && !loadWakeupRules(D2).some((r) => r.state === "armed" && r.chainKey === badKey), "S2QZ-7b 对账补跑不复活（executor 零调用＋盘上零 armed 旧键后继——修前对账先跑会以旧键重 arm 复活 ':' 链）");
+      ok(repB.some((l) => l.startsWith("QUARANTINED-COLONCHAIN")), "S2QZ-7c boot 告警落报告行（真 start() 链路非直调）");
+      rmSync(D, { recursive: true, force: true });
+      rmSync(D2, { recursive: true, force: true });
     }
 
     console.log("  F12 EXECUTED 失败括注语境（wq-hygiene3——修前括注错安窗闸）");

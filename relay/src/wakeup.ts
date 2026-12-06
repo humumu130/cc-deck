@@ -93,6 +93,23 @@ export interface HourWindow { fromHour: number; toHour: number }
  *  session-manager；批闸收口后长 cron 仍可构造 >160 键，披露域须与存侧同切片）。 */
 export const CHAIN_KEY_MAX = 160;
 
+/** colonchain（DEV-193，DEV-189 P3-1 残余）：plan-cron 链键坏形判定＋批名段提取——
+ *  键文法 plan-cron:<batch>:<cron> 两段以 ':' 分隔且段内均无 ':'（batch=DEV-183 字符集闸
+ *  保障；cron=parseCronField 词表——`*`、数字、`a-b` 区间、`a,b` 列表、步进形——天然无
+ *  冒号），故分隔符=余段最后一个 ':'，其前的批名段含 ':' 即 charset 闸前 arm 的存量坏链。
+ *  返回坏批名段（truthy=坏形），干净 plan-cron 键／非 plan-cron 键（quota 形无前缀比对
+ *  面）／缺 ':' 的残形键（无分隔符即无 sib 前缀污染面，不辖）一律 undefined。消费方：
+ *  plan 面 RR-3 sib 扫描过滤（session-manager——坏键 startsWith 任意前缀批的 sibPrefix
+ *  ＝跨批假「同批异写」源）＋本侧 boot 清扫腿 quarantineColonChainsOnBoot（单源两用）。 */
+export function planCronChainBatchDefect(chainKey: string): string | undefined {
+  if (!chainKey.startsWith("plan-cron:")) return undefined;
+  const rest = chainKey.slice("plan-cron:".length);
+  const sep = rest.lastIndexOf(":");
+  if (sep <= 0) return undefined;
+  const batchSeg = rest.slice(0, sep);
+  return batchSeg.includes(":") ? batchSeg : undefined;
+}
+
 /** v8-M3-S2：执行器动作腿——fire 后要执行的动作（对象非扁平串：kind 词表起步单值
  *  queue-release；batch/cron/window 是重 arm 与窗闸的载荷位，扁平串装不下）。
  *  消费挂点=tick 内 dirty 落盘后（P2-1 先落盘再外发）、E4 注入腿之前——E4 三闸
@@ -512,9 +529,10 @@ export interface WakeupServiceOptions {
    *  ＝零动作（纯谓词规则行为不变）。装配同 wake 腿注入模式（index.ts 经 mkPlanExecutor）。 */
   executor?: (rule: WakeupRule) => void;
   /** v8-M3-S2 r-fix（F1，t-841671fc）：启动对账审计钩子——崩溃窗残骸补跑动作有声
-   *  （RECONCILED-* 审计帧先行于补跑——事件流/镜像账可检索归因）。服务层无审计通道，
-   *  回调注入同 executor/wake 腿装配模式（index.ts 接 mgr.emitChainAudit）；缺席=
-   *  仅报告行（测试/独立装配形态）。 */
+   *  （RECONCILED-* 审计帧先行于补跑——事件流/镜像账可检索归因）。colonchain（DEV-193）：
+   *  boot 清扫腿（quarantineColonChainsOnBoot）复用同通道（boot 处置族单审计口，不另立
+   *  平行钩子）。服务层无审计通道，回调注入同 executor/wake 腿装配模式（index.ts 接
+   *  mgr.emitChainAudit）；缺席=仅报告行（测试/独立装配形态）。 */
   reconcileAudit?: (line: string) => void;
 }
 
@@ -536,6 +554,7 @@ export class WakeupService {
     if (this.timer) return;
     const ms = this.opts.checkMs ?? envMs("CCR_WAKEUP_CHECK_MS", 30_000);
     if (ms <= 0) return; // 0=显式关（P3-4：负数已回落缺省，不再误当「关」处理）
+    this.quarantineColonChainsOnBoot(); // colonchain（DEV-193）：load 侧防线先行——':' 批名存量链清扫出局，防下方对账补跑腿 executor 以旧键重 arm 复活
     this.reconcileFiredOnBoot(); // F1（r-fix）：启动对账腿——常规 tick 轮开跑前补跑崩溃窗残骸（零残骸=零动作零噪声）
     this.timer = setInterval(() => void this.tick(), ms);
     this.timer.unref?.();
@@ -970,6 +989,44 @@ export class WakeupService {
       }
     }
     return debris;
+  }
+
+  /** colonchain（DEV-193，DEV-189 P3-1 残余）：load 侧防线——启动扫盘处置 plan-cron 键
+   *  批名含 ':' 的存量链（charset 闸 DEV-183 只断新生成；闸前 arm 的 ':' 链在计划存续期
+   *  存活——cron 形 fire 后重 arm 透传旧键续链，期间①前缀批名 plan 命中 sib 假并链
+   *  （RR-1 同级危害）②自身照窗放行）。处置取舍（回执披露）：**清扫重建**（去 ':' 重 arm）
+   *  不取——重建键的批名与 plan-queue 项的 batch 失配＝活链放空批（穿活衣的静默死计划），
+   *  且须跨域改写 plan-queue.json 批名（爆炸半径大）；**纯拒载**（loadWakeupRules 过滤）
+   *  不取——全部写口（arm/tick/freeze/markActionDone）都是 load→改→save 整表回写，被滤
+   *  行随任意一次 save 从盘上静默消失（无终态无留档的数据丢失），且 listAll 期望账不可
+   *  见、cancel 不可达。取**清扫出局**：cancel 签名终态（state=expired＋firedAt 落时刻、
+   *  firedReason 缺席=无外发必达扫描跳过永不重发——与 cancel() 撤销语义同签名），行留档
+   *  listAll 可见可归因；具名告警（报告行＋审计帧）指认修复动作=org queue plan --batch
+   *  <去冒号批名> 重建。辖两态：**armed**（活链——终态后 tick 不再评估即不再 fire/重 arm，
+   *  svc.list() armed 面摘除=sib 比对恢复真同批）＋**fired 残骸**（reconcileFiredOnBoot
+   *  同形判据——先于对账清扫防补跑腿 executor 以旧键重 arm 复活 ':' 链，故 start() 序=
+   *  本腿先行）。terminal 行（fired 已记 actionDoneAt／expired）不辖——惰性留档零扰动
+   *  （其 fire 窗内可能已重 arm 的后继 armed 链由本腿 armed 面统一清扫）。幂等可直调
+   *  （测试/演练用）；零命中=零动作零噪声。返回清扫清单。 */
+  quarantineColonChainsOnBoot(): WakeupRule[] {
+    const rules = loadWakeupRules(this.opts.dataDir);
+    const hits = rules.filter((r) => {
+      if (!r.chainKey || planCronChainBatchDefect(r.chainKey) === undefined) return false;
+      return r.state === "armed"
+        || (r.state === "fired" && r.firedReason === "predicate" && r.action !== undefined && r.actionDoneAt === undefined);
+    });
+    if (hits.length === 0) return hits;
+    const now = (this.opts.now ?? Date.now)();
+    for (const r of hits) {
+      r.state = "expired";
+      r.firedAt = now;
+      r.firedReason = undefined; // cancel 签名（残骸形原 firedReason=predicate——清位防必达扫描把清扫当 fire 外发）
+    }
+    saveWakeupRules(this.opts.dataDir, rules);
+    const named = hits.map((r) => `[${r.id}] chainKey=${r.chainKey}`).join("；");
+    this.opts.report?.(`QUARANTINED-COLONCHAIN ${hits.length} 条 plan-cron ':' 批名存量链清扫出局（${named}）——tick 不再评估＝链亡不重 arm、sib 前缀比对恢复真同批；修复=org queue plan --batch <去冒号批名> 重建计划（':' 批名使同批前缀比对跨批误报——DEV-183 闸前遗留）`);
+    this.opts.reconcileAudit?.(`boot-quarantine ${hits.length} 条 ':' 批名存量链拒载（${hits.map((r) => r.id).join(",")}）——cancel 签名终态留档；修复=去冒号批名重新 org queue plan`);
+    return hits;
   }
 }
 
