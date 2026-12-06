@@ -151,6 +151,19 @@ console.log("CLI 悬空 flag（queue plan 七 flag 守卫）:");
       });
       assert(r.status === 1 && new RegExp(`--${f} 缺值`).test(r.stderr ?? ""), `--${f} 悬空→具名响亮报错 exit 1（status=${r.status}，err=${(r.stderr ?? "").split("\n")[0]?.slice(0, 48) ?? ""}）`);
     }
+    // plan-gate（DEV-176，池件①）：CLI 物化面 batch 长度闸——与服务面（session-manager plan
+    // sub / PLAN_BATCH_MAX 单源）同口径：>64 字批名 python 组装段具名拒绝 exit 1（先于 curl
+    // ——无需活 relay）；≤64 边界对照过闸（无「过长」报错即证不拦，进到 curl 连接拒为预期）。
+    const pg1 = spawnSync("bash", [cli, "queue", "plan", "--cron", "*/5 * * * *", "--batch", "x".repeat(65)], {
+      env: { ...process.env, CCR_TOKEN: "t", CCR_PORT: "1", CCR_DATA_DIR: binDir },
+      encoding: "utf8", timeout: 15_000,
+    });
+    assert(pg1.status === 1 && /batch 名过长（帽 64 字/.test(pg1.stderr ?? ""), `queue plan 65 字批名→CLI 闸具名拒绝 exit 1（status=${pg1.status}，err=${(pg1.stderr ?? "").split("\n")[0]?.slice(0, 48) ?? ""}）`);
+    const pg2 = spawnSync("bash", [cli, "queue", "plan", "--cron", "*/5 * * * *", "--batch", "x".repeat(64)], {
+      env: { ...process.env, CCR_TOKEN: "t", CCR_PORT: "1", CCR_DATA_DIR: binDir },
+      encoding: "utf8", timeout: 15_000,
+    });
+    assert(!(pg2.stderr ?? "").includes("过长"), `queue plan 64 字批名（边界）过闸——无「过长」报错（status=${pg2.status}——进到 curl 连接拒为预期，闸不拦边界值）`);
     // H2：write/list/hold/release 九 flag 同款（悬空=末位无值；write/hold 前置位置参走通入口闸）
     const h2Cases: Array<[string[], string]> = [
       [["queue", "write", "s", "t", "/tmp", "-", "--gid"], "--gid"],

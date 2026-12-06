@@ -939,6 +939,13 @@ export function hasDispatchEvent(id: string, event: string, dir?: string): boole
 //（guard-context 的 deliver 落位机制够不着它）；生产 relay 以独立 bundle 运行、
 // 不保证旁边有插件检出——模板内嵌 relay 是唯一「跑到哪带到哪」的形态。单一规范源
 // 在此（不再另存插件 bin 副本，防双源漂移）。
+
+/** plan-gate（DEV-176，池件①）：queue plan --batch 长度帽（单源常量）——CLI 物化面
+ * （本模板 python 组装）与服务面（session-manager plan sub）同口径消费。修前 plan 面
+ * batch 无长度闸：≥151 字批名构造的 chainKey（plan-cron:<batch>:<cron>）过 160 存侧
+ * 切片后前缀不可辨＝跨 cron 静默并链（#280 互审 P2-1 探针实锤）。帽取 64：前缀
+ * plan-cron: + 64 + : = 75 字，常规 cron 远离 160 帽，切片域内前缀完整可辨。 */
+export const PLAN_BATCH_MAX = 64;
 const ORG_CLI_TEMPLATE = `#!/bin/bash
 # 矩阵式团队分诊 CLI（#26 M2，设计稿 docs/v8-team-matrix.html v3.1 §4）：
 # Leader 会话内的分诊指令通道——POST /api/org（token 鉴权循 deliver 先例）。
@@ -1521,7 +1528,10 @@ if sys.argv[2]:
     try: d["quota"]=int(float(sys.argv[2]))
     except Exception:
         print("quota 必须是数值: "+sys.argv[2], file=sys.stderr); sys.exit(1)
-if sys.argv[3]: d["batch"]=sys.argv[3]
+if sys.argv[3]:
+    if len(sys.argv[3]) > ${PLAN_BATCH_MAX}:
+        print("batch 名过长（帽 ${PLAN_BATCH_MAX} 字，链键切片域防并链）: "+sys.argv[3][:24]+"…", file=sys.stderr); sys.exit(1)
+    d["batch"]=sys.argv[3]
 if sys.argv[4]: d["window"]=sys.argv[4]
 if sys.argv[5]:
     try: d["expires_hours"]=int(sys.argv[5])
