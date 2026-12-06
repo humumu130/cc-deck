@@ -29,7 +29,7 @@ const PORTS = { A: "8891", B: "8892" };
 const tsxLoader = join(root, "relay", "node_modules", "tsx", "dist", "loader.mjs");
 function sb(port: string) {
   const base = join(root, "relay", "data", `test-cbs-${port}`);
-  for (const d of ["org", "data", "projects"]) {
+  for (const d of ["org", "data", "projects", "artifacts"]) {
     rmSync(join(base, d), { recursive: true, force: true });
     mkdirSync(join(base, d), { recursive: true });
   }
@@ -39,6 +39,7 @@ function startRelay(port: string, base: string): ChildProcess {
   const env = {
     ...process.env, CCR_PORT: port,
     CCR_ORG_DIR: join(base, "org"), CCR_DATA_DIR: join(base, "data"), CCR_PROJECTS_ROOT: join(base, "projects"),
+    CCR_ARTIFACTS_DIR: join(base, "artifacts"), // DEV-223（P3-③ 扫描补漏）：本 harness 经 --import tsxLoader 起 relay（argv=src/index.ts 四口闸全静默家族），217 五钉漏此处——env 展开带真 HOME，终态归档可落生产 ~/.cc-deck/artifacts
     CCR_CLOUD_URL: "", CCR_NO_TITLE_GEN: "1", CCR_NO_BRIDGE_MIRROR: "1", CCR_NO_MDNS: "1",
   } as Record<string, string>;
   delete env.CC_DECK_PLUGIN; delete env.CCR_PARENT_PID; delete env.CCR_RELAY_CHILD; delete env.CCR_EMPLOYEE_CONFIG_DIR; delete env.CCR_NO_LEADER; env.CCR_PM_DUTY = "0";

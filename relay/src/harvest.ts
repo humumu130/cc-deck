@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readDispatchLog, orgDir } from "./org.js";
+import { artifactsDir } from "./artifacts.js"; // DEV-223：acceptanceHint 面 artifactsDir 单源收敛（217 第四口闸家族）
 
 export interface HarvestCheckRow {
   gate: "receipt" | "sections" | "tail" | "commits" | "dirty" | "acceptance";
@@ -240,7 +241,7 @@ export function harvestCheck(input: HarvestCheckInput, opts: { relaySource?: str
  *  有任一近期验收单=「在」；查无=提醒未出验收单）。铁律 7 提醒面，不拦收割。 */
 function acceptanceHint(did: string, title: string): { state: "ok" | "missing"; detail: string } {
   try {
-    const artDir = process.env.CCR_ARTIFACTS_DIR || join(homedir(), ".cc-deck", "artifacts");
+    const artDir = artifactsDir(); // DEV-223：内联解析收敛单源（原 CCR_ARTIFACTS_DIR || join(homedir()) 内联）
     if (existsSync(artDir)) {
       const hits = readdirSafe(artDir).filter((n) => /^acceptance/i.test(n));
       if (hits.length > 0) return { state: "ok", detail: `验收单在册（${hits.length} 份，回填状态以单据为准）` };

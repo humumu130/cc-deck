@@ -20,6 +20,7 @@ import { listGroups, loadBoardFile, upsertBoardEntry, convergeBoardsWithDispatch
 import { reconcileBoardCards, harvestKeyOf, zombieInvariantScan, zombieTtlMs, ZOMBIE_NOTE_MARK, reconHeartbeatLine, compliantReceiptSlugs, type HarvestEvidence } from "./board-recon.js"; // [W-BOARDRECON] 三方对账器（孤儿归位+数字一致性——1104 第三现）；R3 harvestKeyOf（已收割未翻判定）；W-BOARDTRUTH5 刀二僵尸不变量+刀三心跳；A-3 compliantReceiptSlugs（证据③构建单源+mtime 静默窗）
 import { unclaimedStaleDispatches, unclaimedTtlMs, prStaleBoardActions, type PrTruthSnap, type TruthBoardEntry } from "./board-truth.js"; // [W-BOARDTRUTH] 刀2 未认领 TTL+刀3 审查中泳道×PR 真值对账（第三现治本）
 import { ghRepoFlag, ghSpawnEnv } from "./gh-repo.js"; // W-RELDEATH：gh pr list 显式 -R（治内嵌 cwd 非 git 仓库的裸 stderr）；v8-M3-S3：ghSpawnEnv 代理 env 单源
+import { artifactsDir } from "./artifacts.js"; // DEV-223：回执/验收单扫描面 artifactsDir 单源收敛（217 第四口闸家族）
 import { appendDispatch } from "./org.js"; // W-BOARDTRUTH 刀2：撤单台账收口行
 import { readDispatchLog, orgDir, dispatchLogPath } from "./org.js";
 // DEV-39：轻探针两检查（清单4 存储降级态 / 清单3 ABI 档位错配）——定义见各自模块头注
@@ -598,7 +599,7 @@ export class PatrolModule {
     try {
       const staleH = num(process.env.CCR_PATROL_RECEIPT_STALE_H, RECEIPT_STALE_H_DEFAULT);
       const cutoff = now - staleH * 3600_000;
-      const artDir = process.env.CCR_ARTIFACTS_DIR || join(homedir(), ".cc-deck", "artifacts");
+      const artDir = artifactsDir(); // DEV-223：内联解析收敛单源（原 CCR_ARTIFACTS_DIR || join(homedir()) 内联）
       const candidates: { name: string; ageH: number }[] = [];
       const scanDir = (d: string) => {
         if (!existsSync(d)) return;
@@ -756,7 +757,7 @@ export class PatrolModule {
             }
           } catch { /* git 不可达=证据②缺席（①③仍可用） */ }
         }
-        const receiptSlugs = compliantReceiptSlugs(process.env.CCR_ARTIFACTS_DIR ?? join(homedir(), ".cc-deck", "artifacts"));
+        const receiptSlugs = compliantReceiptSlugs(artifactsDir()); // DEV-223：内联解析收敛单源（原 CCR_ARTIFACTS_DIR ?? join(homedir()) 内联，?? 与单源 || 的空串语义差=病态 env 态，不构成真实分歧）
         return { doneLedger, devLogText: this.reconDevLogCache.text, receiptSlugs };
       })();
       const flagNow = new Set<string>();
