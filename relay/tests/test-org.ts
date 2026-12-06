@@ -1,5 +1,5 @@
 // #26 矩阵式 M1 —— org.ts 单元测试：orgDir 覆盖 / 锚读写 / CLAUDE.md 幂等种子 / 台账追加与回读
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, chmodSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, chmodSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -330,6 +330,60 @@ console.log("CLI 物化模板 bash 语义（DEV-188）:");
   try { rmSync(binDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
   try { rmSync(stubDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
   try { rmSync(cwdDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+}
+
+// ---------- DEV-192：ensureOrgCli 沙盒隔离闸（CCR_DATA_DIR-only 禁写生产位） ----------
+// 修前红锚：CCR_DATA_DIR-only 沙盒（无 CCR_ORG_DIR/CCR_ORG_BIN_DIR——常见测试 relay
+// 形态）触发物化时，落点仍解析到生产位 ~/.cc-deck/bin/org 且整文件覆写为进程自带模板
+// ——12-06 21:09:05 生产位被 DEV-176 时代模板覆写回坏形即此机制（DEV-191 反方 P2-2）。
+// 生产位全程零接触：HOME 覆写到 mkdtemp 替身家，「生产位」＝替身家内路径，断言锚定
+// 替身字节/mtime 不变（修前红=①②③：基线上替身被覆写/落点=替身而非沙盒）。
+// 修后口径与 orgDir() 的 W-SANDBOXFIX 联动同构：物化随 data 目录走（<CCR_DATA_DIR>/bin/org）。
+console.log("ensureOrgCli 沙盒隔离闸（DEV-192）:");
+{
+  const prevHome = process.env.HOME;
+  const prevData = process.env.CCR_DATA_DIR;
+  const prevOrgDir = process.env.CCR_ORG_DIR;
+  const prevBin = process.env.CCR_ORG_BIN_DIR;
+  const prodHome = mkdtempSync(join(tmpdir(), "ccr-org-prodhome-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "ccr-org-data-"));
+  const prodStandin = join(prodHome, ".cc-deck", "bin", "org");
+  const SENTINEL = "PROD-STANDIN-SENTINEL\n";
+  mkdirSync(join(prodHome, ".cc-deck", "bin"), { recursive: true });
+  writeFileSync(prodStandin, SENTINEL, "utf-8");
+  const mtimeBefore = statSync(prodStandin).mtimeMs;
+  process.env.HOME = prodHome; // os.homedir() 读 $HOME——生产位随替身家走（真生产位零接触）
+  process.env.CCR_DATA_DIR = dataDir;
+  delete process.env.CCR_ORG_DIR;
+  delete process.env.CCR_ORG_BIN_DIR;
+  const sandboxCli = ensureOrgCli();
+  assert(readFileSync(prodStandin, "utf-8") === SENTINEL, "① 生产位替身零触碰（字节不变——修前红：整文件被进程模板覆写）");
+  assert(statSync(prodStandin).mtimeMs === mtimeBefore, "② 生产位替身 mtime 不变（零写动作）");
+  assert(sandboxCli === join(dataDir, "bin", "org"), `③ 物化落点=沙盒 <CCR_DATA_DIR>/bin/org（实得 ${sandboxCli}）`);
+  assert(!!sandboxCli && readFileSync(sandboxCli, "utf-8").includes("矩阵式团队分诊 CLI"), "④ 沙盒位物化出真模板（CLI 可用不失联——模板经 CCR_DATA_DIR env 自发现）");
+  // 对照 A：CCR_DATA_DIR=生产缺省同值（内嵌 relay 显式 set 形态）→ 非隔离，仍物化生产位
+  process.env.CCR_DATA_DIR = join(prodHome, ".cc-deck", "data");
+  writeFileSync(prodStandin, SENTINEL, "utf-8"); // 替身重置哨兵（隔离态断言已收，此段验非隔离态）
+  const prodCli = ensureOrgCli();
+  assert(prodCli === prodStandin, `⑤ CCR_DATA_DIR=生产缺省同值 → 非隔离，落点仍生产位（isDataDirIsolated 同口径；实得 ${prodCli}）`);
+  assert(readFileSync(prodStandin, "utf-8").includes("矩阵式团队分诊 CLI"), "⑥ 非隔离形态物化成功（正常形态对照——同值不算隔离不误伤生产内嵌 relay）");
+  // 对照 B：显式 CCR_ORG_BIN_DIR 优先于沙盒重定向（既有口径不变）
+  const explicitDir = mkdtempSync(join(tmpdir(), "ccr-org-explicit-"));
+  process.env.CCR_DATA_DIR = dataDir;
+  process.env.CCR_ORG_BIN_DIR = join(explicitDir, "org");
+  assert(ensureOrgCli() === join(explicitDir, "org"), "⑦ CCR_ORG_BIN_DIR 显式指定优先于沙盒重定向（既有测试口径不变）");
+  // 对照 C：CCR_ORG_DIR 在场仍跳过（原口径不动，与 CCR_DATA_DIR 并存时同）
+  delete process.env.CCR_ORG_BIN_DIR;
+  process.env.CCR_ORG_DIR = join(dataDir, "org-x");
+  assert(ensureOrgCli() === null, "⑧ CCR_ORG_DIR 覆盖态仍跳过物化（不碰任何家目录——原口径零改动）");
+  // 还原（后续段零波及）
+  if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+  if (prevData === undefined) delete process.env.CCR_DATA_DIR; else process.env.CCR_DATA_DIR = prevData;
+  if (prevOrgDir === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrgDir;
+  if (prevBin === undefined) delete process.env.CCR_ORG_BIN_DIR; else process.env.CCR_ORG_BIN_DIR = prevBin;
+  try { rmSync(prodHome, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+  try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+  try { rmSync(explicitDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
 }
 
 // ---------- 收尾 ----------
