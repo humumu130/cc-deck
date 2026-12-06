@@ -9431,7 +9431,10 @@ ${lines.join("\n")}
                   const now = Date.now();
                   const at = nextRunAt(cron, now); // 词表闸＝能算（解析+可达性双验）
                   const graceH = p.expires_hours !== undefined ? Number(p.expires_hours) : 2;
-                  if (!Number.isFinite(graceH) || graceH < 1 || graceH > 24) return { ok: false, error: "--expires-hours 须为 1..24 整数（放行窗宽限兜底帽）" };
+                  // F11（wq-hygiene3）：整数闸补线——CLI 物化面 py int() 已拒小数，服务面
+                  //（HTTP/orgAction 直调）Number() 只验有限/范围，2.5 直通落 2.5h 宽限与
+                  // 「须为整数」文案自相矛盾；Number.isInteger 补齐两面同口径。
+                  if (!Number.isFinite(graceH) || !Number.isInteger(graceH) || graceH < 1 || graceH > 24) return { ok: false, error: "--expires-hours 须为 1..24 整数（放行窗宽限兜底帽）" };
                   // F4（plan-zombie，DEV-170）：僵尸计划闸——arm 前前瞻 48h（≥一个完整重 arm
                   // 周期，论证见 cronHitsMeetWindow 头注）内至少一次命中落窗，否则具名拒绝
                   //（响亮指认 --cron/--window 参数组合；拒绝先于 arm＝不建僵尸链）。
@@ -9450,7 +9453,15 @@ ${lines.join("\n")}
                   });
                   // 去重态（同批同 cron 链已在位）arm 返回既有链头——响应锚链头真值防「新算 at」误导
                   const ruleAt = rule.predicate.kind === "timer" ? rule.predicate.at : at;
-                  return { ok: true, data: { rule_id: rule.id, at: ruleAt, expiresAt: rule.expiresAt, gid: rule.gid ?? "", window, hint: ruleAt === at ? `下窗 ${new Date(at).toLocaleString("zh-CN", { hour12: false })}（fire 后自动重 arm 下下窗——计划存续=活规则链）` : `计划已在链上（链头下窗 ${new Date(ruleAt).toLocaleString("zh-CN", { hour12: false })}——同批同 cron 不重复建链）` } };
+                  // RR-3（wq-hygiene3）：同批异写 cron 双链披露——键生成面零变化（字面拼接＝链的
+                  // 跨版本身份，规范化会改新键字面→旧链悬空，不做），只在响应面补信息位（口径同
+                  // RR-1 quota 形「并链按旧值执行」）：同批已有键字面不同（同义异写如
+                  // `0 22-8 * * *` 与 `0 22-23,0-7 * * *` 语义同集）的 armed cron 链在场时，hint
+                  // 披露现行链键原文＋双链双放行风险；一致形（同批同字面）hint 零变化。
+                  const cronKey = `plan-cron:${batch}:${cron}`;
+                  const sib = svc.list().find((r) => !!r.chainKey && r.chainKey.startsWith(`plan-cron:${batch}:`) && r.chainKey !== cronKey);
+                  const sibNote = sib ? `｜⚠ 同批异写 cron 链并行：现行链键 ${sib.chainKey}（键按字面比对——同义异写不去重＝双链双放行；确认重复先撤旧链再重建）` : "";
+                  return { ok: true, data: { rule_id: rule.id, at: ruleAt, expiresAt: rule.expiresAt, gid: rule.gid ?? "", window, hint: (ruleAt === at ? `下窗 ${new Date(at).toLocaleString("zh-CN", { hour12: false })}（fire 后自动重 arm 下下窗——计划存续=活规则链）` : `计划已在链上（链头下窗 ${new Date(ruleAt).toLocaleString("zh-CN", { hour12: false })}——同批同 cron 不重复建链）`) + sibNote } };
                 }
                 if (quotaPct === undefined || !Number.isFinite(quotaPct) || quotaPct < 0 || quotaPct > 100) return { ok: false, error: "--quota 须为 0..100 数值（pct5h 回落阈值）" };
                 const flapMs = p.flap_ms !== undefined ? Number(p.flap_ms) : PLAN_FLAP_DEFAULT_MS;
