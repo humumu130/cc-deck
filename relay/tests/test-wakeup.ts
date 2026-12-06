@@ -573,6 +573,13 @@ console.log("H 组 HTTP 载荷校验");
   ok(!hcolon.ok && !!hcolon.error?.includes("rule_action.batch 含 ':'"), `H12 rule_action.batch 含 ':' 拒（字符集闸与 plan 面同口径单源——${(hcolon.error ?? "").slice(0, 36)}）`);
   const hlegal = armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, rule_action: { kind: "queue-release", batch: "a-b.c_1" } });
   ok(hlegal.ok && hlegal.rule?.action?.batch === "a-b.c_1", "H12b 合法批名（'-'/'.'/'_' 分隔符形）不受字符集闸影响（闸只拒 ':' 不收紧合法域）");
+  // hygiene2（DEV-200 件②＝DEV-197 回执 P4-①）：rule_action.cron >64 具名拒——修前
+  // slice(0,64) 静默截断：截断形落规则表，fire 后 nextRunAt 按截断形投影下一窗＋重 arm
+  // 永续携带（执行器 wakeup.ts）＝错窗计划；#290 batch 闸同哲学：拒优于静默修正。
+  const cDeny = armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, rule_action: { kind: "queue-release", cron: "*".repeat(65) } });
+  ok(!cDeny.ok && !!cDeny.error && cDeny.error.includes("rule_action.cron 过长"), "H13 rule_action.cron 65 字具名拒（DEV-200 件②——不再静默截断）");
+  const c64 = armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, rule_action: { kind: "queue-release", cron: "*".repeat(64) } });
+  ok(c64.ok && c64.rule?.action?.kind === "queue-release" && c64.rule.action.cron === "*".repeat(64), "H13b rule_action.cron 64 字（边界）过且原样存（合法形零截断零扰动）");
 }
 
 console.log("M 组 装配面（DEV-54 解耦锚）");
@@ -2337,6 +2344,56 @@ await s2Main();
     clearWakeupServiceForTest();
     await srv.close().catch(() => {});
     rmSync(D2, { recursive: true, force: true });
+  }
+}
+
+// ===== B3 组 hygiene2（DEV-200 件②）：rule_action.cron >64 具名拒真链路（HTTP arm 实跑） =====
+// 配方同 B2（startServer 真 HTTP 面＋随机口＋沙盒三钉＋装配后真 arm）：修前 >64 cron
+// 200 放行且 rule.action.cron 已是截断形（64 字）——截断形落表后 fire 重 arm 永续携带；
+// 修后 422 具名拒（ws-server arm 校验失败统一 422 映射）。64 边界合法形 200 原样存（零扰动）。
+{
+  const D3 = mkdtempSync(join(tmpdir(), "wakeup-hygiene2-"));
+  const prevOrg = process.env.CCR_ORG_DIR;
+  const prevData = process.env.CCR_DATA_DIR;
+  const prevSweep = process.env.CCR_NO_DISPATCH_SWEEP;
+  const prevHeadless = process.env.CCR_NO_HEADLESS_SPAWN;
+  process.env.CCR_ORG_DIR = join(D3, "org");
+  process.env.CCR_DATA_DIR = D3;
+  process.env.CCR_NO_DISPATCH_SWEEP = "1";
+  process.env.CCR_NO_HEADLESS_SPAWN = "1";
+  process.env.CCR_NO_TITLE_GEN = "1";
+  clearWakeupServiceForTest();
+  const cfgB3: RelayConfig = {
+    port: 19_900 + Math.floor(Math.random() * 800), token: "t-b3", tokenGenerated: false, defaultCwd: "",
+    model: "m", bridgeToken: "bt", dataDir: D3, cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
+  };
+  const busB3 = new EventBus();
+  const mgrB3 = new SessionManager(busB3, cfgB3);
+  const srv = startServer(busB3, mgrB3, cfgB3, {});
+  type WakeArm = { ok?: boolean; error?: string; rule?: { action?: { cron?: string } } };
+  const post = (body: string) =>
+    fetch(`http://127.0.0.1:${cfgB3.port}/api/wakeup?token=${cfgB3.token}`, { method: "POST", headers: { "content-type": "application/json" }, body })
+      .then(async (r) => ({ status: r.status, j: await r.json().catch(() => null) as WakeArm | null }));
+  const armCron = (cron: string, nonce: string) => JSON.stringify({
+    action: "arm", title: `hygiene2 件② ${nonce}`, body: ">64 cron 具名拒真链路",
+    predicate: { kind: "timer", at: Date.now() + 3_600_000 },
+    rule_action: { kind: "queue-release", cron },
+  });
+  try {
+    setWakeupService(new WakeupService({ dataDir: D3, push: async () => ({ delivered: true }), facts: () => FACTS, report: () => {} }));
+    const nonce = randomUUID().slice(0, 8);
+    const x = await post(armCron("*".repeat(65), nonce));
+    ok(x.status === 422 && x.j?.ok === false && !!x.j?.error?.includes("rule_action.cron 过长"), `B3-1 >64 cron arm 真 HTTP 具名 422 拒（实得 ${x.status} ${JSON.stringify(x.j?.error ?? x.j?.rule?.action?.cron?.length)}——修前 200 放行截断形）`);
+    const y = await post(armCron("*".repeat(64), nonce));
+    ok(y.status === 200 && y.j?.ok === true && y.j.rule?.action?.cron === "*".repeat(64), `B3-2 64 边界合法形 arm 200 且原样存（实得 ${y.status}，零扰动）`);
+  } finally {
+    if (prevOrg === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrg;
+    if (prevData === undefined) delete process.env.CCR_DATA_DIR; else process.env.CCR_DATA_DIR = prevData;
+    if (prevSweep === undefined) delete process.env.CCR_NO_DISPATCH_SWEEP; else process.env.CCR_NO_DISPATCH_SWEEP = prevSweep;
+    if (prevHeadless === undefined) delete process.env.CCR_NO_HEADLESS_SPAWN; else process.env.CCR_NO_HEADLESS_SPAWN = prevHeadless;
+    clearWakeupServiceForTest();
+    await srv.close().catch(() => {});
+    rmSync(D3, { recursive: true, force: true });
   }
 }
 
