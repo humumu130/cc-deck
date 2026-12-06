@@ -129,6 +129,12 @@ export async function guardCompensateEnter(
   let held = false;
   while (true) {
     const lines = await capture();
+    // 捕获在途的翻转竞态（DEV-210）：abort 契约是「每轮询检查」，但原实现只在检出
+    // 外来输入的等待分支问——快照成功且框净的 enter 直判路径整轮不查。看门狗 sweep
+    // 见 WORKING 后快照子进程在飞（真实注入器 --peek 数百 ms 起、慢机秒级），期间
+    // 状态翻 WAITING（权限弹窗挂起）→ verdict=enter → 回车打进弹窗（回车=确认）。
+    // 任何 verdict 只在捕获落定后 abort 条件仍假时给出。
+    if (abort()) return { kind: "aborted" };
     const box = lines ? extractInputBox(lines) : null;
     if (!box) return { kind: "unknown" };
     if (!anyKnownPresent(box, knownTexts)) return { kind: "skip-absent" };

@@ -818,11 +818,18 @@ await wait(150);
   // WORKING + pending 滞留（注入成功但回车被吞、未晋升）→ 5s 节拍内补发回车
   const wId = send("COMMAND_EXT_INPUT", { session_id: sid, text: "滞留的消息" });
   assert((await waitAck(wId)).ok, "29 EXT_INPUT acked (WORKING direct inject)");
-  await wait(8000);
+  await waitLog(() => enters() >= 1);
   assert(enters() >= 1, "29 stuck pending triggers enter re-send");
   // W-INJECT P0（1012 用户令）：补偿诊断降级本地日志（[submit] 前缀），不再入会话流——
   // 用户截图实锤 5 条「快照不可用…补发回车」被当消息渲染。行为断言改「流内零诊断」
   assert(!events.some((e) => e.type === "SESSION_LOG" && String((e.payload as { text: string }).text).includes("已补发回车")), "29 watchdog diagnostics stay out of session stream (local log only)");
+  // 边界排空（DEV-210，run 47666711510 attempt 1 假红）：WORKING 态合法发出的第 3 发
+  //（giveup）经 fake-injector 子进程落盘可达秒级——原实现固定 8s 后读 afterTrigger，
+  // 该发仍在飞、enter 落进 WAITING 窗口，被误计为「WAITING 违规补发」（giveup
+  // 15:25:39.20 发出、翻转 39.21、FAIL 45.71）。tries≥3 闸保证 giveup 后同 msgKey
+  // 不再有任何新发：等 3 发全部落盘再取基线，WORKING→WAITING 边界即确定。
+  await waitLog(() => enters() >= 3, 20000);
+  assert(enters() >= 3, "29 drain reached giveup terminal (3 retries landed) before WAITING flip");
   const afterTrigger = enters();
   // WAITING（权限弹窗/审批挂起）→ 严禁补发（回车会误触弹窗）
   mgr.setExternalStatus(sid, "WAITING", "权限确认");
@@ -835,9 +842,17 @@ await wait(150);
   await wait(6500);
   assert(enters() === afterTrigger, "29 no enter re-send after delivered");
   // 再滞留：连续 3 次补发后放弃（防无限打转），之后不再尝试
+  // 换一条消息文本（快照夹具同步改写）：首环 giveup 已挂 15s 的 scheduleStuckFail
+  // 定时器按 normKey 对账旧文本——若复用「滞留的消息」，它在再滞留中途触发会把
+  // pending 整条撤下（首环 giveup 提前后实测只补 1 发即断流），新文本=新 msgKey
+  // 新账本，旧定时器对它无事可做
+  writeFileSync(PEEK29, ["✶ Working…", "─".repeat(40), "❯ 再滞留的消息", "─".repeat(40), "  ⏵⏵ bypass permissions on"].join("\n"));
   mgr.setExternalStatus(sid, "WORKING", "再跑");
-  mgr.setExternalPending(sid, [{ text: "滞留的消息", ts: Date.now() - 9000 }]);
-  await wait(17000);
+  mgr.setExternalPending(sid, [{ text: "再滞留的消息", ts: Date.now() - 9000 }]);
+  // 同 DEV-210 排空口径：轮询等 3 发落盘（giveup=终态，第 3 发落盘即无在飞），
+  // 不再固定 17s 赌墙钟——慢机 spawn 秒级时固定窗读到 <3 假红
+  await waitLog(() => enters() - afterTrigger >= 3, 20000);
+  assert(enters() - afterTrigger >= 3, "29 re-stick drain reached giveup terminal (3 fresh retries landed)");
   const afterRetry = enters();
   assert(afterRetry - afterTrigger === 3, `29 exactly three retries then give up (got ${afterRetry - afterTrigger})`);
   assert(!events.some((e) => e.type === "SESSION_LOG" && String((e.payload as { text: string }).text).includes("暂停自动补发")), "29 give-up diagnostic stays out of session stream");
@@ -857,7 +872,12 @@ await wait(150);
 
   // 30a. 窗口内手机作答 → allow + updatedInput（CLI 不再弹本地选择器）
   const pA = hook({ event: "PreToolUse", tool_name: "AskUserQuestion", tool_input: qInput });
-  await wait(150);
+  // DEV-210 随批加固：waiting_request 发布是进程内异步链，固定 150ms 窗在负载下可
+  // 未及发布（本机 HEAD 基线与修复分支各红一次，136 ok 同位；600ms 预算实测仍偶发
+  // 不够——三连跑第 3 跑红回同位）——改轮询等发布。预算可宽至 4s：questionHoldMs
+  // 800 的挂起窗与 waiting_request 同一同步块起算（发布即起窗），等发布不蚕食作答
+  // 窗——检出即答，作答仍稳落窗内
+  await waitLog(() => !!st()?.waiting_request?.questions?.length, 4000);
   const wA = st()?.waiting_request;
   assert(!!wA?.questions?.length, "30 waiting carries questions");
   const aId = send("COMMAND_ANSWER", { session_id: extId("cli-1"), request_id: wA!.request_id, answers: ["A"] });
@@ -1656,8 +1676,25 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   process.env.CCR_TYPE_GUARD_STABLE_MS = "250";
   process.env.CCR_FAKE_PEEK_FILE = PEEK;
   const settle = async () => {
+    // DEV-210 随批加固：拆除本段可能挂着的 scheduleStuckFail 15s 失败定时器。a~d 各
+    // 相位可在窗内真实走完 giveup/skips-giveup（tries/skips→3 跃迁）挂上定时器，其
+    // 触发点（挂上+15s）按 3s 节拍相位可落进后续相位——后续相位复播同文本 MSG1 滞留
+    // 夹具，定时器仍按 normKey 对上账：撤下 pending ＋ 会话流落「消息未能送达终端」
+    // 失败日志，45g「宽限窗内零失败日志」的绝对零断言被陈年日志打红（本机三连跑
+    // 2/3 红实锤；run-2 [submit] 轨迹：45d skips-giveup 挂钟 → 15s 后日志落地）。
+    // 窗前窗后各拆一次（审查 R1-F2 补强）：相位末拍在途 guard 的 verdict/挂表可落到
+    // settle 窗内任意时刻（负载下 capture 秒级）——单拆在窗头会漏掉窗内落定的挂表；
+    // 窗尾二拆后仅「>5.6s 病态 capture 才出 verdict」的极端残留可漏（45g 的事件下界
+    // 快照兜底）。
+    const dismantle45 = () => {
+      const b45s = bridge as unknown as { stuckFailTimers: Map<string, ReturnType<typeof setTimeout>> };
+      const t45s = b45s.stuckFailTimers.get(sid);
+      if (t45s) { clearTimeout(t45s); b45s.stuckFailTimers.delete(sid); }
+    };
+    dismantle45();
     mgr.setExternalPending(sid, []);
     await wait(5600); // 一个 5s 节拍看到 pending 清空 → 看门狗重置
+    dismantle45();
   };
   try {
     // a. 框内只有滞留消息 → 守门通过立即补发（文案同旧版）
@@ -1811,7 +1848,10 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
     assert(!!wG && wG.tries === 3 && wG.given_up === true, "45g giveup transition caps tries at 3 + sets given_up");
     assert(b45e2.stuckFailTimers.has(sid), "45g 15s fail timer armed on giveup");
     const pendG = () => (mgr.snapshot().find((s) => s.session_id === sid)?.pending_inputs ?? []).length;
-    const failLogsG = () => logs45().filter((t) => t.includes("消息未能送达终端"));
+    // 审查 R1-F2 兜底：失败日志断言只认本段挂表之后新增的事件（events 下界快照）——
+    // 相位末拍病态在途 guard 漏拆的陈年定时器即使落日志，也不再把绝对零断言打红
+    const evBaseG = events.length;
+    const failLogsG = () => events.slice(evBaseG).filter((e) => e.type === "SESSION_LOG" && e.session_id === sid).map((e) => String((e.payload as { text: string }).text)).filter((t) => t.includes("消息未能送达终端"));
     assert(pendG() === 1, "45g precondition: one stuck pending in flight");
     await wait(8000); // 宽限中窗（8s < 15s）：不误杀（giveup+WORKING 闸 skip 面，窗内无他路干扰）
     assert(pendG() === 1, "45g grace window keeps pending bubble (no premature fail)");
