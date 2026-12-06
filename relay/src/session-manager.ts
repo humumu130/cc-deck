@@ -45,6 +45,7 @@ import {
   PLAN_BATCH_MAX, // plan-gate（DEV-176，池件①）：queue plan --batch 长度帽单源（CLI 物化面同口径——常量权威在 org.ts 头注）
   planBatchColonDeny, // DEV-197 件②：--batch ':' 字符集判定单源（wakeup-api arm 面共引同一函数，防三面漂移——org.ts 头注权威）
 } from "./org.js";
+import { assertTestNotTouchingUserClaude } from "./test-data-guard.js"; // hygiene3（DEV-206）：agent-teams on 写口测试硬闸（用户家 ~/.claude 边界镜像——assertTestNotTouchingProd 同款四条件）
 import { projectBoard, clearBoardProjectionCache } from "./board-projection.js"; // W-BOARDV2（1111 用户定调「查表即真相」）：看板读时投影（黑板事件链→泳道）
 import { chainBaseSlug, findContCard, harvestKeyOf } from "./board-recon.js"; // W-CARDLIFE-R2：slug 锚（同链前代卡寻址——pr-report MERGED 闭链）；W-ORPHANCARD 刀一/刀二（chainBaseSlug 基族扩展+findContCard 续跑复用）
 import { supersededChainPrs, branchBaseOf, type OpenPrSnap } from "./board-truth.js"; // W-BOARDTRUTH 刀1：同链 PR 收割即闭判定（纯函数）
@@ -9290,11 +9291,22 @@ ${lines.join("\n")}
               },
             };
           }
+          // 沙盒隔离：CCR_ORG_DIR 在场（测试/沙盒 relay）→ 写 org 目录镜像文件，绝不
+          // 碰用户家 ~/.claude/settings.json。隔离判定比 ensureUserClaudeBroadcast 窄
+          //（只认此一钉，不认 isDataDirIsolated/CCR_ORG_BIN_DIR）——非 test 的隔离态
+          // relay 执行 on 仍写真用户家＝#292 病族既有缺口（审查 P3 备案后续卫生批）。
+          const sandbox = !!process.env.CCR_ORG_DIR;
+          const p = sandbox ? join(orgDir(), "agent-teams-settings.json") : join(homedir(), ".claude", "settings.json");
+          // hygiene3（DEV-206＝DEV-201 反方路 P3-新①）：缺省分支测试硬闸镜像——修前沙盒
+          // 判定只认 CCR_ORG_DIR，无钉/CCR_DATA_DIR-only 沙盒形态下测试语境仍写真用户家
+          // settings.json。orgDir/ensureOrgCli 缺省分支（org.ts :136 / #292）同病族，补
+          // assertTestNotTouchingProd 同款四条件闸（用户家 ~/.claude 边界镜像）：test-*
+          // runner × 缺省形态 → 抛闸拒写；CCR_ORG_DIR 显式（镜像落点）/非 test runner
+          //（生产 relay）/CI 空壳家零扰动。闸在写口 try 外——fail-fast 原文直达调用方
+          //（orgAction 顶层 catch 原样透传 error），不落「settings.json 写入失败」的
+          // IO 失败语义桶。
+          if (!sandbox) assertTestNotTouchingUserClaude("agentTeamsSettings", p);
           try {
-            // 沙盒隔离（ensureUserClaudeBroadcast 同口径）：CCR_ORG_DIR 在场（测试/沙盒
-            // relay）→ 写 org 目录镜像文件，绝不碰用户家 ~/.claude/settings.json
-            const sandbox = !!process.env.CCR_ORG_DIR;
-            const p = sandbox ? join(orgDir(), "agent-teams-settings.json") : join(homedir(), ".claude", "settings.json");
             let cur: Record<string, unknown> = {};
             try { cur = JSON.parse(readFileSync(p, "utf-8")) as Record<string, unknown>; } catch { /* 首建 */ }
             const env = { ...((cur.env as Record<string, string>) ?? {}), [VAR]: "1" };

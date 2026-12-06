@@ -80,7 +80,7 @@ const makeFakeFactory = (created: SpawnRec[]) =>
 
 // 环境保存/恢复（进程级全局面，尾部统一还原）
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["CCR_ORG_DIR", "CCR_STORAGE_READ_MODE", "CCR_NO_TITLE_GEN", "CCR_DATA_DIR", "CCR_PM_DUTY", "CCR_X0_PROBE", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "CLAUDE_CODE_EXPERAMENTAL_AGENT_TEAMS", "CCR_CWD", "CCR_WT_ROOT"] as const;
+const ENV_KEYS = ["CCR_ORG_DIR", "CCR_STORAGE_READ_MODE", "CCR_NO_TITLE_GEN", "CCR_DATA_DIR", "CCR_PM_DUTY", "CCR_X0_PROBE", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "CLAUDE_CODE_EXPERAMENTAL_AGENT_TEAMS", "CCR_CWD", "CCR_WT_ROOT", "HOME", "CCR_TEST_PROD_DATA_OK"] as const; // HOME/CCR_TEST_PROD_DATA_OK：件4b 替身家窗（hygiene3 审查 P3-2 加固——段内异常路径尾部 finally 也有还原）
 for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
 const dirs: string[] = [];
 
@@ -286,6 +286,57 @@ async function main() {
       assert(existsSync(mirror) && (JSON.parse(readFileSync(mirror, "utf-8")) as { env?: Record<string, string> }).env?.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === "1", "镜像文件 env 段含 CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1");
       const homeAfter = existsSync(settingsHome) ? readFileSync(settingsHome, "utf-8") : "";
       assert(homeBefore === homeAfter, "用户家 settings.json 零改动（沙盒守卫）");
+    }
+
+    // ---------- 件4b hygiene3（DEV-206＝DEV-201 反方路 P3-新①）：agent-teams on 写口测试硬闸镜像 ----------
+    // 修前红锚：写口沙盒判定只认 CCR_ORG_DIR（session-manager agent-teams case）——
+    // 无钉/CCR_DATA_DIR-only 沙盒形态下测试语境仍写真用户家 ~/.claude/settings.json。
+    // orgDir/ensureOrgCli 缺省分支（org.ts :136 / #292）同病族，补同款四条件闸镜像
+    //（assertTestNotTouchingProd 语义镜像到用户家 ~/.claude 边界）。两态锚：
+    //   ①抛闸态：test-* runner × 替身生产家（.cc-deck 数据标记在场=productionDataPresent
+    //     真）× 缺省形态（无 CCR_ORG_DIR）→ 具名闸错拒写＋零写动作（fail-fast 先于
+    //     mkdir/write——真生产家全程零接触，HOME 覆写替身家）；
+    //   ②静默态：替身家空壳（无数据标记，CI runner 自建家同构）→ 闸静默、缺省写照常
+    //     落替身家（合法形态零扰动）。
+    section("\nX0-件4b agent-teams on 写口测试硬闸镜像（hygiene3·DEV-206）:");
+    {
+      const prevHome = process.env.HOME;
+      const prevData = process.env.CCR_DATA_DIR;
+      const prevOrgDir = process.env.CCR_ORG_DIR;
+      const prevExempt = process.env.CCR_TEST_PROD_DATA_OK;
+      type AtRes = { ok: boolean; data?: { written?: string }; error?: string };
+      // ① 抛闸态：替身生产家带数据标记 + 缺省形态（CCR_ORG_DIR 不在场）
+      const gateHome = mkdtempSync(join(tmpdir(), "ccr-at-gate-"));
+      dirs.push(gateHome); // 审查 P3-2 加固：尾部 finally 兜底清理（段内异常不泄漏临时家）
+      mkdirSync(join(gateHome, ".cc-deck", "data"), { recursive: true });
+      writeFileSync(join(gateHome, ".cc-deck", "data", "cc-deck.sqlite3"), "PROD-DATA-MARKER", "utf-8");
+      process.env.HOME = gateHome; // os.homedir() 读 $HOME——用户家随替身家走（真 ~/.claude 零接触）
+      delete process.env.CCR_ORG_DIR;
+      delete process.env.CCR_DATA_DIR;
+      delete process.env.CCR_TEST_PROD_DATA_OK;
+      const g1 = mgr.orgAction("agent-teams", { mode: "on" }) as AtRes;
+      assert(g1.ok === false && (g1.error ?? "").includes("[test-data-guard]") && (g1.error ?? "").includes("agentTeamsSettings"), `① 测试语境缺省形态抛闸拒写（orgDir :136 同款镜像；实得 ${g1.ok ? "ok:true 静默写真用户家——修前红" : (g1.error ?? "").slice(0, 60)}）`);
+      assert(!existsSync(join(gateHome, ".claude")), "①-b 抛闸不带写动作（~/.claude 零物化——fail-fast 先于 readFileSync/mkdir/write）");
+      // ①-c 病灶原形：CCR_DATA_DIR-only 沙盒（DEV-201 原始攻击面）同缺省形态 → 同抛闸
+      process.env.CCR_DATA_DIR = DATA;
+      const g2 = mgr.orgAction("agent-teams", { mode: "on" }) as AtRes;
+      assert(g2.ok === false && (g2.error ?? "").includes("agentTeamsSettings"), `①-c CCR_DATA_DIR-only 沙盒形态同抛闸（DEV-201 攻击面；实得 ${g2.ok ? "ok:true 写真用户家——修前红" : "闸拒"}）`);
+      assert(!existsSync(join(gateHome, ".claude")), "①-c-b 同零写动作（缺省分支不因 CCR_DATA_DIR 在场豁免）");
+      // ② 静默态：替身家空壳（无数据标记）→ 闸静默，缺省写照常（CI/合法形态零扰动）
+      const shellHome = mkdtempSync(join(tmpdir(), "ccr-at-shell-"));
+      dirs.push(shellHome); // 审查 P3-2 加固：同上
+      delete process.env.CCR_DATA_DIR;
+      process.env.HOME = shellHome;
+      const s1 = mgr.orgAction("agent-teams", { mode: "on" }) as AtRes;
+      const shellSettings = join(shellHome, ".claude", "settings.json");
+      assert(s1.ok === true && s1.data?.written === shellSettings, `② 空壳替身家闸静默、缺省写照常（实得 ${s1.ok ? s1.data?.written : s1.error}——CI 自建家同构零扰动）`);
+      assert(existsSync(shellSettings) && (JSON.parse(readFileSync(shellSettings, "utf-8")) as { env?: Record<string, string> }).env?.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === "1", "②-b 写出 env 段 CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1（缺省写链路完整——闸不误伤合法形）");
+      // 还原（后续段零波及）
+      if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+      if (prevData === undefined) delete process.env.CCR_DATA_DIR; else process.env.CCR_DATA_DIR = prevData;
+      if (prevOrgDir === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrgDir;
+      if (prevExempt === undefined) delete process.env.CCR_TEST_PROD_DATA_OK; else process.env.CCR_TEST_PROD_DATA_OK = prevExempt;
+      // 临时家清理走尾部 finally 的 dirs 兜底（见上方 dirs.push——异常路径同样回收）
     }
 
     // ---------- 件5 log-append ----------
