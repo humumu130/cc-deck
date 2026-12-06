@@ -2588,6 +2588,13 @@ export class Bridge {
             console.log(`[submit] probe skip-absent sid=${sessionId.slice(0, 14)}：框净=原生队列态，交看门狗慢层（111 红线不误发）`);
             return;
           }
+          if (v.kind === "aborted") {
+            // DEV-210：首捕 abort 检查落地后 aborted 不再是等待环专属——原实现会滑进
+            // 下方 unknown/timeout 直发 else（标签错报「快照盲区直发」，且丢掉 flushing
+            // 在途的让路语义：此刻补回车会把分块写入中的长消息劈成两半）。静默交回
+            // 验证链/看门狗慢层（runVerify :4409 弃发同款口径），不抢发
+            return;
+          }
           // unknown（快照盲区）/timeout（外来内容让路到顶）：直发——89s 空窗真身场景
           this.fireStuckEnter(sessionId, pid,
             `probe(${v.kind}): 注入后 ${Math.round(waited / 100) / 10}s 未起跑，快照盲区直发（#221）`, [text]);
@@ -2637,6 +2644,10 @@ export class Bridge {
             // tries 共享封顶账保留，但账本按消息隔离（ledgerFor：key 换代即全新账本），
             // 111 段 got-4 防线不动（同一消息同 key 照样 3 次封顶）
             const w = ledger();
+            // 3 次封顶闸显式落地（DEV-210 审查 Finding 4）：原实现漏此闸，靠「挂载点
+            // 唯一（flushQueue 后单发）+skip-absent 才有 round 1」兜住上限——与下行注释
+            // 的封顶口径不符，慢机相位交错时可叠出第 4 发（fireStuckEnter 同款闸对齐）
+            if (w.tries >= 3) return;
             const tryNext = w.tries + 1;
             this.stuckWatch.set(sessionId, { lastTry: Date.now(), tries: tryNext, skips: w.skips, given_up: tryNext >= 3, msgKey: normKey(text) });
             console.log(`[submit] enter fired sid=${sessionId.slice(0, 14)} why=${why} verdict=${v.kind} round=${round} ms=${Date.now() - sentAt} (guard ${Date.now() - t0}ms)`);
@@ -2679,7 +2690,17 @@ export class Bridge {
             console.log(`[submit] native-queued (skip-absent x2), silent sid=${sessionId.slice(0, 14)} ms=${Date.now() - sentAt}`);
             return;
           }
-          // aborted：状态变化，静默退出（看门狗兜底）
+          // aborted：状态变化。DEV-210 首捕 abort 检查落地后，本路径的主触发场景恰在
+          // 自身 flush 窗内（inject 后 +300ms 起跑 vs flushing 持有至 +400ms 收尾），
+          // 「flushing/队列在途」型 abort 是常态而非异常——静默退出会把快路径整条打死
+          //（对抗审查实证：基线 10~16 发/跑 → 修复后 0 发/跑，29 段三发全靠验证链）。
+          // 按 guarding-conflict 同款 +250ms 重挂，等瞬态过去再走真判定；WAITING/
+          // 晋升/pid 换代由重挂定时器顶部的既有闸自然收口
+          if (v.kind === "aborted") {
+            console.log(`[submit] aborted-defer, re-arm sid=${sessionId.slice(0, 14)} +250ms`);
+            this.scheduleSubmitEnter(sessionId, pid, text, sentAt, round);
+            return;
+          }
         })
         .finally(() => this.stuckGuarding.delete(sessionId));
     }, round === 0 ? 300 : 250);
@@ -4512,6 +4533,10 @@ export class Bridge {
   // #211 tries 闸防叠发）。texts=本次滞留的排队消息全文——第 3 次补发仍不晋升时
   // 转 W-INJECT 显式失败终态（清「排队中」+ 落失败日志），杜绝无限排队
   private fireStuckEnter(id: string, pid: number, msg?: string, texts?: string[]): void {
+    // 绝对红线密封（DEV-210 审查 Finding 3）：WAITING 严禁补发——回车=误触权限弹窗。
+    // 各入口的前置闸/abort 回调覆盖「检查时刻」，这里是「发出时刻」的最后一道——
+    // 检查与发出之间（verdict 判定→.then→本函数）的任何 WAITING 翻转在此截断
+    if (this.mgr.getExternal(id)?.status === "WAITING") return;
     const msgKey = normKey(texts?.[0] ?? "");
     const w = this.ledgerFor(id, msgKey);
     // #211 上限闸（收口点）：真补发满 3 次后无论来源（看门狗 sweep / #111 主动验证轮）
