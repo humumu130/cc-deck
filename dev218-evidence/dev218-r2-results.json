@@ -1,0 +1,122 @@
+{
+  "s1a": [
+    {
+      "run": 1,
+      "note": "",
+      "severAt": 1796582537544,
+      "recoverAt": 1796582545682,
+      "detectMs": 1405,
+      "recoveryMs": 267,
+      "downtimeMs": 7000,
+      "dropReason": "ws-close",
+      "hasEarly": true,
+      "evidence": [
+        "-6.7s 2026-12-06 18:42:18 [cloud] bridge disconnected 127.0.0.1:19236, retry in 1000ms",
+        "-5.7s 2026-12-06 18:42:19 [cloud] bridge disconnected 127.0.0.1:19236, retry in 2000ms",
+        "-3.7s 2026-12-06 18:42:22 [cloud] bridge disconnected 127.0.0.1:19236, retry in 4000ms",
+        "+0.3s 2026-12-06 18:42:25 [cloud] bridge probe ok (127.0.0.1:19236), reconnecting early (backoff 8000ms skipped)",
+        "+0.3s 2026-12-06 18:42:25 [cloud] bridge connected 127.0.0.1:19236 (dev=rl-881a6695823b5da8)"
+      ]
+    },
+    {
+      "run": 2,
+      "note": "",
+      "severAt": 1796582551961,
+      "recoverAt": 1796582560051,
+      "detectMs": 5,
+      "recoveryMs": 291,
+      "downtimeMs": 8376,
+      "dropReason": "ws-close",
+      "hasEarly": true,
+      "evidence": [
+        "-8.1s 2026-12-06 18:42:31 [cloud] bridge disconnected 127.0.0.1:19236, retry in 1000ms",
+        "-6.7s 2026-12-06 18:42:33 [cloud] bridge disconnected 127.0.0.1:19236, retry in 2000ms",
+        "-4.7s 2026-12-06 18:42:35 [cloud] bridge disconnected 127.0.0.1:19236, retry in 4000ms",
+        "-0.7s 2026-12-06 18:42:39 [cloud] bridge disconnected 127.0.0.1:19236, retry in 8000ms",
+        "+0.3s 2026-12-06 18:42:40 [cloud] bridge probe ok (127.0.0.1:19236), reconnecting early (backoff 15000ms skipped)",
+        "+0.3s 2026-12-06 18:42:40 [cloud] bridge connected 127.0.0.1:19236 (dev=rl-881a6695823b5da8)"
+      ]
+    },
+    {
+      "run": 3,
+      "note": "",
+      "severAt": 1796582566391,
+      "recoverAt": 1796582574477,
+      "detectMs": 16,
+      "recoveryMs": 32,
+      "downtimeMs": 8102,
+      "dropReason": "ws-close",
+      "hasEarly": false,
+      "evidence": [
+        "-8.1s 2026-12-06 18:42:46 [cloud] bridge disconnected 127.0.0.1:19236, retry in 1000ms",
+        "-6s 2026-12-06 18:42:48 [cloud] bridge disconnected 127.0.0.1:19236, retry in 2000ms",
+        "-4s 2026-12-06 18:42:50 [cloud] bridge disconnected 127.0.0.1:19236, retry in 4000ms",
+        "+0s 2026-12-06 18:42:54 [cloud] bridge connected 127.0.0.1:19236 (dev=rl-881a6695823b5da8)"
+      ]
+    },
+    {
+      "run": 4,
+      "note": "FP 后复验",
+      "severAt": 1796582635696,
+      "recoverAt": 1796582643774,
+      "detectMs": 8,
+      "recoveryMs": 971,
+      "downtimeMs": 9041,
+      "dropReason": "ws-close",
+      "hasEarly": true,
+      "evidence": [
+        "-8.1s 2026-12-06 18:43:55 [cloud] bridge disconnected 127.0.0.1:19236, retry in 1000ms",
+        "-7.1s 2026-12-06 18:43:56 [cloud] bridge disconnected 127.0.0.1:19236, retry in 2000ms",
+        "-5.1s 2026-12-06 18:43:58 [cloud] bridge disconnected 127.0.0.1:19236, retry in 4000ms",
+        "-1s 2026-12-06 18:44:02 [cloud] bridge disconnected 127.0.0.1:19236, retry in 8000ms",
+        "+1s 2026-12-06 18:44:04 [cloud] bridge probe ok (127.0.0.1:19236), reconnecting early (backoff 15000ms skipped)",
+        "+1s 2026-12-06 18:44:04 [cloud] bridge connected 127.0.0.1:19236 (dev=rl-881a6695823b5da8)"
+      ]
+    }
+  ],
+  "fp": {
+    "fpAt": 1796582580540,
+    "healAt": 1796582620641,
+    "windowMs": 40000,
+    "earlyAttemptsAtMs": [
+      2832,
+      18088,
+      34106
+    ],
+    "gaps": [
+      15256,
+      16018
+    ],
+    "edge502Requests": 7,
+    "healMs": 9031,
+    "evidence": [
+      "+0s 2026-12-06 18:43:00 [cloud] bridge disconnected 127.0.0.1:19236, retry in 1000ms",
+      "+1s 2026-12-06 18:43:01 [cloud] bridge disconnected 127.0.0.1:19236, retry in 2000ms",
+      "+2.8s 2026-12-06 18:43:03 [cloud] bridge probe ok (127.0.0.1:19236), reconnecting early (backoff 4000ms skipped)",
+      "+2.8s 2026-12-06 18:43:03 [cloud] bridge disconnected 127.0.0.1:19236, retry in 4000ms",
+      "+8.1s 2026-12-06 18:43:08 [cloud] bridge disconnected 127.0.0.1:19236, retry in 8000ms",
+      "+16.1s 2026-12-06 18:43:16 [cloud] bridge disconnected 127.0.0.1:19236, retry in 15000ms",
+      "+18.1s 2026-12-06 18:43:18 [cloud] bridge probe ok (127.0.0.1:19236), reconnecting early (backoff 15000ms skipped)",
+      "+18.1s 2026-12-06 18:43:18 [cloud] bridge disconnected 127.0.0.1:19236, retry in 15000ms",
+      "+33.1s 2026-12-06 18:43:33 [cloud] bridge disconnected 127.0.0.1:19236, retry in 15000ms",
+      "+34.1s 2026-12-06 18:43:34 [cloud] bridge probe ok (127.0.0.1:19236), reconnecting early (backoff 15000ms skipped)",
+      "+34.1s 2026-12-06 18:43:34 [cloud] bridge disconnected 127.0.0.1:19236, retry in 15000ms"
+    ]
+  },
+  "meta": {
+    "bundle": "/tmp/cc-deck-w-dev218/relay-dev218.mjs",
+    "edgePort": 19236,
+    "relayPort": 18134,
+    "node": "v22.23.4"
+  },
+  "ledger": {
+    "total": 33,
+    "byKind": {
+      "connect": 6,
+      "drop": 22,
+      "reconnect": 5
+    },
+    "maxDropsPer10s": 4
+  },
+  "verdict": "PASS"
+}
