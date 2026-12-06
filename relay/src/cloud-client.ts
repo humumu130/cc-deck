@@ -214,6 +214,16 @@ export class CloudClient {
   // DEV-205（DEV-198 P2-1 转产）：退避等待期 TCP probe 快路径——见 startProbe
   private probeTimer: ReturnType<typeof setTimeout> | null = null;
   private probeBusy = false;
+  // 审查修 R2（P1）：链世代号——stopProbe/startProbe 换代，旧链 tick/done 闭包持旧号
+  // 自灭，杜绝「在飞探针 done 复排 timer 复活旧链/覆盖新链句柄」的单飞击穿面
+  private probeGen = 0;
+  // 审查修 R1（P1）：唤醒闸——probe 唤醒的尝试失败时刻。TCP 通而 ws 速败的假阳形态
+  //（CF edge 恒通、源站死——生产主拓扑最常见的中间态断连）下若放任每次 probe-ok 都
+  // 唤醒，退避封顶被架空成 ~1s/轮握手风暴；闸=距上次「唤醒失败」满当前退避档才许再
+  // 唤醒，稳态精确回落修前节奏。通路翻死（probe 失败）即清零——旧唤醒债作废，恢复
+  // 点零延迟唤醒，S1A ~1s 主目标不受损
+  private lastWakeFailAt = 0;
+  private wokeByProbe = false; // 本次在飞 connect 是否 probe 唤醒所起（失败折算入闸）
   private lastRecv = 0;
   private lastPingAt = 0;
   // #146 应用层端到端心跳：协议层 ping/pong 被 CF edge 代答（控制帧不透传），后段
@@ -429,6 +439,7 @@ export class CloudClient {
       console.log(`[cloud] bridge connect throw: ${err instanceof Error ? err.message : err}, retry in ${this.delayMs}ms`);
       this.timer = setTimeout(() => this.connect(), this.delayMs);
       this.delayMs = Math.min(this.delayMs * 2, 15_000) /* [W-LINKQUALITY] 提速②：封顶 30→15s（断连风暴防护由 hookloop 限频兜底，退避长尾是「重连慢」主源之二） */;
+      if (this.wokeByProbe) { this.wokeByProbe = false; this.lastWakeFailAt = Date.now(); } // DEV-205 审查修 R1：唤醒失败折算入闸
       this.startProbe(); // DEV-205：退避等待期照常探路（构造抛多为配置异常，探测目标解析不出会自让路）
       try { appendLinkEvent(this.cfg.dataDir, { ts: Date.now(), src: "bridge", kind: "retry-fail", reason: ("construct-throw: " + String(err instanceof Error ? err.message : err)).slice(0, 120) }); } catch { /* 遥测尽力而为 */ }
       return;
@@ -449,6 +460,8 @@ export class CloudClient {
     ws.on("open", () => {
       clearTimeout(bootGuard);
       this.delayMs = 1000;
+      this.wokeByProbe = false; // DEV-205 审查修 R1：链路真建立——唤醒债清零（lastWakeFailAt 同步作废）
+      this.lastWakeFailAt = 0;
       // [W-LINKQUALITY] 段②记账：connect 耗时（链路建立质量代理——无应用层 RTT 探针的
       // 降级口径）+ 断后恢复（downtime+断因；首连只记 connect）
       try {
@@ -527,6 +540,7 @@ export class CloudClient {
         this.ws = null;
         this.timer = setTimeout(() => this.connect(), this.delayMs);
         this.delayMs = Math.min(this.delayMs * 2, 15_000) /* [W-LINKQUALITY] 提速②：断线重试封顶同 15s */;
+        if (this.wokeByProbe) { this.wokeByProbe = false; this.lastWakeFailAt = Date.now(); } // DEV-205 审查修 R1：唤醒失败折算入闸（假阳形态不再 1s/轮空转）
         this.startProbe(); // DEV-205：退避等待期 TCP probe——通路恢复即提前唤醒 connect
         // [W-LINKQUALITY] 段②记账：drop（断因优先 lqDropReason——boot-guard 等；否则
         // ws-close）+存活时长
@@ -550,28 +564,40 @@ export class CloudClient {
   // 不变量（防抖动风暴）：probe 只做「提前唤醒」，绝不改退避档位——delayMs 的置 1000
   // 只在 ws open（真链路建立）处，翻倍只在失败处，本块零触碰；探测失败（拒连/DNS 悬/
   // 超时）静默复探不产日志噪音——退避原节奏照跑，probe 快路径失效即回到修前行为。
-  // 黑洞形态注意（harness S1B 实测面）：黑洞代理会 accept 新连接但不转发，TCP probe
-  // 会「假阳」提前唤醒——被唤醒的 connect 悬在 CONNECTING 由既有 15s bootGuard 掐掉
-  // 走统一 close→重连，节奏 ≈ 修前封顶档（bootGuard 15s 一轮），无风暴放大；且真恢复
-  // 时在途握手直接复活，S1B 恢复只会更快。
+  // 假阳两形态（审查修后均有界，勿只记其一）：
+  // ① 快失败形态（CF edge 恒通、源站死——生产主拓扑最常见的中间态）：TCP probe 恒
+  //    ok 而 ws upgrade 毫秒级速败。由「唤醒闸」治理（lastWakeFailAt，见字段注）：
+  //    probe 唤醒的尝试失败后，须等满当前退避档才许再唤醒——尝试率稳态精确回落修前
+  //    （修前实测该形态 14 次/14s 的 1s/轮风暴即此根因）；真恢复点的首次唤醒不受影响
+  //    （refused 断联期 probe 恒败，闸债已被「通路翻死清零」冲销）。
+  // ② 挂死形态（黑洞：accept 不转发）：probe 假阳唤醒的 connect 悬在 CONNECTING 由
+  //    既有 15s bootGuard 掐掉走统一 close→重连，~16s/轮（修前挂 15s+退避 15s≈30s/轮，
+  //    反而更快）且单在飞挂死 socket 有界；真恢复时在途握手直接复活（S1B 实测 52ms）。
   private probeTarget(): { host: string; port: number } | null {
     try {
       const u = new URL(this.url ?? this.cfg.cloudUrl);
       if (!u.hostname) return null;
       const port = Number(u.port) || (u.protocol === "wss:" ? 443 : 80);
-      return { host: u.hostname, port };
+      // 审查修（P3）：WHATWG URL 对 IPv6 字面量的 hostname 保留方括号（"[::1]"），而
+      // net.connect 对带括号 host 走 dns.lookup 即 ENOTFOUND——剥壳后与 ws 库同源可达
+      return { host: u.hostname.replace(/^\[/, "").replace(/\]$/, ""), port };
     } catch {
       return null; // URL 解析不出（配置异常）——探测自让路，退避原样
     }
   }
   private startProbe(): void {
     if (this.probeBusy || this.stopped) return; // 单飞：close 重入/多路唤起不叠链
+    if (Number(process.env.CCR_CLOUD_PROBE_MS) === 0) return; // 显式 0=关闭（止血开关——应急时砍快路径回修前行为）
     const target = this.probeTarget();
     if (!target) return;
     this.probeBusy = true;
-    const probeMs = Number(process.env.CCR_CLOUD_PROBE_MS) > 0 ? Number(process.env.CCR_CLOUD_PROBE_MS) : 1_000;
+    const gen = ++this.probeGen; // 审查修 R2：链世代号——本链身份，换代即自灭
+    const rawMs = Number(process.env.CCR_CLOUD_PROBE_MS);
+    // 下限 250ms 防误配自伤（=1 实测千次/s 桥口连接）、上限 60s 防静默失效
+    const probeMs = Math.min(Math.max(rawMs > 0 ? rawMs : 1_000, 250), 60_000);
     const tick = (): void => {
       this.probeTimer = null;
+      if (gen !== this.probeGen) return; // 旧链残拍：换代即退场，不碰新链状态/不复活
       if (this.stopped || this.ws !== null) { this.probeBusy = false; return; } // 已在连/已收工——探测让位
       const sock = tcpConnect({ host: target.host, port: target.port });
       let settled = false;
@@ -580,21 +606,32 @@ export class CloudClient {
         settled = true;
         clearTimeout(kill);
         try { sock.destroy(); } catch { /* 已关 */ }
-        // stopProbe 残拍分诊：close()（stopped）／connect() 已接管（ws 在场）——链就此终结，
-        // 不再排下一探（防 stopProbe 后在飞探针复活链条）
+        if (gen !== this.probeGen) return; // 旧链在飞探针：销毁即退场，绝不复排 timer（审查修 R2 击穿面）
+        // stopProbe 残拍分诊：close()（stopped）／connect() 已接管（ws 在场）——链就此终结
         if (this.stopped || this.ws !== null) { this.probeBusy = false; return; }
         if (reachable) {
+          // 唤醒闸（审查修 R1）：距上次「probe 唤醒失败」未满当前退避档＝TCP 通而 ws 速败
+          // 的假阳形态——不唤醒（退避拍照跑，封顶节奏不被架空），静默续探承载真恢复点
+          if (Date.now() - this.lastWakeFailAt < this.delayMs) {
+            this.probeTimer = setTimeout(tick, probeMs);
+            this.probeTimer.unref?.();
+            return;
+          }
           this.probeBusy = false;
           if (this.timer) { clearTimeout(this.timer); this.timer = null; } // 只取消未触发的退避拍，档位语义不动
           console.log(`[cloud] bridge probe ok (${target.host}:${target.port}), reconnecting early (backoff ${this.delayMs}ms skipped)`);
+          this.wokeByProbe = true;
           this.connect();
           return;
         }
-        // 静默复探：拒连/超时＝通路未恢复，属退避期常态，不产日志噪音
+        // 静默复探：拒连/超时＝通路未恢复，属退避期常态，不产日志噪音；通路翻死同时
+        // 冲销唤醒闸债（上一轮假阳的失败不该记到新一轮恢复头上——S1A 恢复点零延迟）
+        this.lastWakeFailAt = 0;
         this.probeTimer = setTimeout(tick, probeMs);
         this.probeTimer.unref?.();
       };
       const kill = setTimeout(() => done(false), 2_000); // 整体看门狗：DNS 悬/丢包型黑洞兜底，防探针挂死叠仓
+      kill.unref?.(); // 审查修（P3）：与 probeTimer 对称 unref，不拖进程退出
       sock.once("connect", () => done(true));
       sock.once("error", () => done(false));
     };
@@ -602,6 +639,7 @@ export class CloudClient {
     this.probeTimer.unref?.();
   }
   private stopProbe(): void {
+    this.probeGen++; // 换代：在编链与其在飞探针全部失势（done/tick 比对 gen 不匹配即退场）
     if (this.probeTimer) { clearTimeout(this.probeTimer); this.probeTimer = null; }
     this.probeBusy = false;
   }

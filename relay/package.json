@@ -22,6 +22,7 @@
     "test:conn-stability": "tsx tests/test-conn-stability.ts",
     "test:s3-r1-netfail": "tsx tests/test-s3-r1-netfail.ts",
     "test:dev198-s3r1-proc": "tsx tests/test-dev198-s3r1-proc.ts",
+    "test:dev205-cloud-probe": "tsx tests/test-dev205-cloud-probe.ts",
     "test:todo-env": "tsx tests/test-todo-env.ts",
     "test:waiting-deadlock": "tsx tests/test-waiting-deadlock.ts",
     "test:cloud": "tsx tests/test-cloud.ts",
