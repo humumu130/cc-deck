@@ -86,6 +86,11 @@ export type WakeupRuleState = "armed" | "fired" | "expired";
  *  22-8 含 22/23/0..7 时。from===to 为空窗（词表闸拒）。 */
 export interface HourWindow { fromHour: number; toHour: number }
 
+/** RR-2（wq-hygiene3）：chainKey 长度帽——存侧（newWakeupRule）与比对侧（arm 去重闸）
+ *  单一常量。修前存侧切片、比对侧原串：>160 键（plan 层 batch 长名可构造）比对永失配
+ *  ＝同链永不去重双链；两处同帽后命中（>160 键的重 plan/对账补跑去重位成立）。 */
+const CHAIN_KEY_MAX = 160;
+
 /** v8-M3-S2：执行器动作腿——fire 后要执行的动作（对象非扁平串：kind 词表起步单值
  *  queue-release；batch/cron/window 是重 arm 与窗闸的载荷位，扁平串装不下）。
  *  消费挂点=tick 内 dirty 落盘后（P2-1 先落盘再外发）、E4 注入腿之前——E4 三闸
@@ -329,7 +334,7 @@ export function newWakeupRule(input: ArmWakeupInput, now: number = Date.now()): 
     wake: input.wake,
     ...(gid ? { gid } : {}),
     ...(input.action ? { action: input.action } : {}),
-    ...(input.chainKey ? { chainKey: input.chainKey.slice(0, 160) } : {}),
+    ...(input.chainKey ? { chainKey: input.chainKey.slice(0, CHAIN_KEY_MAX) } : {}),
     state: "armed",
     checks: 0,
   };
@@ -545,9 +550,12 @@ export class WakeupService {
     // 返回既有链头（REARM-DEDUPED 有声）。置顶于冻结/形状闸之前：对账补跑命中时链头
     // 已在位（哪怕组已冻结——链头冻结续存是真态，不该以 PAUSED 噪声误导「链断」）。
     if (input.chainKey) {
-      const dup = rules.find((r) => r.state === "armed" && r.chainKey === input.chainKey);
+      // RR-2（wq-hygiene3）：比对侧同切片——存侧 newWakeupRule 帽 CHAIN_KEY_MAX，比对用
+      // 原串则 >160 键永失配（同链双建）；两侧同帽后长键重 plan/对账补跑命中同链。
+      const key = input.chainKey.slice(0, CHAIN_KEY_MAX);
+      const dup = rules.find((r) => r.state === "armed" && r.chainKey === key);
       if (dup) {
-        this.opts.report?.(`REARM-DEDUPED [${dup.id}] 同链计划已在位（chainKey=${input.chainKey}）——不重复建链（启动对账补跑/重复 plan 的幂等位）`);
+        this.opts.report?.(`REARM-DEDUPED [${dup.id}] 同链计划已在位（chainKey=${key}）——不重复建链（启动对账补跑/重复 plan 的幂等位）`);
         return dup;
       }
     }
@@ -1003,7 +1011,11 @@ export function mkPlanExecutor(deps: PlanExecutorDeps): (rule: WakeupRule) => vo
     if (!skippedByWindow) {
       const r = deps.releasePlanQueue(act.batch ? { batch: act.batch } : {});
       const rd = r.ok ? (r.data as { released?: number; failed?: number; skipped?: number } | undefined) : undefined;
-      deps.report(`EXECUTED [${rule.id}] ${rule.title}: releasePlanQueue ${r.ok ? `released=${rd?.released ?? 0} failed=${rd?.failed ?? 0} skipped=${rd?.skipped ?? 0}${act.batch ? `（batch=${act.batch}）` : ""}` : `失败——${r.error}（下一窗可补——窗闸防白天放行）`}`);
+      // F12（wq-hygiene3）：失败括注收紧——本分支前提是窗闸已过（!skippedByWindow），
+      // r.error 是 releasePlanQueue 自身失败（如队列回写落盘失败），旧括注「窗闸防白天
+      // 放行」把失败语境错安到窗闸上误导排障；改陈链去向指针（REARMED/ONESHOT/RETIRED
+      // 行在其后必然发声——cron 续链/one-shot 退场/quota 退役三分支全覆盖）。
+      deps.report(`EXECUTED [${rule.id}] ${rule.title}: releasePlanQueue ${r.ok ? `released=${rd?.released ?? 0} failed=${rd?.failed ?? 0} skipped=${rd?.skipped ?? 0}${act.batch ? `（batch=${act.batch}）` : ""}` : `失败——${r.error}（本窗不重试；链去向见后续 REARMED/ONESHOT/RETIRED 行）`}`);
     }
     if (act.cron) {
       try {
