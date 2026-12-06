@@ -1708,6 +1708,14 @@ async function s2Main() {
     // anchor-winedge（DEV-177，#279 审查 P2-1）：谓词窗判定式 to 端边界锚——S2Q-4 的
     // 23:30 是深窗内形，全组此前无 to 端锚（判定式 to 端改闭 h<=to 全组不红）。
     ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60, window: { fromHour: 22, toHour: 8 } }) }, quotaFacts(50), localMs(8, 5)).action === "wait", "S2Q-8 跨午夜窗 22→8：08:05＝to 端外沿→wait（半开 to 不含——8 时不在 [22,24)∪[0,8)，pct 达标窗不进不放行）");
+    // anchor-fromedge（DEV-185，#282 审查遗留同族）：谓词窗判定式 from 端边界正向锚——S2Q-4 的
+    // 23:30 是深窗内形（from 端改排他 h>from 对 23 时仍窗内→全组不红），跨午夜形 from 端含入侧
+    // 此前零正向锚（to 端外沿锚是 S2Q-8）。22:05 恰落 from 端内沿：22 时在 [22,24)∪[0,8)。
+    ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60, window: { fromHour: 22, toHour: 8 } }) }, quotaFacts(50), localMs(22, 5)).action === "fire", "S2Q-9 跨午夜窗 22-8：22:05＝from 端内沿→fire（半开 from 含入——判定式 from 端改排他则本锚红）");
+    // anchor-fromedge（DEV-185）：非跨午夜分支 to 端边界锚——S2Q-7 的 9 时是深窗内形，F2c/F4A
+    // 执行器侧又全用跨午夜形（22-8），非 crossing 分支 to 端两侧全仓零锚。顺向窗 8-22 × 22:05
+    // 恰落 to 端外沿：22 时不在 [8,22)。
+    ok(evaluateWakeup({ ...mkRule({ kind: "quota_recovered", maxPct: 60, window: { fromHour: 8, toHour: 22 } }) }, quotaFacts(50), localMs(22, 5)).action === "wait", "S2Q-10 顺向窗 8-22：22:05＝to 端外沿→wait（非跨午夜分支 to 端不含——该端改闭则本锚红）");
   }
 
   console.log("S2 arm 互斥闸（timer×triggerAfterMs）");
@@ -2006,6 +2014,32 @@ async function s2Main() {
       await svc.tick(); // 08:05 fire→执行器窗闸 to 端外沿拒放行（拒放行不 return 续走 ONESHOT 退场）
       ok(rep.some((l) => l.startsWith("EXECUTOR-SKIPPED") && l.includes("R-f2cb")), "S2R-F2c-5 08:05 fire × 窗 22-8：SKIPPED（to 端不含——8 时＝半开窗外沿，执行器侧独立锚非复刻侧 F4A-7）");
       ok(rel.calls === 0, `S2R-F2c-6 releasePlanQueue 零调用（to 端外沿不放行——判定式 to 端改闭则本锚红，实得 ${rel.calls} 次）`);
+      Date.now = realNow;
+      rmSync(D, { recursive: true, force: true });
+    }
+
+    console.log("  F2c2 from 端内沿＋非跨午夜 to 端边界锚（DEV-185 anchor-fromedge）");
+    {
+      const D = mkdtempSync(join(tmpdir(), "ccr-s2r-f2c2-"));
+      const rep: string[] = [];
+      // 钉死 22:05（跨午夜 22-8 窗 from 端内沿＝顺向 8-22 窗 to 端外沿）——谓词走 opts.now、
+      // 执行器窗闸走 Date.now（F8 测试缝），两处同钉（F2c 组先例）。F2c/F4A 此前全用跨午夜
+      // 形：from 端含入侧正向与非 crossing 分支 to 端两侧零锚。
+      const edge = new Date(2026, 5, 15, 22, 5, 0).getTime();
+      const realNow = Date.now;
+      Date.now = () => edge;
+      const { svc, rel } = mkExecSvc(D, rep, { now: () => edge });
+      // ① from 端内沿正向：22:05 fire × 窗 22-8 → 放行（timer 无 cron＝one-shot，二拍不再放行）
+      svc.arm({ predicate: { kind: "timer", at: edge - 1_000 }, action: { kind: "queue-release", batch: "f2c2a", window: { fromHour: 22, toHour: 8 } }, title: "R-f2c2a", body: "b", createdBy: "s2r" });
+      await svc.tick();
+      await svc.tick();
+      ok(!rep.some((l) => l.startsWith("EXECUTOR-SKIPPED") && l.includes("R-f2c2a")) && rep.some((l) => l.startsWith("EXECUTED") && l.includes("R-f2c2a")), "S2R-F2c2-1 22:05 fire × 窗 22-8：非 SKIPPED 且 EXECUTED（from 端含入——22 时在 [22,24)∪[0,8)，执行器侧独立锚非复刻侧 S2Q-9）");
+      ok(rel.calls === 1, `S2R-F2c2-2 releasePlanQueue 恰 1 次（from 端内沿放行＋one-shot 二拍不重复——判定式 from 端改排他则本锚红，实得 ${rel.calls} 次）`);
+      // ② 非跨午夜 to 端外沿：22:05 fire × 窗 8-22 → SKIPPED 不放行
+      svc.arm({ predicate: { kind: "timer", at: edge - 1_000 }, action: { kind: "queue-release", batch: "f2c2b", window: { fromHour: 8, toHour: 22 } }, title: "R-f2c2b", body: "b", createdBy: "s2r" });
+      await svc.tick();
+      ok(rep.some((l) => l.startsWith("EXECUTOR-SKIPPED") && l.includes("R-f2c2b")), "S2R-F2c2-3 22:05 fire × 窗 8-22：SKIPPED（非跨午夜分支 to 端不含——22 时不在 [8,22)，执行器侧独立锚非复刻侧 S2Q-10）");
+      ok(rel.calls === 1, `S2R-F2c2-4 releasePlanQueue 仍恰 1 次（非跨午夜 to 端外沿不放行——该分支 to 端改闭则本锚红，实得 ${rel.calls} 次）`);
       Date.now = realNow;
       rmSync(D, { recursive: true, force: true });
     }
