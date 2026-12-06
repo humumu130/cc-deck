@@ -57,6 +57,11 @@ export interface QueueItem {
   /** release 回写：dispatchWorker 返回的台账对账键 */
   dispatch_id?: string;
   dispatched_at?: number;
+  /** 单调因果版本号（pq-causal，#277 P3-1）：入队=1、draft 重写/每次状态迁移 +1——变更漏斗
+   * 只有 enqueueItem/transitionItem 两口（session-manager 全部经此，无手搓项），逐次自增＝
+   * 真因果序。同毫秒碰撞时 updated_at 只是选边（毫秒时间戳表达不了因果先后），腿 merge LWW
+   * 先比 seq 再回落 updated_at。旧盘项无此字段（格式升级窗口）按 0 回落，下次写穿自然烙上。 */
+  seq?: number;
 }
 
 // ---------- 状态机（PRD §3：draft→ready→queued→dispatched→(done|failed)；held=可逆暂停） ----------
@@ -145,7 +150,7 @@ export function loadPlanQueue(dir?: string): QueueItem[] {
 // 盘 load）——停手=真丢，故**永不停手**（attempt≥3 只升 error 高噪，腿继续）。timer
 // .unref?.() 挂起腿不阻进程退出（原版有，S1 漏——本批补）。
 // R3 防吞三件：①重试腿不重写失败时的快照原文，改 **merge 落盘**——load 纯盘面逐 slug
-// LWW（updated_at 大者赢）合并挂起快照后写（B 命令成功写的新增项不丢、A 的 dispatched
+// LWW（seq 先比、updated_at 兜底——pq-causal）合并挂起快照后写（B 命令成功写的新增项不丢、A 的 dispatched
 // 迁移也补回）；②**读合并**——腿挂起期间 loadPlanQueue 返回 merge(挂起快照, 盘面)（同
 // dir 才合并）：后续命令读到真值，「对已派发单 hold」类陈旧前提操作被状态机闸自然拒；
 // ③**成功写不静默取消腿**——只有本次成功写已涵盖挂起迁移（sig 判据：merge(pending,items)
@@ -153,23 +158,33 @@ export function loadPlanQueue(dir?: string): QueueItem[] {
 // →自清。失败话术弃「内存态仍权威」失实注记（本域无内存权威），改披露真态。
 let pqRetry: { attempt: number; timer?: NodeJS.Timeout; dir: string; pending: QueueItem[] } | null = null;
 
-/** R3 merge：挂起快照 × 盘面逐 slug LWW（updated_at 大者赢；**同毫秒平局盘面赢**——pq-tie-guard F1：
- * 腿 merge 落盘路径绕过 transitionItem 状态机闸，pending 平局胜出会把盘面 done 单复活回
- * dispatched（#275 B 路沙盒探针实锤），盘面已过状态机的版本在平局时更可信）＋盘面独有项保留。 */
+/** R3 merge：挂起快照 × 盘面逐 slug LWW（**先比单调因果序号 seq**——pq-causal，#277 P3-1：
+ * updated_at 毫秒粒度表达不了同毫秒内的因果先后，`>`/`>=` 只是选边——盘 queued@T → 同毫秒
+ * 迁移 dispatched@T → 该次盘写失败腿挂：旧判据平局盘面赢＝在途派发对队列失明（dispatch_id
+ * 丢失、后续 release 可重派，反方审查沙盒探针实锤）；seq 由变更漏斗逐次自增，严格大者＝
+ * 因果更近，两方向（陈旧 dispatched 不复活盘面 done＝pq-tie-guard F1／合法迁移不被陈旧盘面
+ * 压掉＝P3-1）同一序解决。seq 平局（双方均缺＝旧盘升级窗口按 0，或同值）回落 updated_at
+ * LWW＋**同毫秒盘面赢**（F1：盘面已过状态机的版本在平局时更可信））＋盘面独有项保留。 */
 function mergePending(pending: QueueItem[], disk: QueueItem[]): QueueItem[] {
   const diskBySlug = new Map(disk.map((x) => [x.slug, x]));
   const out = pending.map((p) => {
     const d = diskBySlug.get(p.slug);
-    return !d || p.updated_at > d.updated_at ? p : d;
+    if (!d) return p;
+    const ps = p.seq ?? 0, ds = d.seq ?? 0;
+    if (ps !== ds) return ps > ds ? p : d; // 因果序号定序（不等＝有一侧多走漏斗）
+    return p.updated_at > d.updated_at ? p : d; // seq 平局回落 LWW＋同毫秒盘面赢（F1）
   });
   const pSlugs = new Set(pending.map((x) => x.slug));
   for (const d of disk) if (!pSlugs.has(d.slug)) out.push(d);
   return out;
 }
 
-/** 涵盖判据签名：slug@updated_at:status 全集一致（merge 产物与本次写同签名＝挂起迁移已全部进盘）。 */
+/** 涵盖判据签名：slug@updated_at:status#seq 全集一致（merge 产物与本次写同签名＝挂起迁移已
+ * 全部进盘）。pq-causal：签名带 seq——仅 updated_at:status 同而 seq 不同的真内容差（同毫秒
+ * 迁移）不再被判「已涵盖」而吞腿。幂等性保持：腿自身 merge 落盘产物 E 满足 merge(P,E)≡E
+ * （逐 slug 同内容＝同 seq → 签名同）→ 自清路径不受影响。 */
 function itemsSig(xs: QueueItem[]): string {
-  return xs.map((x) => `${x.slug}@${x.updated_at}:${x.status}`).sort().join("|");
+  return xs.map((x) => `${x.slug}@${x.updated_at}:${x.status}#${x.seq ?? 0}`).sort().join("|");
 }
 
 /** 原子写（tmp+rename 半写不落）＋指数退避重试腿（1s/4s/16s 封顶、永不停手、merge 落盘）——
@@ -298,6 +313,8 @@ export function enqueueItem(items: QueueItem[], input: EnqueueInput, now = Date.
     ...(input.projection ? { projection: input.projection } : {}),
     created_at: prevIdx >= 0 ? items[prevIdx].created_at : now,
     updated_at: now,
+    // pq-causal：因果序号漏斗①——新入队=1，draft 重写（同 slug 覆盖）+1（旧盘前项无 seq 按 0 起）
+    seq: prevIdx >= 0 ? (items[prevIdx].seq ?? 0) + 1 : 1,
   };
   const next = prevIdx >= 0 ? items.map((x, i) => (i === prevIdx ? item : x)) : [...items, item];
   return { items: next, item };
@@ -319,7 +336,8 @@ export function transitionItem(items: QueueItem[], id: string, to: QueueStatus, 
     gate = { checked_at: now, passed: g.passed, errors: g.errors };
     if (!g.passed) throw new Error(`重过闸未过（仍拦 draft）: ${g.errors.join("；")}`);
   }
-  const item: QueueItem = { ...cur, ...patch, status: to, gate, updated_at: now };
+  // pq-causal：因果序号漏斗②——每次状态迁移 +1（末位＝权威值，patch 不可覆盖；旧项无 seq 按 0 起）
+  const item: QueueItem = { ...cur, ...patch, status: to, gate, updated_at: now, seq: (cur.seq ?? 0) + 1 };
   return { items: items.map((x, i) => (i === idx ? item : x)), item };
 }
 
