@@ -232,19 +232,30 @@ console.log("plan-queue B 重试腿");
     id: "q-" + slug, slug, title: slug, anchor: "/tmp/p", brief: GOOD_BRIEF, status,
     gate: { checked_at: t0, passed: true, errors: [] }, depends_on: [], created_at: t0, updated_at, ...over,
   });
-  // 假时钟：截 setTimeout 记 delay 序（不自动触发——手动 fireNext 推进腿，防 0ms 风暴）＋记 unref
-  const g = globalThis as unknown as { setTimeout: typeof setTimeout };
+  // 假时钟：截 setTimeout 记 delay 序（不自动触发——手动 fireNext 推进腿，防 0ms 风暴）＋记 unref。
+  // pq-causal 加固（#277 审查 P4-2）：clearTimeout 功能化（标 cleared）而非 no-op——真
+  // clearTimeout 语义=该 timer 已死，fireNext 跳过已清记录（陈旧腿不再被打出）；「clear 挪到
+  // 新 setTimeout 之后清掉新腿 timer＝静默停摆」类回归会以活 timer 缺席/退避序断裂显形成红。
+  const g = globalThis as unknown as { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout };
   const origST = g.setTimeout;
+  const origCT = g.clearTimeout;
   const fired: Array<{ ms: number; unrefed: boolean }> = [];
   let unrefCalls = 0;
+  interface FakeTimer { fn: () => void; rec: { ms: number; unrefed: boolean }; cleared: boolean; unref: () => void; ref: () => void; hasRef: () => boolean }
+  const pendingTimers: FakeTimer[] = [];
   g.setTimeout = ((fn: () => void, ms?: number) => {
     const rec = { ms: ms ?? 0, unrefed: false };
-    const holder = { fn, rec };
+    const holder: FakeTimer = { fn, rec, cleared: false, unref: () => { rec.unrefed = true; unrefCalls++; }, ref: () => {}, hasRef: () => true };
     pendingTimers.push(holder);
-    return { unref: () => { rec.unrefed = true; unrefCalls++; }, ref: () => {}, hasRef: () => true } as unknown as NodeJS.Timeout;
+    return holder as unknown as NodeJS.Timeout;
   }) as typeof setTimeout;
-  const pendingTimers: Array<{ fn: () => void; rec: { ms: number; unrefed: boolean } }> = [];
-  const fireNext = async () => { const t = pendingTimers.shift(); if (t) { fired.push(t.rec); t.fn(); } await new Promise((r) => origST(r, 3)); };
+  g.clearTimeout = ((h: unknown) => { const t = h as FakeTimer | undefined; if (t) t.cleared = true; }) as typeof clearTimeout;
+  const fireNext = async () => {
+    let t = pendingTimers.shift();
+    while (t && t.cleared) t = pendingTimers.shift(); // 跳过已清（真 clearTimeout 语义——陈旧腿不打出）
+    if (t) { fired.push(t.rec); t.fn(); }
+    await new Promise((r) => origST(r, 3));
+  };
   const warns: string[] = []; const errs: string[] = [];
   const origWarn = console.warn; const origErr = console.error;
   console.warn = ((m: unknown) => { warns.push(String(m)); }) as typeof console.warn;
@@ -254,6 +265,7 @@ console.log("plan-queue B 重试腿");
     chmodSync(bDir, 0o555);
     const itemsA = [mkQ("a1", "queued", t0), mkQ("a2", "dispatched", t0 + 5, { dispatch_id: "d-a2" })];
     ok(savePlanQueue(itemsA, bDir) === false && warns.length === 1, "B1 盘故障首写失败（false+warn 一条）");
+    ok(pendingTimers.length === 1 && !pendingTimers[0]!.cleared, "B1b P4-2：失败挂腿 timer 存活未清（clearTimeout 功能化锚——同 dir 重挂若清掉新腿＝停摆，B2 退避序必断）");
     for (let i = 0; i < 3; i++) await fireNext(); // 腿触发→再败→重挂（3 轮）
     ok(fired.map((r) => r.ms).join(",") + "," + String(pendingTimers[pendingTimers.length - 1]?.rec.ms ?? fired[fired.length - 1]?.ms ?? 0) === "1000,4000,16000,16000", `B2 退避真推进（fire 序 ${fired.map((r) => r.ms).join(",")}＋挂起 ${pendingTimers[pendingTimers.length - 1]?.rec.ms}——R2 修复前恒 1s）`);
     ok(errs.length >= 1 && errs[errs.length - 1].includes("x4") && errs[errs.length - 1].includes("勿据 org queue list 重放"), "B3 attempt≥3 升 error 高噪＋真态披露（「内存态仍权威」失实话术退役）");
@@ -276,6 +288,7 @@ console.log("plan-queue B 重试腿");
     ok(after.some((x) => x.slug === "a2" && x.status === "dispatched"), "B9 腿清后 load 读纯盘（a2 dispatched 已真落盘——非合并虚影）");
   } finally {
     g.setTimeout = origST;
+    g.clearTimeout = origCT;
     console.warn = origWarn; console.error = origErr;
     try { chmodSync(bDir, 0o755); } catch {}
     try { rmSync(bDir, { recursive: true, force: true }); } catch {}
@@ -322,22 +335,35 @@ console.log("plan-queue N cron 投影");
   ok(nextRunAt("* 22-0 * * *", at(2026, 5, 15, 0, 30)) === at(2026, 5, 15, 22, 0), "N5f 回绕 b==lo（22-0）＝{22,23} 第二段空——00:30→22:00（与窗闸 [22,0) 同集；旧闭区间=00:31）");
 }
 
-// ---------- C 组（pq-tie-guard · PM 亲接）：F1 同毫秒平局盘面赢＋F2 跨 dir 防劫持 ----------
-console.log("plan-queue C 平局/跨dir");
+// ---------- C 组（pq-tie-guard · PM 亲接＋pq-causal · DEV-168）：F1 同毫秒平局盘面赢＋F2 跨 dir
+// 防劫持＋P3-1 同毫秒合法迁移不被陈旧盘面压掉（seq 因果序）＋P4-2 接管 clearTimeout 时序锚 ----------
+console.log("plan-queue C 平局/跨dir/因果序");
 {
   const mkQ = (slug: string, status: QueueItem["status"], updated_at: number, over: Partial<QueueItem> = {}): QueueItem => ({
     id: "q-" + slug, slug, title: slug, anchor: "/tmp/p", brief: GOOD_BRIEF, status,
     gate: { checked_at: t0, passed: true, errors: [] }, depends_on: [], created_at: t0, updated_at, ...over,
   });
-  const g = globalThis as unknown as { setTimeout: typeof setTimeout };
+  const g = globalThis as unknown as { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout };
   const origST = g.setTimeout;
-  const pendingTimers: Array<{ fn: () => void; rec: { ms: number; unrefed: boolean } }> = [];
-  const fireNext = async () => { const t = pendingTimers.shift(); if (t) { t.fn(); } await new Promise((r) => origST(r, 3)); };
+  const origCT = g.clearTimeout;
+  // 假时钟同 B 组加固（#277 审查 P4-2）：clearTimeout 功能化（标 cleared）＋fireNext 跳过已清
+  interface FakeTimer { fn: () => void; rec: { ms: number; unrefed: boolean }; cleared: boolean; unref: () => void; ref: () => void; hasRef: () => boolean }
+  const pendingTimers: FakeTimer[] = [];
   g.setTimeout = ((fn: () => void, ms?: number) => {
     const rec = { ms: ms ?? 0, unrefed: false };
-    pendingTimers.push({ fn, rec });
-    return { unref: () => { rec.unrefed = true; }, ref: () => {}, hasRef: () => true } as unknown as NodeJS.Timeout;
+    const holder: FakeTimer = { fn, rec, cleared: false, unref: () => { rec.unrefed = true; }, ref: () => {}, hasRef: () => true };
+    pendingTimers.push(holder);
+    return holder as unknown as NodeJS.Timeout;
   }) as typeof setTimeout;
+  g.clearTimeout = ((h: unknown) => { const t = h as FakeTimer | undefined; if (t) t.cleared = true; }) as typeof clearTimeout;
+  const fireNext = async () => {
+    let t = pendingTimers.shift();
+    while (t && t.cleared) t = pendingTimers.shift();
+    if (t) { t.fn(); }
+    await new Promise((r) => origST(r, 3));
+  };
+  /** 场景隔离：前置场景的挂起 timer 全部标已清（模拟进程重启后新场景——pqRetry 槽继承但旧 timer 不再 fire） */
+  const retireStale = () => { for (const y of pendingTimers) y.cleared = true; };
   const warns: string[] = []; const errs: string[] = [];
   const origWarn = console.warn; const origErr = console.error;
   console.warn = ((m: unknown) => { warns.push(String(m)); }) as typeof console.warn;
@@ -363,6 +389,14 @@ console.log("plan-queue C 平局/跨dir");
       ok(savePlanQueue([mkQ("a1", "dispatched", 2005, { dispatch_id: "d-a1" })], d1) === false, "C6 d1 失败→腿挂 d1");
       chmodSync(d2, 0o555);
       ok(savePlanQueue([mkQ("b1", "queued", 2010)], d2) === false, "C7 d2 失败→跨 dir 接管（d1 补写仍 EACCES）");
+      // P4-2（pq-causal，#277 审查）：「接管前 clearTimeout」时序锚——代码序必须 clear(旧 d1
+      // timer)→跨 dir 补写→换槽→挂新 timer。回归把 clear 挪到新 setTimeout 之后（清掉新腿
+      // timer＝静默停摆）：活 timer 数 0 → C7b 红；旧 timer 未清（dangling）→ C7b 排他半红。
+      const liveAfterTakeover = pendingTimers.filter((y) => !y.cleared);
+      ok(liveAfterTakeover.length === 1 && pendingTimers.some((y) => y.cleared), "C7b P4-2：接管后恰一活 timer（新 d2 腿）＋旧 d1 timer 已清（挪序清新腿→停摆必红）");
+      const noiseBefore = warns.length + errs.length;
+      await fireNext(); // 活 timer 直驱：d2 腿真的会重试（d2 仍 0o555→再败重挂）——停摆形此处无可 fire
+      ok(warns.length + errs.length > noiseBefore && pendingTimers.filter((y) => !y.cleared).length === 1, "C7c P4-2：新腿 timer 可驱动（fire→d2 再败有声＋重挂活 timer 恰一）——静默停摆必红");
       ok(errs.some((e) => e.includes("跨 dir 失败接管") && e.includes("被弃")), "C8 F2：旧腿补写失败响亮弃腿（不静默）");
       const leg2 = loadPlanQueue(d2); // 无文件：读合并返回 d2 腿 pending 真值
       ok(leg2.some((y) => y.slug === "b1") && !leg2.some((y) => y.slug === "a1"), "C9 F2 主断言：d2 腿只含 b1——a1 未被劫进异 dir 腿（修复前 mergePending 直接并入=劫持）");
@@ -373,6 +407,7 @@ console.log("plan-queue C 平局/跨dir");
         ok(savePlanQueue([mkQ("c1", "dispatched", 2020, { dispatch_id: "d-c1" })], d2) === true, "C10 前置：d2 恢复成功写（c1 迁移落盘；腿仍挂 d2——sig 未涵盖 b1）");
         chmodSync(d3, 0o555);
         ok(savePlanQueue([mkQ("e1", "queued", 2030)], d3) === false, "C11 d3 失败→跨 dir 接管（d2 可写=旧腿补写应成功）");
+        ok(pendingTimers.filter((y) => !y.cleared).length === 1, "C11b P4-2：二次接管同守（d3 腿活 timer 恰一——每跳接管先清旧腿再挂新）");
         ok(warns.some((w) => w.includes("跨 dir 失败接管") && w.includes("补写落盘")), "C12 F2：旧腿补写成功有声（warn 在案）");
         const d2Disk = loadPlanQueue(d2);
         ok(d2Disk.some((y) => y.slug === "c1" && y.status === "dispatched") && d2Disk.some((y) => y.slug === "b1"), "C13 F2：旧腿挂起迁移救回落盘（b1 补写＋c1 在盘）");
@@ -380,8 +415,44 @@ console.log("plan-queue C 平局/跨dir");
         ok(leg3.some((y) => y.slug === "e1") && !leg3.some((y) => y.slug === "c1"), "C14 F2：d3 腿只含 e1（无跨 dir 污染）");
       } finally { try { chmodSync(d3, 0o755); } catch {} try { rmSync(d3, { recursive: true, force: true }); } catch {} }
     } finally { try { chmodSync(d1, 0o755); chmodSync(d2, 0o755); } catch {} try { rmSync(d1, { recursive: true, force: true }); rmSync(d2, { recursive: true, force: true }); } catch {} }
+    // P3-1（pq-causal，#277 反方审查沙盒探针实锤）：同毫秒合法迁移被陈旧盘面压掉——修复前
+    //（updated_at 平局盘面赢＝`>` 选边）n.status=queued | dispatch_id=undefined（在途派发对
+    // 队列失明，后续 release 可重派）；修复后（seq 先比）dispatched 态＋dispatch_id 存活。
+    // 构造走真实漏斗（enqueueItem→transitionItem），与生产 release 循环（session-manager
+    // 逐单 transitionItem+savePlanQueue）同链，非手搓项。
+    retireStale(); // 场景隔离：d3 腿遗留 timer 标已清（其 dir 已随上文清理，fire 无落点）
+    const pDir = mkdtempSync(join(tmpdir(), "pq-p31-"));
+    try {
+      const T = t0 + 3_000;
+      const enq = enqueueItem([], mk({ slug: "n" }), T); // 盘 queued@T（seq=1）
+      ok(savePlanQueue(enq.items, pDir) === true, "C15 前置：盘面落 n queued@T（enqueue 漏斗 seq=1）");
+      chmodSync(pDir, 0o555);
+      const disp = transitionItem(enq.items, "n", "dispatched", T, { dispatch_id: "d-n", dispatched_at: T }); // 同毫秒迁移（seq=2）
+      ok(savePlanQueue(disp.items, pDir) === false, "C16 前置：同毫秒 dispatched 写失败→腿挂（pending dispatched@T seq=2）");
+      chmodSync(pDir, 0o755);
+      await fireNext(); // 腿 merge：merge(pending seq=2, disk seq=1)——修复前平局盘面赢＝迁移被压
+      const n31 = loadPlanQueue(pDir).find((y) => y.slug === "n");
+      ok(n31?.status === "dispatched" && n31?.dispatch_id === "d-n" && n31?.seq === 2, "C17 P3-1 主断言：同毫秒合法迁移不被陈旧盘面压掉（dispatched 态＋dispatch_id 存活＋seq=2 落盘——修复前 n.status=queued | dispatch_id=undefined）");
+      ok(pendingTimers.filter((y) => !y.cleared).length === 0, "C18 P3-1 腿自清无残留活 timer（sig 带 seq 后涵盖判据幂等保持——merge(P,E)≡E）");
+    } finally { try { chmodSync(pDir, 0o755); } catch {} try { rmSync(pDir, { recursive: true, force: true }); } catch {} }
+    // C19（P3-1 对称面补证）：F1 语义不随 seq 降级——盘 done@T seq=3（真实流：dispatched 写
+    // 失败腿挂→读合并见 dispatched(seq2)→收割 done 迁移 seq3 落盘）vs 腿 pending 陈旧
+    // dispatched@T seq=2：seq 判盘面因果更近，done 不被复活（与 C3 同向、seq 域补证——两方向同序）。
+    retireStale();
+    const fDir = mkdtempSync(join(tmpdir(), "pq-f1seq-"));
+    try {
+      ok(savePlanQueue([mkQ("fx", "done", 3000, { seq: 3 })], fDir) === true, "C19a 前置：盘面落 fx done@T seq=3（经状态机的版本）");
+      chmodSync(fDir, 0o555);
+      ok(savePlanQueue([mkQ("fx", "dispatched", 3000, { dispatch_id: "d-fx", seq: 2 })], fDir) === false, "C19b 前置：陈旧 dispatched@T seq=2 写失败→腿挂");
+      chmodSync(fDir, 0o755);
+      await fireNext(); // 腿 merge：seq 3>2 盘面赢（updated_at 同毫秒旧判据亦盘面赢——两判据同向）
+      const fx = loadPlanQueue(fDir).find((y) => y.slug === "fx");
+      ok(fx?.status === "done" && fx?.dispatch_id === undefined, "C19c F1 seq 域：done 不被陈旧 dispatched 复活（seq 3>2 盘面因果更近）");
+      ok(pendingTimers.filter((y) => !y.cleared).length === 0, "C19d F1 seq 域腿自清无残留活 timer");
+    } finally { try { chmodSync(fDir, 0o755); } catch {} try { rmSync(fDir, { recursive: true, force: true }); } catch {} }
   } finally {
     g.setTimeout = origST;
+    g.clearTimeout = origCT;
     console.warn = origWarn; console.error = origErr;
     try { chmodSync(cDir, 0o755); } catch {}
     try { rmSync(cDir, { recursive: true, force: true }); } catch {}
