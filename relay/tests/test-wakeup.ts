@@ -548,6 +548,22 @@ console.log("H 组 HTTP 载荷校验");
   ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "cron" } }).ok, "H4 未知谓词 kind 拒");
   ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "notification_pending", minCount: 0 } }).ok, "H5 minCount 下界拒");
   ok(!armWakeupFromHttp({ title: "", body: "b", predicate: { kind: "session_status", status: "DONE" } }).ok, "H6 空 title 拒");
+  // numkey（DEV-183，池件①）：arm 面 typeof 数值闸族——Number(true)=1 类型穿透可穿
+  // 值域闸（maxPct/minCount）/正数闸（timer.at）；numField 族（triggerAfterMs/expiresInMs/
+  // expiresAt）修前更强：true→1 合法化、字符串强转、"abc"/负数静默吞为 undefined（防抖/
+  // 兜底帽被无声抹掉）。先拒类型再谈值域（F11b/F6 口径——CLI 无此路径，手搓 HTTP 直达面）。
+  ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "quota_recovered", maxPct: true } }).ok, "H7 maxPct=true typeof 拒（Number(true)=1 穿 0..100 闸——池件①）");
+  ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "quota_recovered", maxPct: "60" } }).ok, "H7b maxPct=\"60\" 字符串 typeof 拒（数值面严格——F6 同口径）");
+  ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "timer", at: true } }).ok, "H8 timer.at=true typeof 拒（Number(true)=1 穿正数闸落 epoch 1ms 幽灵闹钟）");
+  ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "notification_pending", minCount: true } }).ok, "H9 minCount=true typeof 拒（Number(true)=1 穿 1..1000 闸）");
+  ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "board_entry_status", status: "submitted" }, triggerAfterMs: true }).ok, "H10 triggerAfterMs=true typeof 拒（numField 族——修前 true→1 静默合法化）");
+  ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "board_entry_status", status: "submitted" }, expiresInMs: "3600000" }).ok, "H10b expiresInMs 字符串 typeof 拒（修前强转 3600000）");
+  ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "board_entry_status", status: "submitted" }, expiresAt: null }).ok, "H10c expiresAt=null typeof 拒（修前 Number(null)=0 静默吞/穿非负闸）");
+  // numkey（DEV-183，池件②）：arm 面 rule_action.batch >64 具名拒（PLAN_BATCH_MAX 单源）
+  // ——修前 slice(0,64) 静默截断：>64 手搓 arm 落「截断批名」规则，fire 按截断名放错批。
+  ok(!armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, rule_action: { kind: "queue-release", batch: "臂".repeat(65) } }).ok, "H11 rule_action.batch 65 字拒（池件②——与 plan 面 --batch 同口径单源）");
+  const h64 = armWakeupFromHttp({ title: "t", body: "b", predicate: { kind: "timer", at: Date.now() + 3_600_000 }, rule_action: { kind: "queue-release", batch: "臂".repeat(64) } });
+  ok(h64.ok && h64.rule?.action?.kind === "queue-release" && h64.rule.action.batch === "臂".repeat(64), "H11b rule_action.batch 64 字（边界）过且不截断（闸只拒超限不静默修正）");
 }
 
 console.log("M 组 装配面（DEV-54 解耦锚）");
@@ -1848,6 +1864,31 @@ async function s2Main() {
       const gb2 = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: 50, batch: "批".repeat(64) }) as { ok: boolean; data?: { rule_id: string }; error?: string };
       ok(gb2.ok, `S2PC-GATEc 64 字批名（边界）过——quota 形同闸（${gb2.ok ? "" : gb2.error}）`);
       ok(!!loadWakeupRules(fx.DATA).find((r) => r.id === gb2.data?.rule_id && r.chainKey === `plan-quota:${"批".repeat(64)}`), "S2PC-GATEd 边界批名规则如实落盘（64 字全量保留——闸不截断只拒超限）");
+      // numkey（DEV-183，池件①）：--quota/--flap-ms typeof 数值闸——Number(true)=1 类型
+      // 穿透 0..100／非负闸（手搓 HTTP/WS 直达；CLI 物化面 py int() 已拦非数值形）。
+      // F11b 先例：先拒类型再谈值域。TY1e 数值对照：flap_ms 真数落位 triggerAfterMs。
+      const ty1 = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: true, batch: "类型批" }) as { ok: boolean; error?: string };
+      ok(!ty1.ok && !!ty1.error?.includes("typeof boolean"), `S2PC-TY1a quota=true 拒（Number(true)=1 穿 0..100 闸——${ty1.error?.slice(0, 36)}）`);
+      const ty2 = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: "60", batch: "类型批" }) as { ok: boolean; error?: string };
+      ok(!ty2.ok && !!ty2.error?.includes("typeof string"), `S2PC-TY1b quota="60" 字符串拒（数值面严格——${ty2.error?.slice(0, 36)}）`);
+      const ty3 = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: 60, flap_ms: true, batch: "类型批" }) as { ok: boolean; error?: string };
+      ok(!ty3.ok && !!ty3.error?.includes("typeof boolean"), `S2PC-TY1c flap_ms=true 拒（Number(true)=1 穿非负闸——${ty3.error?.slice(0, 36)}）`);
+      const ty4 = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: 60, flap_ms: "300000", batch: "类型批" }) as { ok: boolean; error?: string };
+      ok(!ty4.ok && !!ty4.error?.includes("typeof string"), `S2PC-TY1d flap_ms="300000" 字符串拒（${ty4.error?.slice(0, 36)}）`);
+      ok(!loadWakeupRules(fx.DATA).some((r) => r.chainKey === "plan-quota:类型批"), "S2PC-TY1f 类型拒绝先于 arm——盘上零规则");
+      const ty5 = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: 60, flap_ms: 300_000, batch: "类型批" }) as { ok: boolean; data?: { rule_id: string }; error?: string };
+      ok(ty5.ok, `S2PC-TY1e flap_ms=300000（真数）对照过（${ty5.ok ? "" : ty5.error}）`);
+      ok(!!loadWakeupRules(fx.DATA).find((r) => r.id === ty5.data?.rule_id && r.triggerAfterMs === 300_000), "S2PC-TY1e2 数值形防抖如实落位（triggerAfterMs=300000——闸只拒类型不改数值语义）");
+      // numkey（DEV-183，池件③）：batch 字符集闸拒 ':'——链键文法 plan-cron:<batch>:<cron>
+      // 分隔符未转义：含 ':' 批名使 sib 前缀比对跨批误报（B 路 C3 探针：批 a:b 建链后
+      // plan 批 a 被假指控「同批异写」）。闸与长度闸同位（分支前）＝cron/quota 两形一体。
+      const cs1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "*/5 * * * *", batch: "冒:号批" }) as { ok: boolean; error?: string };
+      ok(!cs1.ok && !!cs1.error?.includes("--batch 含 ':'"), `S2PC-CS1a 含 ':' 批名拒（响亮指认分隔符冲突——${cs1.error?.slice(0, 40)}）`);
+      const cs2 = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: 60, batch: "冒:号批" }) as { ok: boolean; error?: string };
+      ok(!cs2.ok && !!cs2.error?.includes("--batch 含 ':'"), `S2PC-CS1b quota 形同闸（闸位分支前＝批名一体规则——${cs2.error?.slice(0, 30)}）`);
+      ok(!loadWakeupRules(fx.DATA).some((r) => (r.chainKey ?? "").startsWith("plan-cron:冒") || (r.chainKey ?? "").startsWith("plan-quota:冒")), "S2PC-CS1c 拒先于 arm——盘上零规则（跨批假指控形不可构造）");
+      const cs3 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "*/7 * * * *", batch: "无冒号批" }) as { ok: boolean; data?: { hint?: string }; error?: string };
+      ok(cs3.ok && !(cs3.data?.hint ?? "").includes("同批异写"), `S2PC-CS1d 无冒号批名对照过闸且无副作用（${cs3.ok ? "hint 干净" : cs3.error}）`);
       // plan-gate（DEV-176，池件① 配套）：切片域并链的 cron 对照披露——批 64（前缀 75 字）
       // ＋cron>85 字可构造「同批不同 cron、切片键相同」形：arm 去重并链（键面），链头
       // action.cron 与请求字面不一致 → hint 追加「链头 cron=X≠请求 Y」（修前 P2-1 形该态

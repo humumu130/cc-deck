@@ -164,6 +164,23 @@ console.log("CLI 悬空 flag（queue plan 七 flag 守卫）:");
       encoding: "utf8", timeout: 15_000,
     });
     assert(!(pg2.stderr ?? "").includes("过长"), `queue plan 64 字批名（边界）过闸——无「过长」报错（status=${pg2.status}——进到 curl 连接拒为预期，闸不拦边界值）`);
+    // numkey（DEV-183，池件④）：pg2 过闸侧补「真到 curl」证据——CLI 尾 exec curl，连接拒
+    // =exit 7＋stderr 含 curl:；非 7 且无 curl: = python 组装段早夭（如 unbound/编码错），
+    // 「无过长报错」就可能是死得早而非过闸。与 pg1 拒绝侧对齐，两侧都有终态证据。
+    assert(pg2.status === 7 || (pg2.stderr ?? "").includes("curl:"), `queue plan 64 字批名真过闸到 curl（status=7 连接拒或 stderr 含 curl:——实得 status=${pg2.status}，err=${(pg2.stderr ?? "").split("\n")[0]?.slice(0, 48) ?? ""}；非 7 且无 curl: ＝ python 段早夭，过闸证据不成立）`);
+    // numkey（DEV-183，池件③）：CLI 物化面 batch 字符集闸——含 ':' 批名 python 组装段具名
+    // 拒 exit 1（与服务面同口径：链键 plan-cron:<batch>:<cron> 以 ':' 为分隔符，含冒号批名
+    // 使 sib 前缀比对跨批误报）；无冒号对照批名过闸到 curl（charset 闸不拦合法分隔符）。
+    const pg3 = spawnSync("bash", [cli, "queue", "plan", "--cron", "*/5 * * * *", "--batch", "a:b"], {
+      env: { ...process.env, CCR_TOKEN: "t", CCR_PORT: "1", CCR_DATA_DIR: binDir },
+      encoding: "utf8", timeout: 15_000,
+    });
+    assert(pg3.status === 1 && /batch 名含 ':'/.test(pg3.stderr ?? ""), `queue plan 含 ':' 批名→CLI 闸具名拒绝 exit 1（status=${pg3.status}，err=${(pg3.stderr ?? "").split("\n")[0]?.slice(0, 48) ?? ""}）`);
+    const pg4 = spawnSync("bash", [cli, "queue", "plan", "--cron", "*/5 * * * *", "--batch", "a-b"], {
+      env: { ...process.env, CCR_TOKEN: "t", CCR_PORT: "1", CCR_DATA_DIR: binDir },
+      encoding: "utf8", timeout: 15_000,
+    });
+    assert(!(pg4.stderr ?? "").includes("含 ':'") && (pg4.status === 7 || (pg4.stderr ?? "").includes("curl:")), `queue plan 无冒号批名（a-b）过闸到 curl（status=${pg4.status}——charset 闸不拦合法分隔符）`);
     // H2：write/list/hold/release 九 flag 同款（悬空=末位无值；write/hold 前置位置参走通入口闸）
     const h2Cases: Array<[string[], string]> = [
       [["queue", "write", "s", "t", "/tmp", "-", "--gid"], "--gid"],
