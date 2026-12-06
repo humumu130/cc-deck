@@ -86,6 +86,7 @@ ok(sd.includes("[data-relay-name-input]") && sd.includes("data-relay-name-save")
       ...env, CCR_PORT: String(port), CCR_TOKEN: token, CCR_DATA_DIR: dataDir,
       CCR_ORG_DIR: join(dataDir, "org"), CCR_ORG_BIN_DIR: join(dataDir, "bin"),
       CCR_PROJECTS_ROOT: join(dataDir, "projects-root"),
+      CCR_ARTIFACTS_DIR: join(dataDir, "artifacts"), // DEV-217：spawn 型 relay 子进程四口闸全静默——child env 显式钉，防终态归档落生产 ~/.cc-deck/artifacts
       CCR_CLOUD_URL: "", CCR_NO_TITLE_GEN: "1", CCR_NO_BRIDGE_MIRROR: "1",
       CCR_NO_LEADER: "1", CCR_NO_MDNS: "1",
     },

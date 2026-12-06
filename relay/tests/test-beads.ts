@@ -52,6 +52,10 @@ function main() {
   const prevTitleGen = process.env.CCR_NO_TITLE_GEN;
   const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_ORG_DIR = mkdtempSync(join(tmpdir(), "ccr-org-beads-"));
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatchWorker 任务书快照经
+  // archiveDispatchPrompt 解析 artifactsDir()（硬闸拒跑不吞——review P2 rethrow），
+  // 未钉=缺省生产 ~/.cc-deck/artifacts（开发机拒跑）。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-beads-"));
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WT_ROOT = WT_ROOT;
   try {

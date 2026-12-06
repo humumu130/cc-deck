@@ -43,6 +43,10 @@ try {
   process.env.CCR_STORAGE_READ_MODE = "json"; // 显式钉档（SQLITE-FLIP 后缺省=sqlite，fixture 是 json 形态——缺省读空库 dispatchWorker 域九红；75-R 回归发现的漏网连带面）
   process.env.CCR_DATA_DIR = join(root, "data");
   process.env.CCR_ORG_DIR = join(root, "org");
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档/任务书快照解析
+  // artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸吞面变 warn——钉死后归
+  // 档走沙盒，本地红只余既有 zcode 凭据类失败，不叠新面）。
+  process.env.CCR_ARTIFACTS_DIR = join(root, "artifacts");
   process.env.CCR_CLOUD_URL = "";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WATCHDOG_DISABLE = "1";

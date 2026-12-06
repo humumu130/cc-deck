@@ -29,6 +29,9 @@ mkdirSync(join(process.env.CCR_DATA_DIR, "org"), { recursive: true });
 mkdirSync(join(process.env.CCR_DATA_DIR, "tasks"), { recursive: true });
 process.env.CCR_ORG_DIR = join(process.env.CCR_DATA_DIR, "org");
 process.env.CCR_TASKS_DIR = join(process.env.CCR_DATA_DIR, "tasks");
+// DEV-217（DEV-214 F1 转产）：artifacts 面钉档——收口终态行经第四口闸咽喉解析
+// artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（开发机上闸错映射成 SESSION_ERROR）。
+process.env.CCR_ARTIFACTS_DIR = join(process.env.CCR_DATA_DIR, "artifacts");
 delete process.env.CC_DECK_PLUGIN;
 delete process.env.CCR_EMPLOYEE_CONFIG_DIR;
 process.env.CCR_NO_TITLE_GEN = "1"; // 起名子进程会另落一份全局 transcript，测试不需要

@@ -68,6 +68,7 @@ console.log("CONNV4D-FIX1 LAN BOOT（真实启动序：index 进程→真组播�
       ...env, CCR_PORT: String(port), CCR_TOKEN: token, CCR_DATA_DIR: dataDir,
       CCR_ORG_DIR: join(dataDir, "org"), CCR_ORG_BIN_DIR: join(dataDir, "bin"),
       CCR_PROJECTS_ROOT: join(dataDir, "projects-root"),
+      CCR_ARTIFACTS_DIR: join(dataDir, "artifacts"), // DEV-217：spawn 型 relay 子进程 argv=src/index.ts 不匹配 test-* 语境、四口闸全静默——child env 显式钉，防终态归档落生产 ~/.cc-deck/artifacts
       CCR_CLOUD_URL: "ws://127.0.0.1:1/cloud", // 哑桥：开 identity 构造闸（cloudUrls 非空）零外联
       CCR_NO_TITLE_GEN: "1", CCR_NO_BRIDGE_MIRROR: "1",
       CCR_NO_LEADER: "1",

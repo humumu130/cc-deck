@@ -115,6 +115,10 @@ async function main() {
   const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_STORAGE_READ_MODE = "json"; // 显式钉档（SQLITE-FLIP 后缺省=sqlite，fixture 是 json 形态——缺省读空库；75-R 回归发现的漏网连带面）
   process.env.CCR_ORG_DIR = ORG;
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——派单终态归档（dispatch-run-archive）
+  // 与任务书快照都解析 artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（跑一次漏
+  // 一组 dispatch-runs/<uuid>/* 进生产；第四口闸挂起后开发机直接拒跑）。org/data 已钉、独缺此钉。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-dispatch-"));
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WT_ROOT = WT_ROOT;
   delete process.env.CCR_CWD;

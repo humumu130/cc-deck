@@ -16,6 +16,7 @@ let pass = 0, fail = 0;
 const assert = (c: unknown, name: string) => { if (c) { pass++; console.log("  ok - " + name); } else { fail++; console.log("FAIL: " + name); } };
 const throws = (fn: () => void): boolean => { try { fn(); return false; } catch { return true; } };
 
+const preArtEnv = process.env.CCR_ARTIFACTS_DIR; // ⑥ 条件钉语义断言基线（外层预设非生产钉时 pinSandbox 尊重不劫持）
 const ROOT = pinSandbox("data-guard");
 
 // ---------- ① 测试语境判定 ----------
@@ -55,6 +56,35 @@ const ROOT = pinSandbox("data-guard");
     assert(productionDataPresent(fake) === false, "③a⑤ 空data目录不算");
     writeFileSync(join(fake, "data", "cc-deck.sqlite3"), "");
     assert(productionDataPresent(fake) === true, "③a⑥ 生产 sqlite 库在算（1122 污染面）");
+    // ③a⑦~⑪（DEV-217）artifacts 面 marker：真内容算、空壳/dotfile 不算、首判后写入
+    // 不自武装（冻结语义——CI 恒绿机制）。冻结=verdict 在**首次判定时刻**按家冻结，
+    // 故「内容算」用例必须在首判**前**备好内容（独立新家；本 fake 家首判已在 ③a①
+    // 冻结，不能复用）。
+    {
+      const fakeArt = mkdtempSync(join(tmpdir(), "dg-fakehome-art-"));
+      mkdirSync(join(fakeArt, "artifacts"), { recursive: true });
+      writeFileSync(join(fakeArt, "artifacts", ".DS_Store"), "junk");
+      writeFileSync(join(fakeArt, "artifacts", "dispatch-runs"), "junk");
+      assert(productionDataPresent(fakeArt) === true, "③a⑨ artifacts 真内容算（DEV-217：deliver-only 生产家盲区闭口；dotfile 不算所以先备内容再首判）");
+      rmSync(fakeArt, { recursive: true, force: true });
+      const fakeEmpty = mkdtempSync(join(tmpdir(), "dg-fakehome-empty-"));
+      mkdirSync(join(fakeEmpty, "artifacts"), { recursive: true });
+      assert(productionDataPresent(fakeEmpty) === false, "③a⑦ 空artifacts目录不算（自 mkdir 壳——P1-1 口径同款）");
+      writeFileSync(join(fakeEmpty, "artifacts", ".DS_Store"), "junk");
+      assert(productionDataPresent(fakeEmpty) === false, "③a⑧ 纯dotfile（.DS_Store）不算");
+      // 冻结语义锚：首判（空）后再写内容，本进程内恒 false——归档链自写的测试产物
+      // 不当生产数据（dispatch-run-archive 单次归档内先写切片再写 stats 的自武装已由
+      // dir 单次解析消掉，本锚锁「多次归档/跨段」面）
+      writeFileSync(join(fakeEmpty, "artifacts", "w-anything.md"), "receipt");
+      assert(productionDataPresent(fakeEmpty) === false, "③a⑪ 首判后写入不自武装（冻结——CI 空 HOME 恒绿机制；真生产机数据先于进程存在，不受影响）");
+      rmSync(fakeEmpty, { recursive: true, force: true });
+      // 纯 dotfile 活体断言（review P2）：内容备好再首判——dotfile 过滤独立于冻结口径验证
+      const fakeDot = mkdtempSync(join(tmpdir(), "dg-fakehome-dot-"));
+      mkdirSync(join(fakeDot, "artifacts"), { recursive: true });
+      writeFileSync(join(fakeDot, "artifacts", ".DS_Store"), "junk");
+      assert(productionDataPresent(fakeDot) === false, "③a⑫ 纯 dotfile（.DS_Store）家首判即 false（活体断言——非隐藏条目才算内容）");
+      rmSync(fakeDot, { recursive: true, force: true });
+    }
     rmSync(fake, { recursive: true, force: true });
   }
   const prodHasData = productionDataPresent();
@@ -91,6 +121,11 @@ const ROOT = pinSandbox("data-guard");
   // tests/test-org.ts DEV-207 节（替身生产家真判），此处锁接线（摘闸=红）。
   assert(org.includes('assertTestNotTouchingProd("orgDir", dir)'), "⑤ orgDir 隔离分支挂闸（hygiene4 件②——CCR_DATA_DIR 钉错位置形态）");
   assert(org.includes('assertTestNotTouchingProd("ensureOrgCli", target)'), "⑤ ensureOrgCli 显式/隔离分支挂闸（hygiene4 件①②）");
+  // DEV-217：第四口（artifacts 面）两锚——artifactsDir 解析单点 + appendDispatch 咽喉
+  // 前置（archiveDispatchTerminal 尽力而为语义会吞闸错，咽喉前置使 violations 穿出）。
+  const art = (await import("node:fs")).readFileSync(join(process.cwd(), "src", "artifacts.ts"), "utf8");
+  assert(art.includes('assertTestNotTouchingProd("artifactsDir", d)'), "⑤ artifactsDir 挂闸（第四口——DEV-214 F1 转产）");
+  assert(org.includes("artifactsDir();"), "⑤ appendDispatch 终态钩子咽喉前置解析 artifactsDir()（闸错穿出吞错面）");
 }
 
 // ---------- ⑥ pinSandbox 标准入口 ----------
@@ -113,6 +148,19 @@ const ROOT = pinSandbox("data-guard");
   assert(process.env.CCR_DATA_DIR === join(ROOT2, "data") && process.env.CCR_ORG_DIR === join(ROOT2, "org") && process.env.CCR_TASKS_DIR === join(ROOT2, "tasks"), "⑥ 无条件覆盖：残留生产指向 env 被沙盒重钉（P2-3）");
   rmSync(ROOT2, { recursive: true, force: true });
   process.env.CCR_DATA_DIR = savedData; process.env.CCR_ORG_DIR = savedOrg; process.env.CCR_TASKS_DIR = savedTasks;
+  // 第四钉（DEV-217）：条件覆盖语义三态——未设→钉；指生产家→强制重钉（P2-3 口径
+  // 保留）；已钉非生产绝对路径→尊重不劫持（套件自建夹具先设形态，覆盖会搬走断言根）。
+  const savedArt = process.env.CCR_ARTIFACTS_DIR;
+  assert(process.env.CCR_ARTIFACTS_DIR === join(ROOT, "artifacts") || (preArtEnv !== undefined && process.env.CCR_ARTIFACTS_DIR === preArtEnv && isAbsolute(preArtEnv)), "⑥ 第四钉：CCR_ARTIFACTS_DIR 随 pinSandbox 钉到沙盒（DEV-217；外层预设非生产绝对钉时按条件覆盖语义尊重——不假红）");
+  process.env.CCR_ARTIFACTS_DIR = "/nonexistent/suite-owned-art";
+  const ROOT3 = pinSandbox("data-guard-art-respect");
+  assert(process.env.CCR_ARTIFACTS_DIR === "/nonexistent/suite-owned-art", "⑥ 既有非生产钉尊重不劫持（套件自建 mkdtemp 夹具先设形态）");
+  rmSync(ROOT3, { recursive: true, force: true });
+  process.env.CCR_ARTIFACTS_DIR = join(homedir(), ".cc-deck", "artifacts");
+  const ROOT4 = pinSandbox("data-guard-art-repin");
+  assert(process.env.CCR_ARTIFACTS_DIR === join(ROOT4, "artifacts"), "⑥ 残留生产指向值强制重钉（P2-3 口径在 artifacts 面保留）");
+  rmSync(ROOT4, { recursive: true, force: true });
+  if (savedArt === undefined) delete process.env.CCR_ARTIFACTS_DIR; else process.env.CCR_ARTIFACTS_DIR = savedArt;
 }
 
 // ---------- ⑦ read-mode 存储入口闸（DEV-127 审查 P2-1 补位，DEV-136） ----------
@@ -130,6 +178,25 @@ const ROOT = pinSandbox("data-guard");
   } else {
     console.log("  ok - ⑦ CI 形态（无生产数据）闸静默——沙盒面由 ②/⑥ 覆盖");
   }
+}
+
+// ---------- ⑧ artifactsDir 第四口闸真机/CI 双形态（DEV-217，DEV-214 F1 转产） ----------
+{
+  const { artifactsDir } = await import("../src/artifacts.js");
+  const savedArt = process.env.CCR_ARTIFACTS_DIR;
+  delete process.env.CCR_ARTIFACTS_DIR;
+  if (productionDataPresent()) {
+    // 本机真闸面：缺省解析=~/.cc-deck/artifacts（生产家内）→ 抛错拒跑
+    assert(throws(() => artifactsDir()), "⑧ 测试语境缺省 artifactsDir → 抛错拒跑（第四口：本机生产数据在场真闸——test-org d1 污染通道封死）");
+    process.env.CCR_ARTIFACTS_DIR = join(productionHome(), "artifacts", "sub");
+    assert(throws(() => artifactsDir()), "⑧ 显式 CCR_ARTIFACTS_DIR 指生产家同拦（org.ts:124 同款镜像）");
+    const err = (() => { try { delete process.env.CCR_ARTIFACTS_DIR; artifactsDir(); return null; } catch (e) { return e as Error; } })();
+    assert(!!err && err.message.includes("CCR_ARTIFACTS_DIR"), "⑧ 报错整改指引含 CCR_ARTIFACTS_DIR（可排障不猜谜）");
+  } else {
+    // CI 形态：无生产数据——闸静默，缺省解析照常返回（artifactsDir 纯解析无 mkdir 副作用）
+    assert(!throws(() => artifactsDir()) && artifactsDir() === join(productionHome(), "artifacts"), "⑧ CI 形态（无生产数据）缺省解析静默返回——不误伤");
+  }
+  if (savedArt === undefined) delete process.env.CCR_ARTIFACTS_DIR; else process.env.CCR_ARTIFACTS_DIR = savedArt;
 }
 
 rmSync(ROOT, { recursive: true, force: true });

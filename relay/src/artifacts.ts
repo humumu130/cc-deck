@@ -7,6 +7,7 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, extname, join, normalize, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
+import { assertTestNotTouchingProd } from "./test-data-guard.js"; // DEV-217：第四口闸（artifacts 面）
 import type { ArtifactItem } from "./types.js";
 
 const MIME: Record<string, string> = {
@@ -31,7 +32,13 @@ const ARTIFACT_NAME_RE = new RegExp(`^${ARTIFACT_SEGMENT}(?:/${ARTIFACT_SEGMENT}
 
 export function artifactsDir(): string {
   // CCR_ARTIFACTS_DIR 覆盖（测试隔离用）；默认全局产物目录 ~/.cc-deck/artifacts/
-  return process.env.CCR_ARTIFACTS_DIR || join(homedir(), ".cc-deck", "artifacts");
+  const d = process.env.CCR_ARTIFACTS_DIR || join(homedir(), ".cc-deck", "artifacts");
+  // DEV-217（DEV-214 F1 转产）：第四口闸——artifacts 落点在生产家内（缺省或显式指
+  // 生产）且真生产数据在场时测试语境拒跑；test-org 曾经 appendDispatch 终态归档直写
+  // ~/.cc-deck/artifacts/dispatch-runs/d1/*（mtime 实锤）。同 env 旋钮家族前三口
+  //（dataDir/orgDir/read-mode）同款四条件，判据与取舍见 src/test-data-guard.ts 头注。
+  assertTestNotTouchingProd("artifactsDir", d);
+  return d;
 }
 
 export interface ArtifactGroupingItem extends Pick<ArtifactItem, "path" | "last_at"> {

@@ -177,6 +177,7 @@ const relayEnv = (): Record<string, string> => ({
   CCR_PORT: String(RELAY_PORT), CCR_TOKEN: RELAY_TOKEN, CCR_BRIDGE_TOKEN: RELAY_BRIDGE_TOKEN,
   CCR_DATA_DIR: DATA, CCR_ORG_DIR: join(ROOT, "org"), CCR_ORG_BIN_DIR: join(ROOT, "bin"),
   CCR_TASKS_DIR: join(ROOT, "tasks"), CCR_PROJECTS_ROOT: join(ROOT, "projects"), CCR_CWD: FAKEPROJ,
+  CCR_ARTIFACTS_DIR: join(ROOT, "artifacts"), // DEV-217：spawn 型 relay 子进程 argv=src/index.ts 四口闸全静默——env 显式钉，防终态归档落生产 ~/.cc-deck/artifacts
   CLAUDE_CONFIG_DIR: join(ROOT, "claude-cfg"),
   CCR_CLOUD_URL: `ws://127.0.0.1:${PROXY_PORT}/cloud`, CCR_CLOUD_TOKEN: BRIDGE_TOKEN,
   CCR_NO_MDNS: "1", CCR_NO_TITLE_GEN: "1", CCR_NO_BRIDGE_MIRROR: "1", CCR_NO_LEADER: "1",

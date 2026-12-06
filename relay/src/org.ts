@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDataDirIsolated } from "./config.js";
 import { assertTestNotTouchingProd } from "./test-data-guard.js"; // DL-P1-9：测试隔离硬闸（org 面拦截）
+import { artifactsDir } from "./artifacts.js"; // DEV-217：第四口闸咽喉前置（appendDispatch 终态钩子——artifacts 面解析）
 import { archiveDispatchTerminal } from "./dispatch-run-archive.js"; // M1 run 留档终态钩子（模块无环：只依赖 node/config/artifacts）
 import { readDispatchFromDbCached, resolveDirs, viaReadMode, dispatchEntriesFromDb, advanceOrgSourceCheckpoint } from "./storage/read-mode.js";
 import { writeDispatchToDb } from "./storage/write-dispatch.js"; // #292 cutover 批1 v2：append 后同步落库
@@ -760,6 +761,12 @@ export function appendDispatch(e: DispatchEntry, dir?: string): boolean {
   // dispatch-run-archive.ts 文件都在、钩子体没进（m-observ 套件 A2/A6 10✗ 的直接
   // 因果：终态行 run_ref 恒空+三件套零产出）。从 09d20b77 原分支逐字搬回。
   if ((e.status === "done" || e.status === "failed") && !e.run_ref && e.drill !== true) {
+    // DEV-217：第四口闸咽喉前置——archiveDispatchTerminal 整体尽力而为（catch 后只
+    // warn），artifactsDir() 的闸错会被吞成「warn 后静默跳归档」：写虽然被拦住，但
+    // 测试不红、漏钉无感。咽喉处先行解析一次 artifactsDir()，闸 violations 照 org 面
+    //（上方 orgDir() 调用）同款 fail-fast 传出——真生产机真拦=红，不是静默跳过。
+    // 生产 relay 非 test-* 语境此调用恒静默（env 读+字符串比对，台账热路径零负担）。
+    artifactsDir();
     const ref = archiveDispatchTerminal(e, dir ?? orgDir());
     if (ref) e.run_ref = ref;
   }

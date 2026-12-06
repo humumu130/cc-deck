@@ -75,6 +75,9 @@ async function main() {
   const prevPort = process.env.CCR_PORT;
   const prevWtRoot = process.env.CCR_WT_ROOT;
   process.env.CCR_ORG_DIR = ORG;
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——SessionManager 收口终态行经第四口闸
+  // 咽喉解析 artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（开发机拒跑）。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-relfix-s1-"));
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_PORT = "8791"; // 显式错开（worker 会话自带生产 env 坑实录）

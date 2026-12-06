@@ -26,6 +26,10 @@ function assert(cond: boolean, name: string) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), "cc-deck-projects-"));
+// DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档/任务书快照解析
+// artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑）。
+// 模块级钉满全文件（下述各 section 各自换 org 夹具，artifacts 面统一此钉即可）。
+process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-projects-"));
 
 // ---------- 索引空态与坏 JSON 容忍 ----------
 console.log("索引:");

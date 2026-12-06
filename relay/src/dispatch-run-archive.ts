@@ -25,6 +25,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveDataDir } from "./config.js";
 import { artifactsDir } from "./artifacts.js";
+import { isTestProdGuardError } from "./test-data-guard.js"; // DEV-217：硬闸拒跑不吞（review P2）
 
 /** 台账行最小形状（DispatchEntry 子集——本模块不 import org.ts 防环，结构耦合由
  * test-m-observ 断言锁：appendDispatch 写入的终态行字段名与此处一致） */
@@ -85,6 +86,9 @@ export function archiveDispatchPrompt(id: string, prompt: string, meta: { tier: 
     ].join("\n");
     writeFileSync(join(dir, "task-brief.md"), head + prompt + "\n", "utf-8");
   } catch (err) {
+    // DEV-217（review P2）：硬闸拒跑不属于「尽力而为」面——rethrow 保持 fail-fast
+    //（warn 后静默跳快照=写虽被拦但测试不红，与 org.ts 咽喉前置口径矛盾）。
+    if (isTestProdGuardError(err)) throw err;
     console.warn(`[run-archive] 任务书快照失败（尽力而为不阻断派单）: ${err instanceof Error ? err.message : err}`);
   }
 }
@@ -138,6 +142,9 @@ export function archiveDispatchTerminal(e: ArchiveDispatchRow, orgD: string): st
     mkdirSync(dir, { recursive: true });
     // gzip 同步落盘（单 run 窗口行数 S 级；zlib.gzipSync——不引子进程/流式回调）
     writeFileSync(join(dir, "events-slice.ndjson.gz"), gzipSync(Buffer.from(sliced.map((r) => JSON.stringify(r) + "\n").join(""), "utf-8")));
+    // DEV-217：dir 单次解析复用——下方 stats 写原为第二次 runDir(e.id) 再解析（同值
+    // 冗余），artifactsDir() 挂第四口闸后双解析=双闸面（首写切片即成 marker，冻结
+    // 缓存外的活体判读会自武装），单次解析消掉该面。
 
     // ③ 终态 stats：usage 取切片内末条 SESSION_UPDATED 的 usage（onUsage 累计口径末值）
     let usage: TerminalStats["usage"];
@@ -160,9 +167,7 @@ export function archiveDispatchTerminal(e: ArchiveDispatchRow, orgD: string): st
       events_sliced: sliced.length,
       archived_at: Date.now(),
     };
-    const dir2 = runDir(e.id);
-    mkdirSync(dir2, { recursive: true });
-    writeFileSync(join(dir2, "terminal-stats.json"), JSON.stringify(stats, null, 2) + "\n", "utf-8");
+    writeFileSync(join(dir, "terminal-stats.json"), JSON.stringify(stats, null, 2) + "\n", "utf-8");
     return dispatchRunRef(e.id);
   } catch (err) {
     console.warn(`[run-archive] 终态归档失败（尽力而为，台账照写）: ${err instanceof Error ? err.message : err}`);

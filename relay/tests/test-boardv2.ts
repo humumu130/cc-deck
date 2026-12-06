@@ -96,6 +96,10 @@ async function main() {
   const prevTitle = process.env.CCR_NO_TITLE_GEN;
   process.env.CCR_STORAGE_READ_MODE = "json"; // 夹具 json 形态（test-dispatch 同款钉档）
   process.env.CCR_ORG_DIR = ORG;
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档解析 artifactsDir()，
+  // 未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸挂起后开发机直接拒跑）。与 ORG/WT_ROOT
+  // 同口径：钉满进程生命周期不还原。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-boardv2-"));
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WT_ROOT = WT_ROOT; // 与 ORG/DATA 同口径：钉满进程生命周期不还原（下方 finally 注记）
   let exit = 0;

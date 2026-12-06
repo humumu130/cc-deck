@@ -68,6 +68,9 @@ async function main() {
     CCR_WT_ROOT: process.env.CCR_WT_ROOT,
   };
   process.env.CCR_ORG_DIR = ORG;
+  // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——SessionManager 收口终态行经第四口闸
+  // 咽喉解析 artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（开发机拒跑）。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-approval-pm-"));
   process.env.CCR_WT_ROOT = WT_ROOT;
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_NO_TITLE_GEN = "1";
