@@ -258,6 +258,80 @@ console.log("CLI 通用尾 ok:false 映射 exit 码（DEV-178 池件③）:");
   try { rmSync(stubDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
 }
 
+// ---------- DEV-188（DEV-182 正审 F2＋F3）：物化模板 bash 语义断言（转义层坏形） ----------
+// 现有测试只到 bash -n 语法闸（watchagent ⑩）与执行轨迹层，拦不住「TS 模板里的 \"
+// 物化成裸引号」这类语法合法但 bash 语义坏的坏形。本段物化模板到临时位实跑两行：
+//   ①log-append 无参路径：usage 文案必须可见（echo >&2 走 stderr）且无重定向失败报错
+//     ——坏形下 <做了什么> 被 bash 解析成输入重定向，usage 丢失，只剩
+//     「No such file or directory」困惑报错（参数守卫仍 exit 1）；
+//   ②dispatch --remote 轮询腿 xmsg-status：伪服务端（curl 桩 PATH 前置收数——本 CC
+//     执行环境网络层吞 spawn-curl 对监听端口流量，同 DEV-178 池件③两层证法先例）
+//     按真 relay 口径校验请求体，请求 JSON 必须可被 python3 json.loads 解析且字段
+//     完整——坏形下引号被剥成 {action:xmsg-status,...} 非法 JSON，服务端恒拒 →
+//     25s 挂满误报「在途」exit 4（伪服务端复刻该口径，坏形下本断言直接见到 exit 4）。
+console.log("CLI 物化模板 bash 语义（DEV-188）:");
+{
+  const binDir = mkdtempSync(join(tmpdir(), "ccr-org-bin4-"));
+  const stubDir = mkdtempSync(join(tmpdir(), "ccr-org-xmsgstub-"));
+  const cwdDir = mkdtempSync(join(tmpdir(), "ccr-org-cwd-"));
+  const prevBin = process.env.CCR_ORG_BIN_DIR;
+  process.env.CCR_ORG_BIN_DIR = join(binDir, "org");
+  const cli = ensureOrgCli();
+  if (prevBin === undefined) delete process.env.CCR_ORG_BIN_DIR; else process.env.CCR_ORG_BIN_DIR = prevBin;
+  assert(typeof cli === "string" && !!cli, "CLI 物化成功（DEV-188 沙盒落点）");
+  if (typeof cli === "string" && cli) {
+    // ① log-append 无参：usage 可见 + 无「No such file」重定向失败（cwd=空临时目录，
+    //    杜绝文件名恰为「做了什么」的文件在场干扰坏形复刻）
+    const r1 = spawnSync("bash", [cli, "log-append"], {
+      env: { ...process.env, CCR_TOKEN: "t", CCR_PORT: "1", CCR_DATA_DIR: binDir },
+      encoding: "utf8", timeout: 15_000, cwd: cwdDir,
+    });
+    const err1 = r1.stderr ?? "";
+    assert(r1.status === 1, `①-a 无参 exit 1（参数守卫两形都在；status=${r1.status}）`);
+    assert(err1.includes("用法: org log-append"), `①-b usage 文案可见（echo >&2 落 stderr——坏形被重定向吞；实得「${err1.split("\n")[0]?.slice(0, 48) ?? ""}」）`);
+    assert(err1.includes("<做了什么>"), `①-c 占位符 <做了什么> 完整在案（坏形=被解析成输入重定向文件名）`);
+    assert(!err1.includes("No such file or directory"), `①-d 无「No such file or directory」困惑报错（坏形实得「${err1.split("\n")[0]?.slice(0, 48) ?? ""}」）`);
+    // ② dispatch --remote 轮询腿：伪服务端收数断言请求 JSON（stub 同真 relay 口径：
+    //    非法 JSON → ok:false 无 state → CLI 25 轮挂满 exit 4）
+    const capture = join(stubDir, "capture.ndjson");
+    writeFileSync(join(stubDir, "curl"), [
+      "#!/bin/sh",
+      'payload=""; prev=""',
+      'for a in "$@"; do if [ "$prev" = "--data-binary" ]; then payload="$a"; fi; prev="$a"; done',
+      'if [ -n "${ORG_STUB_CAPTURE:-}" ]; then printf \'%s\\n\' "$payload" >> "$ORG_STUB_CAPTURE"; fi',
+      "if printf '%s' \"$payload\" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null; then",
+      '  case "$payload" in',
+      "    *xmsg-status*) printf '%s' '{\"ok\":true,\"data\":{\"state\":\"injected\"}}' ;;",
+      "    *) printf '%s' '{\"ok\":true,\"data\":{\"msg_id\":\"mid-stub-7\"}}' ;;",
+      "  esac",
+      "else",
+      "  printf '%s' '{\"ok\":false,\"error\":\"stub: request body is not valid JSON\"}'",
+      "fi",
+      "exit 0",
+    ].join("\n"), "utf-8");
+    chmodSync(join(stubDir, "curl"), 0o755);
+    const r2 = spawnSync("bash", [cli, "dispatch", "--remote", "dev-stub", "/tmp/anchor-x", "DEV-188 夜间验证任务"], {
+      env: {
+        ...process.env, CCR_TOKEN: "t", CCR_PORT: "1", CCR_DATA_DIR: binDir,
+        ORG_STUB_CAPTURE: capture, PATH: `${stubDir}:${process.env.PATH ?? ""}`,
+      } as Record<string, string>,
+      encoding: "utf8", timeout: 60_000,
+    });
+    assert(r2.status === 0 && (r2.stdout ?? "").includes("xmsg injected"), `②-a 轮询腿到达 injected 终态 exit 0（坏形=伪服务端同真 relay 口径恒拒 → 25s 挂满误报在途；实得 status=${r2.status} out「${(r2.stdout ?? "").split("\n")[0]?.slice(0, 48) ?? ""}」）`);
+    const lines = readFileSync(capture, "utf-8").split("\n").filter(Boolean);
+    assert(lines.length === 2, `②-b 伪服务端收到两笔请求（dispatch-remote ＋ xmsg-status；实得 ${lines.length} 笔）`);
+    // ②-c~②-e：xmsg-status 请求体 python3 json.loads 真解析 ＋ 字段完整（与真 relay 同判据）
+    const py = spawnSync("python3", ["-c", "import json,sys\nd = json.loads(sys.stdin.read())\nprint(d.get('action'), d.get('msg_id'))"], { input: lines[1] ?? "", encoding: "utf8", timeout: 10_000 });
+    assert(py.status === 0, `②-c xmsg-status 请求体可被 python3 json.loads 解析（坏形=引号被剥 {action:xmsg-status,...} 非法 JSON；stderr「${(py.stderr ?? "").trim().slice(0, 60)}」）`);
+    const pyFields = (py.stdout ?? "").trim().split(" ");
+    assert(pyFields[0] === "xmsg-status", `②-d action 字段完整（实得「${pyFields[0]}」）`);
+    assert(pyFields[1] === "mid-stub-7", `②-e msg_id 字段完整往返（实得「${pyFields[1]}」）`);
+  }
+  try { rmSync(binDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+  try { rmSync(stubDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+  try { rmSync(cwdDir, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+}
+
 // ---------- 收尾 ----------
 rmSync(dir, { recursive: true, force: true });
 console.log(`\n${fail === 0 ? "PASS" : "FAIL"}: ${pass} passed, ${fail} failed`);
