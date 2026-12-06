@@ -1864,9 +1864,16 @@ export class SessionManager {
     else { h.stuck = stuck; h.stuckAt = Date.now(); }
   }
 
-  /** #199 C：启动 drain——turn-spool/*.jsonl 逐行回放（CLI 断电窗的外报补账）后清档 */
+  /** #199 C：启动 drain——turn-spool/*.jsonl 逐行回放（CLI 断电窗的外报补账）后清档。
+   * DEV-216（DEV-214 F2 转产）：原硬编码 join(homedir(), ".cc-deck", ...) 无视
+   * CCR_DATA_DIR——测试/沙盒实例起 index.ts 后 5s 定时 drain 直删生产家 spool
+   *（#199 断电窗补账被抢删＋外报内容泄入沙盒实例），且路径不经任何被闸解析器、
+   * spawn 生产入口时 looksLikeTestRunner 恒 false，双闸皆盲。改走本实例 dataDir
+   *（cfg.dataDir←loadConfig→resolveDataDir，已过 test-data-guard 闸）：生产内嵌
+   * 形态 dataDir=~/.cc-deck/data 与钩子落点（turn-report.mjs SPOOL_DIR）重合，drain
+   * 语义不变；沙盒/开发实例各 drain 各家，不再伸手生产家。 */
   drainTurnSpool(): number {
-    const dir = join(homedir(), ".cc-deck", "data", "turn-spool");
+    const dir = join(this.cfg.dataDir, "turn-spool");
     let drained = 0;
     try {
       for (const f of readdirSync(dir)) {
