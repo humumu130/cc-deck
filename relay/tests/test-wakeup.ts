@@ -1792,6 +1792,37 @@ async function s2Main() {
       const r2c = fx.mgr.orgAction("plan-queue", { sub: "plan", quota: 60, batch: "额度批" }) as { ok: boolean; data?: { hint?: string } };
       ok(r2c.ok && !!r2c.data?.hint?.includes("额度恢复触发（triggerAfterMs=600000ms 防自反"), `S2PC-2g 并链一致形 hint 零变化（${(r2c.data?.hint ?? "").slice(0, 36)}…）`);
       ok(loadWakeupRules(fx.DATA).filter((r) => r.chainKey === "plan-quota:额度批").length === 1, "S2PC-2h 并链不重复建规则（盘上仍 1 条——披露面只改 hint 不改 arm 语义）");
+      // RR-3（wq-hygiene3）：同批异写 cron 双链披露——`0 22-8 * * *` 与 `0 22-23,0-7 * * *`
+      // 语义同集（wrap 段 22-8＝{22,23,0..7}＝闭段并集）而键按字面拼接比对不去重；披露形：
+      // 键生成面零变化（arm 照旧建新链——磁盘如实双链），响应 hint 披露现行链键原文＋双链风险。
+      const rc1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 22-8 * * *", batch: "同义批" }) as { ok: boolean; data?: { hint?: string }; error?: string };
+      ok(rc1.ok, `S2PC-RR3a plan 首形（0 22-8）过（${rc1.ok ? "" : rc1.error}）`);
+      const rc2 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 22-23,0-7 * * *", batch: "同义批" }) as { ok: boolean; data?: { hint?: string }; error?: string };
+      ok(rc2.ok && !!rc2.data?.hint?.includes("同批异写 cron 链并行：现行链键 plan-cron:同义批:0 22-8 * * *"), `S2PC-RR3b 同义异写重 plan 响应披露现行链键原文（实得 hint=${(rc2.data?.hint ?? JSON.stringify(rc2.error)).slice(0, 60)}…）`);
+      ok(!!rc2.data?.hint?.includes("双链双放行"), "S2PC-RR3c 披露含双链风险提示（同义异写不去重＝双链双放行；先撤旧链再重建）");
+      ok(loadWakeupRules(fx.DATA).filter((r) => (r.chainKey ?? "").startsWith("plan-cron:同义批:")).length === 2, "S2PC-RR3d 盘上如实双链（披露面只改 hint 不改 arm 语义——键生成面零变化）");
+      const rc3 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 22-8 * * *", batch: "同义批" }) as { ok: boolean; data?: { hint?: string }; error?: string };
+      ok(rc3.ok && !!rc3.data?.hint?.includes("现行链键 plan-cron:同义批:0 22-23,0-7 * * *"), "S2PC-RR3e 同字面重 plan（去重态）也披露并行异写链（对照面双向——两侧互见）");
+      const rd1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 23 * * *", batch: "独批" }) as { ok: boolean; data?: { hint?: string }; error?: string };
+      const rd2 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "0 23 * * *", batch: "独批" }) as { ok: boolean; data?: { hint?: string }; error?: string };
+      ok(rd1.ok && rd2.ok && !rd2.data?.hint?.includes("同批异写"), `S2PC-RR3f 一致形（唯一链）重 plan hint 零变化——无异写披露（实得=${(rd2.data?.hint ?? JSON.stringify(rd2.error)).slice(0, 30)}…）`);
+      // RR-2（wq-hygiene3）：chainKey 160 帽切片比对——plan 层 batch 长名可构造 >160 键
+      //（plan 面 batch 无长度闸），修前比对侧用原串、存侧切片→同链永不去重双链；两侧同帽后命中。
+      const longBatch = "帽".repeat(150); // 键=10+150+1+9=170 字>160；存侧切片恰=`plan-cron:`+batch（160 字整，冒号与 cron 截去）
+      const rb1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "*/5 * * * *", batch: longBatch }) as { ok: boolean; data?: { rule_id: string }; error?: string };
+      ok(rb1.ok, `S2PC-RR2a plan 长批名（chainKey 170 字）过（${rb1.ok ? "" : rb1.error}）`);
+      const rb2 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "*/5 * * * *", batch: longBatch }) as { ok: boolean; data?: { rule_id: string }; error?: string };
+      ok(rb2.ok && rb2.data?.rule_id === rb1.data?.rule_id, `S2PC-RR2b 重 plan 命中同链头（rule_id 同——修前比对原串 vs 存侧切片失配→双链；实得 ${rb1.data?.rule_id} vs ${rb2.data?.rule_id}）`);
+      ok(loadWakeupRules(fx.DATA).filter((r) => r.chainKey === `plan-cron:${longBatch}`).length === 1, "S2PC-RR2c 盘上同链仅 1 规则（存侧 160 帽切片＝比对侧同切片——去重位闭合）");
+      // F11（wq-hygiene3）：--expires-hours 整数闸——CLI 物化面 py int() 已拒小数，服务面
+      //（orgAction/HTTP 直调）修前 Number() 只验有限/范围：2.5 直通 2.5h 宽限，与「须为
+      // 整数」报错文案自相矛盾；补 Number.isInteger 两面同口径。
+      const fe1 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 1 * * *", batch: "宽限批", expires_hours: 2.5 }) as { ok: boolean; error?: string };
+      ok(!fe1.ok && !!fe1.error?.includes("整数"), `S2PC-F11a expires_hours=2.5 服务面拒（${fe1.error?.slice(0, 30)}）`);
+      const fe2 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 1 * * *", batch: "宽限批", expires_hours: 3 }) as { ok: boolean; data?: { rule_id: string }; error?: string };
+      ok(fe2.ok, `S2PC-F11b expires_hours=3 整数对照过（${fe2.ok ? "" : fe2.error}）`);
+      const feRule = loadWakeupRules(fx.DATA).find((r) => r.id === (fe2 as { data: { rule_id: string } }).data?.rule_id);
+      ok(!!feRule && feRule.predicate.kind === "timer" && feRule.expiresAt === feRule.predicate.at + 3 * 3_600_000, "S2PC-F11c 整数宽限 3h 落位（expiresAt=at+3h——锚 rule 自身 at）");
       // PC-4：cron+quota 双给拒
       const r3 = fx.mgr.orgAction("plan-queue", { sub: "plan", cron: "30 0 * * *", quota: 60, batch: "x" }) as { ok: boolean; error?: string };
       ok(!r3.ok && !!r3.error?.includes("其一"), `S2PC-4 cron+quota 双给拒（${r3.error?.slice(0, 30)}）`);
@@ -1971,6 +2002,13 @@ async function s2Main() {
       ok(rep.some((l) => l.startsWith("REARM-DEDUPED")), "S2R-CK-3 REARM-DEDUPED 有声");
       svc.arm({ predicate: { kind: "timer", at: Date.now() + 500_000 }, title: "R-free", body: "b", createdBy: "s2r" });
       ok(loadWakeupRules(D).length === 2, "S2R-CK-4 自由规则（无 chainKey）不受辖——行为零变化");
+      // RR-2（wq-hygiene3）：>160 帽键切片比对——存侧 newWakeupRule 帽 160、修前比对侧用
+      // 原串：>160 键（plan 层 batch 长名可构造）比对永失配＝同链双建；两侧同帽后命中。
+      const longKey = "plan-cron:" + "L".repeat(160) + ":*/5 * * * *"; // 10+160+1+9=180 字>160 帽
+      const l1 = svc.arm({ predicate: { kind: "timer", at: Date.now() + 300_000 }, action: { kind: "queue-release", batch: "ckL", cron: "*/5 * * * *" }, chainKey: longKey, title: "R-ckL", body: "b", createdBy: "s2r" });
+      const l2 = svc.arm({ predicate: { kind: "timer", at: Date.now() + 400_000 }, action: { kind: "queue-release", batch: "ckL", cron: "*/5 * * * *" }, chainKey: longKey, title: "R-ckL-dup", body: "b", createdBy: "s2r" });
+      ok(l1.id === l2.id, `S2R-CK-6 >160 帽键两次 arm 返回同链头（修前：比对原串 vs 存侧切片失配→双链；实得 ${l1.id} vs ${l2.id}）`);
+      ok(loadWakeupRules(D).filter((r) => r.chainKey === longKey.slice(0, 160)).length === 1, "S2R-CK-7 盘上同键（原键前 160 字）仅 1 规则（切片比对去重位闭合）");
       // 链透传：fire 后重 arm 后继带同键（真 executor 单源）
       const repE: string[] = [];
       const { svc: svcE } = mkExecSvc(D, repE);
@@ -1978,6 +2016,32 @@ async function s2Main() {
       await svcE.tick();
       const succ = loadWakeupRules(D).find((r) => r.state === "armed" && r.chainKey === "plan-cron:ckt:*/5 * * * *");
       ok(!!succ && succ.predicate.kind === "timer", "S2R-CK-5 重 arm 后继透传链键（对账补跑去重位成立——F1 幂等链闭合）");
+      rmSync(D, { recursive: true, force: true });
+    }
+
+    console.log("  F12 EXECUTED 失败括注语境（wq-hygiene3——修前括注错安窗闸）");
+    {
+      const D = mkdtempSync(join(tmpdir(), "ccr-s2r-f12-"));
+      const rep: string[] = [];
+      const holder: { svc?: WakeupService } = {};
+      const svc = new WakeupService({
+        dataDir: D, push: async () => ({ delivered: true }), facts: () => EMPTY_FACTS, report: (l) => rep.push(l),
+        // 失败形桩：releasePlanQueue 唯一 ok:false 返回形（session-manager 队列回写落盘失败）——
+        // 本分支前提是执行器窗闸已过（!skippedByWindow），r.error 与窗闸无关。
+        executor: mkPlanExecutor({
+          releasePlanQueue: () => ({ ok: false, error: "放行已派发但队列回写落盘失败（重试中）——org queue list 核对 dispatched 态" }),
+          batchAlive: () => true,
+          report: (l) => rep.push(l),
+          svc: () => holder.svc!,
+        }),
+      });
+      holder.svc = svc;
+      svc.arm({ predicate: { kind: "timer", at: Date.now() - 1_000 }, action: { kind: "queue-release", batch: "f12", cron: "*/5 * * * *" }, chainKey: "plan-cron:f12:*/5 * * * *", expiresAt: Date.now() + 3_600_000, title: "R-f12", body: "b", createdBy: "s2r" });
+      await svc.tick();
+      const line = rep.find((l) => l.startsWith("EXECUTED"));
+      ok(!!line && line.includes("失败——放行已派发但队列回写落盘失败"), `S2R-F12-1 EXECUTED 失败行带 r.error 原文（实得=${(line ?? "无").slice(0, 60)}…）`);
+      ok(!!line && !line.includes("窗闸防白天放行"), "S2R-F12-2 失败括注不再错安窗闸语境（修前：窗闸已过的分支里括「窗闸防白天放行」误导排障——窗闸语境属 EXECUTOR-SKIPPED 行）");
+      ok(rep.some((l) => l.startsWith("REARMED")), "S2R-F12-3 链续期照旧（REARMED 行承「下一窗」语义——窗闸/放行腿行为零变化）");
       rmSync(D, { recursive: true, force: true });
     }
 
