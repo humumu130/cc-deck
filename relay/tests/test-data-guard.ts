@@ -87,6 +87,10 @@ const ROOT = pinSandbox("data-guard");
   const org = (await import("node:fs")).readFileSync(join(process.cwd(), "src", "org.ts"), "utf8");
   assert(org.includes('assertTestNotTouchingProd("orgDir", prod)'), "⑤ orgDir 缺省分支挂闸（org 面）");
   assert(org.includes('assertTestNotTouchingProd("orgDir", process.env.CCR_ORG_DIR)'), "⑤ 显式 CCR_ORG_DIR 指生产同样拦");
+  // hygiene4（DEV-203 反方 P2/P3 转产）：org 家族末两个无闸旋钮收口——行为锚在
+  // tests/test-org.ts DEV-207 节（替身生产家真判），此处锁接线（摘闸=红）。
+  assert(org.includes('assertTestNotTouchingProd("orgDir", dir)'), "⑤ orgDir 隔离分支挂闸（hygiene4 件②——CCR_DATA_DIR 钉错位置形态）");
+  assert(org.includes('assertTestNotTouchingProd("ensureOrgCli", target)'), "⑤ ensureOrgCli 显式/隔离分支挂闸（hygiene4 件①②）");
 }
 
 // ---------- ⑥ pinSandbox 标准入口 ----------

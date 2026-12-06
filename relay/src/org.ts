@@ -126,6 +126,11 @@ export function orgDir(): string {
   }
   if (isDataDirIsolated()) {
     const dir = join(process.env.CCR_DATA_DIR as string, "org");
+    // hygiene4 件②（DEV-207＝DEV-203 反方 P3）：隔离分支镜像 resolveDataDir 同闸——
+    // CCR_DATA_DIR 指生产家内但≠缺省值（「钉错位置的沙盒」形态，探针 K2a）时同 env
+    // 下 resolveDataDir 有闸而 orgDir 直写生产 org。生产内嵌 relay 该值=缺省 →
+    // 非隔离不受扰；真隔离沙盒（mkdtemp）不在生产家内 → 闸静默。
+    assertTestNotTouchingProd("orgDir", dir);
     if (!orgDirBannerShown) {
       orgDirBannerShown = true;
       console.log(`[org] CCR_DATA_DIR 隔离：org 目录随 data 目录走 → ${dir}（显式 CCR_ORG_DIR 可覆盖）`);
@@ -1647,10 +1652,19 @@ export function ensureOrgCli(): string | null {
   let target: string | null;
   if (process.env.CCR_ORG_BIN_DIR !== undefined) {
     target = process.env.CCR_ORG_BIN_DIR; // 原空串语义保留：空串 → 下方 !target 返回 null
+    // hygiene4 件①（DEV-207＝DEV-203 反方 P2）：org 家族原唯一无闸的生产写旋钮——探针
+    // K1 实锤该 env 指生产家时无抛直写 bin/org 模板。镜像 orgDir 显式 CCR_ORG_DIR 分支
+    //（:124）闸语义：测试语境 × 生产数据在场 × 落点进生产家 → 抛。合法测试钉沙盒路径
+    // 不受扰（钉错位置的正是要拦的）；空串=禁用语义非生产家路径，闸静默。抛在 try 外
+    //（同缺省分支 :1664 口径）——不落「物化失败返回 null」静默桶。
+    if (target) assertTestNotTouchingProd("ensureOrgCli", target);
   } else if (process.env.CCR_ORG_DIR) {
     return null; // 覆盖态=测试沙盒，不碰用户家目录（原口径不动）
   } else if (isDataDirIsolated()) {
     target = join(process.env.CCR_DATA_DIR as string, "bin", "org");
+    // hygiene4 件②（同 orgDir 隔离分支镜像，探针 K2b）：CCR_DATA_DIR 指生产家内但≠
+    // 缺省值时无抛直写生产 bin——resolveDataDir 同 env 有闸，双镜像补齐（三写口同判）。
+    assertTestNotTouchingProd("ensureOrgCli", target);
     if (!orgCliBannerShown) {
       orgCliBannerShown = true;
       console.log(`[org] CCR_DATA_DIR 隔离：org CLI 物化随 data 目录走 → ${target}（显式 CCR_ORG_BIN_DIR 可覆盖）`);

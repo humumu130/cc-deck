@@ -502,6 +502,79 @@ console.log("ensureOrgCli 缺省分支测试硬闸镜像（DEV-200 件①）:");
   try { rmSync(shellHome, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
 }
 
+// ---------- hygiene4（DEV-207＝DEV-203 反方 P2/P3 转产）：org 家族生产写旋钮收口 ----------
+// 修前红锚（探针 K1/K2a/K2b 实锤转正式）：CCR_ORG_BIN_DIR 显式分支与 isDataDirIsolated
+// 分支（orgDir/ensureOrgCli 双镜像）是 org 家族仅存的无闸生产写旋钮——测试语境 × 生产
+// 数据在场 × env 指进生产家时无抛直写（K1：bin/org 模板整文件覆写；K2a：org 台账落
+// 生产 org；K2b：bin/org 落生产家），同 env 下 resolveDataDir 有闸（K2c）＝三写口不同判。
+// 修后口径：三处镜像 assertTestNotTouchingProd（件①=orgDir 显式 CCR_ORG_DIR 分支 :124
+// 同款；件②=resolveDataDir 同闸），K2c 一致性锚三写口同 env 同判。生产位全程零接触：
+// HOME 覆写到带数据标记的替身生产家（DEV-200 手法——productionDataPresent 真判，
+// 不豁免不 waiver），哨兵锚定替身字节/mtime 不变。
+console.log("org 家族生产写旋钮收口（DEV-207）:");
+{
+  const prevHome = process.env.HOME;
+  const prevData = process.env.CCR_DATA_DIR;
+  const prevOrgDir = process.env.CCR_ORG_DIR;
+  const prevBin = process.env.CCR_ORG_BIN_DIR;
+  const prevExempt = process.env.CCR_TEST_PROD_DATA_OK;
+  const { resolveDataDir } = await import("../src/config.js");
+  const thrownBy = (fn: () => unknown): string | null => { try { fn(); return null; } catch (e) { return e instanceof Error ? e.message : String(e); } };
+  // 替身生产家：data 承载物在场（productionDataPresent 真判）＋ bin/org 哨兵（零触碰锚）
+  const gateHome = mkdtempSync(join(tmpdir(), "ccr-org-h4-gate-"));
+  mkdirSync(join(gateHome, ".cc-deck", "data"), { recursive: true });
+  writeFileSync(join(gateHome, ".cc-deck", "data", "cc-deck.sqlite3"), "PROD-DATA-MARKER", "utf-8");
+  mkdirSync(join(gateHome, ".cc-deck", "bin"), { recursive: true });
+  const prodBinOrg = join(gateHome, ".cc-deck", "bin", "org");
+  writeFileSync(prodBinOrg, "PROD-BIN-SENTINEL\n", "utf-8");
+  const mtimeBefore = statSync(prodBinOrg).mtimeMs;
+  process.env.HOME = gateHome; // os.homedir() 读 $HOME——生产位随替身家走（真生产位零接触）
+  delete process.env.CCR_ORG_DIR;
+  delete process.env.CCR_ORG_BIN_DIR;
+  delete process.env.CCR_TEST_PROD_DATA_OK;
+
+  // K1（件① P2）：CCR_ORG_BIN_DIR 显式指（替身）生产家 → 抛闸拒跑＋零写动作
+  process.env.CCR_ORG_BIN_DIR = prodBinOrg;
+  const k1 = thrownBy(() => ensureOrgCli());
+  assert(k1 !== null && k1.includes("ensureOrgCli") && k1.includes("测试进程解析"), `K1 显式 CCR_ORG_BIN_DIR 指生产家抛闸拒跑（修前红：无抛直写覆写模板；实得 ${k1 ? k1.slice(0, 60) : "未抛"}）`);
+  assert(readFileSync(prodBinOrg, "utf-8") === "PROD-BIN-SENTINEL\n" && statSync(prodBinOrg).mtimeMs === mtimeBefore, "K1-b 生产位替身零触碰（字节+mtime 不变——修前红：哨兵被进程模板覆写；抛须先于 writeFileSync）");
+  // K1-对照①：同旋钮钉沙盒路径（test-watchagent.ts:49 合法钉档形态）→ 闸静默、物化照常
+  const okBin = mkdtempSync(join(tmpdir(), "ccr-org-h4-okbin-"));
+  process.env.CCR_ORG_BIN_DIR = join(okBin, "bin", "org");
+  assert(ensureOrgCli() === join(okBin, "bin", "org"), "K1-c 钉沙盒路径不受扰、物化照常（拦的是钉错位置，不是旋钮本身）");
+  // K1-对照②：空串=禁用语义（原口径）→ 不受闸扰仍返回 null
+  process.env.CCR_ORG_BIN_DIR = "";
+  assert(ensureOrgCli() === null, "K1-d 空串禁用语义不变（闸不吞原语义——空串非生产家路径本就静默）");
+  delete process.env.CCR_ORG_BIN_DIR;
+
+  // K2a/K2b/K2c（件② P3）：CCR_DATA_DIR 指生产家内但≠缺省值 → 三写口同 env 同判
+  process.env.CCR_DATA_DIR = join(gateHome, ".cc-deck", "data-misplaced");
+  const k2a = thrownBy(() => orgDir());
+  assert(k2a !== null && k2a.includes("orgDir") && k2a.includes("测试进程解析"), `K2a orgDir 隔离分支抛闸（修前红：直写生产 org；实得 ${k2a ? k2a.slice(0, 60) : "未抛"}）`);
+  const k2b = thrownBy(() => ensureOrgCli());
+  assert(k2b !== null && k2b.includes("ensureOrgCli") && k2b.includes("测试进程解析"), `K2b ensureOrgCli 隔离分支抛闸（修前红：直写生产 bin/org；实得 ${k2b ? k2b.slice(0, 60) : "未抛"}）`);
+  const k2c = thrownBy(() => resolveDataDir());
+  assert(k2c !== null && k2c.includes("dataDir"), "K2c resolveDataDir 同 env 已有闸（既有口径锚）");
+  assert(k1 !== null && k2a !== null && k2b !== null && k2c !== null, "K2c-b 一致性锚：三写口同 env 同判（dataDir/orgDir/ensureOrgCli 全抛；修前红：org 家族两口无闸）");
+  assert(readFileSync(prodBinOrg, "utf-8") === "PROD-BIN-SENTINEL\n" && statSync(prodBinOrg).mtimeMs === mtimeBefore, "K2-b 生产位替身零触碰（两口全抛＝零写动作）");
+  // K2-对照：CCR_DATA_DIR 钉真沙盒（合法隔离形态）→ 三口全静默、联动照常
+  const sandData = mkdtempSync(join(tmpdir(), "ccr-org-h4-sanddata-"));
+  process.env.CCR_DATA_DIR = sandData;
+  assert(orgDir() === join(sandData, "org"), "K2-c 隔离沙盒 orgDir 联动照常（W-SANDBOXFIX 口径零回归）");
+  assert(ensureOrgCli() === join(sandData, "bin", "org"), "K2-d 隔离沙盒物化照常（DEV-192 联动口径零回归）");
+  assert(resolveDataDir() === sandData, "K2-e resolveDataDir 沙盒照常（三口同判不误伤合法形态）");
+
+  // 还原（后续段零波及）
+  if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+  if (prevData === undefined) delete process.env.CCR_DATA_DIR; else process.env.CCR_DATA_DIR = prevData;
+  if (prevOrgDir === undefined) delete process.env.CCR_ORG_DIR; else process.env.CCR_ORG_DIR = prevOrgDir;
+  if (prevBin === undefined) delete process.env.CCR_ORG_BIN_DIR; else process.env.CCR_ORG_BIN_DIR = prevBin;
+  if (prevExempt === undefined) delete process.env.CCR_TEST_PROD_DATA_OK; else process.env.CCR_TEST_PROD_DATA_OK = prevExempt;
+  try { rmSync(gateHome, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+  try { rmSync(okBin, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+  try { rmSync(sandData, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+}
+
 // ---------- 收尾 ----------
 rmSync(dir, { recursive: true, force: true });
 console.log(`\n${fail === 0 ? "PASS" : "FAIL"}: ${pass} passed, ${fail} failed`);
