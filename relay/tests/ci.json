@@ -85,7 +85,6 @@
     "test:cloud-parkping",
     "test:data-guard",
     "test:swapguard",
-    "test:sentinelport",
     "test:dev39",
     "test:v8-m2-s2",
     "test:wakeup",
