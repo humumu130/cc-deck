@@ -31,6 +31,7 @@
     "test:subagent",
     "test:cardlifer2",
     "test:cloud",
+    "test:clientsrc",
     "test:session-src-web",
     "test:s2b-devwatchdog",
     "test:s2b-resume-yield",
@@ -86,7 +87,6 @@
     "test:cloud-parkping",
     "test:data-guard",
     "test:swapguard",
-    "test:sentinelport",
     "test:dev39",
     "test:v8-m2-s2",
     "test:wakeup",
@@ -323,7 +323,12 @@
     "test:localtoken": "本单入层（dev246-b1fix2，2026-12-07）｜族：1103 双机 P0 token 失配自愈链（重连探针先行，文本锚范式）｜处置：DEV-234 实勘红 1/30＝M3 退避封顶锚 30000 失配——W-LINKQUALITY 提速②web 侧（20945c66，PR#20 收编）封顶 30→15s 对齐 cloud-client（test:linkquality 同面在 matrix），锚随 15000 后 30/30 两连绿；1103 活跃根修面产品回归排除（探针→apply→connect 序列/A4-A9 形状锁修前修后恒绿）；零口纯文本锚件，保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-246 回执（DEV-234 B1 池次批）",
     "test:watchdogperm": "本单入层（dev246-b1fix2，2026-12-07）｜族：1105 巡查员上岗（watchdog 只读主体：纯函数/词表锚/岗位注入三层）｜处置：DEV-234 实勘红 6/25 两根——①B/A3 五锚 W-REVIEWSEAT R3 解并（74984f20）reviewer+watchdog 双岗并集（PLAN_CEILING_ROLES 集合判 requested=null 物化/词表加 reviewer/物化 reason 按角色分立命名），②C 组 buildRoleInjection 缺沙盒钉（族一，orgDir→生产被 test-data-guard 拒降级 0 字注入块）；锚随新形态＋补 mkdtemp 三钉后 26/26 两连绿（A 组 watchdog→plan 行为面恒绿＝1105 活跃根修面产品回归排除）；零口件，保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-246 回执（DEV-234 B1 池次批）",
     "test:p81-wiring": "本单入层（dev246-b1fix2，2026-12-07）｜族：P81-2/5/6 权限接线（specs/081 §4/§5/§6 求值闸/审计/传值收口 82 断言）｜处置：DEV-234 实勘红 18/82 六根——①org/ 目录前置 mkdir 缺失（writeProjectsFile 写链不 mkdir，生产由 ensureLeader→ensureOrgDir 兜）致组 fixture ENOENT 17 连红，测试侧补 mkdir；②S3/S9.6 拒面文案 W-PERMERR（b88caa37）permDenyMessage 可操作化（forbidden: 前缀退役）；③S4 review_pm 派单 W-REVIEWSEAT R3 P2-1（requested=null 物化 plan 放行，旧「bypass 硬请求恒 forbidden」死键面退役）；④S7 审计行 native_mode §4.4（claude confirmed＋非 forbidden 填 spawn 实参，非 null）；⑤S9.5/9.6 授权位撤销面 #205 勾选即授权＋#232 派单=授权（用户口径双拍板）——拒面退役、授权源由 reason 双通道命名承载（user_authorized↔skip_confirm_authorized）；⑥W-RATELIMIT429 全局帽闸先于权限闸（帽满派单排队不达求值），钉 CCR_WORKER_CONCURRENCY_CAP=64 隔离；82/82 两连绿；cfg 8795 非绑定字面量（约定 4），保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-246 回执（DEV-234 B1 池次批）",
-    "test:ctxwm": "本单入层（dev246-b1fix2，2026-12-07）｜族：#72 上下文水位专项（per-call 水位/limit 映射/回放还原/watermarkFromUsage）｜处置：DEV-234 实勘红 3/12＝limit 三断言仍锚 #72 的 200K 一刀切——#166（216a613e，2026-09-23）按模型查表推翻（glm-5.3→1M：2959 转录 866906 峰值/867K→117K 骤降=1M 窗口压缩边界，165-166K 边界实为 microcompact），三断言随 #166 口径（S3 帧值反转写 200K 错档保「不信任历史帧」意图——重算覆盖为 1M）＋补 CCR_ORG_DIR/CCR_ARTIFACTS_DIR 两钉（import 期模块侧 org 解析触 test-data-guard 警线）后 12/12 两连绿；零口纯单元件（不起服务），保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-246 回执（DEV-234 B1 池次批）"
-  },
+    "test:ctxwm": "本单入层（dev246-b1fix2，2026-12-07）｜族：#72 上下文水位专项（per-call 水位/limit 映射/回放还原/watermarkFromUsage）｜处置：DEV-234 实勘红 3/12＝limit 三断言仍锚 #72 的 200K 一刀切——#166（216a613e，2026-09-23）按模型查表推翻（glm-5.3→1M：2959 转录 866906 峰值/867K→117K 骤降=1M 窗口压缩边界，165-166K 边界实为 microcompact），三断言随 #166 口径（S3 帧值反转写 200K 错档保「不信任历史帧」意图——重算覆盖为 1M）＋补 CCR_ORG_DIR/CCR_ARTIFACTS_DIR 两钉（import 期模块侧 org 解析触 test-data-guard 警线）后 12/12 两连绿；零口纯单元件（不起服务），保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-246 回执（DEV-234 B1 池次批）",
+    "test:p9-killswitch": "本单入层（dev258-b1fix4，2026-12-07）｜族：P81-9 kill-switch 三态兼容矩阵（S0 词表/S1 旧直通/S2 wire 两态/S3 resume/S4 派单/S5 摘要停发/S6 零触达/S7 版本锚 56 断言）｜处置：DEV-234 实勘红 8/57 四根全测试侧——①S4 fixture 缺 CCR_ARTIFACTS_DIR 钉（族一：orgAction 解析 artifactsDir 落生产被第四口闸拒单，fb14/delivercb 同根）；②S4 派单腿缺 CCR_WORKER_CONCURRENCY_CAP=64 钉（W-RATELIMIT429 帽闸先于权限闸，seats-busy 排队不达求值面——active_workers=16 实测）；③S7 版本字面量 0.2.39 锚漂（A1 单源后 VERSION 推进即红，改锚≡VERSION 单源＋marketplace 回写同源）；④S7 cc-plugins scripts/relay.mjs ENOENT（R2①/DEV-44 产物出 git，改在场条件锚＋桌面在库产物特征串恒锚）——DEV-234 新发现1「直跑触发 build-plugin 重建」在干净 worktree 复勘不再现（find-newer 取证零仓库面写入），缺位 SKIP 不代建=副作用面结构性根除；56/56 两连绿；零口件（头注 8796 非绑定避让声明＋cfg 字面量），保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-258 回执（DEV-234 B1 池续批）",
+    "test:notify2": "本单入层（dev258-b1fix4，2026-12-07）｜族：W-NOTIFY2 #92 派发/回执链（假死 15min 帧闸 reroute/回执收口 dispatch 通知/审计帧/60s 频控）｜处置：DEV-234 实勘红 1/35＝E③ 四动作审计词表仍扫 session-manager——75d47517（#166 六件套）起词表正典收编 types.ts CHAIN_AUDIT_ACTIONS（stale-escalate 发射点随迁 patrol.ts），锚随正典清单后 35/35 两连绿，reroute/close 审计帧与频控面修前修后恒绿＝#92 面产品回归排除；零口件（cfg 8796 非绑定 mock 字面量），保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-258 回执（DEV-234 B1 池续批）",
+    "test:updated-at-guard": "本单入层（dev258-b1fix4，2026-12-07）｜族：DEV-22 批 B updated_at 守卫（端上三律/relay touchIfChanged 单点收编/写手计数锚）｜处置：DEV-234 实勘红 1/74＝R2-1 写手计数锚 30 失配实得 33——#263/#264（12-05 v8-M2-S2 sleep_s2）增三口全过守卫（resumeAgent/reviveSaved 唤醒清标非 force＋S2 退休 DONE 终态 force），R1-1 裸赋值锚仍绿＝零回退，计数锚随 33（收编变多＝好方向）后 74/74 两连绿；零口纯文本锚件，保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-258 回执（DEV-234 B1 池续批）",
+    "test:w2b-artifacts": "本单入层（dev258-b1fix4，2026-12-07）｜族：#018-W2b 组级失败/wait-card（汇聚卡行为＋词汇闸＋结构闸）｜处置：DEV-234 实勘红 1/72＝leader 计数锚 ≤5 被 rulesdrawer 受众域 15 行顶爆——#62 P2（122562bd，10-11）团队铁律面板 audience 枚举 \"leader\" 为 relay team-rules.ts:258 fail-closed 协议值、## Leader 为 markdown 导入分节语法（非 018 §9 组织 Leader 旧词回潮），计数面剔除该域行后守原 ≤5，72/72 两连绿；零口纯文本锚件，保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-258 回执（DEV-234 B1 池续批）",
+    "test:w3-domains": "本单入层（dev258-b1fix4，2026-12-07）｜族：#018-W3 收口+对查（018 §9 词汇收口/能力缺失降级/静态锚）｜处置：DEV-234 实勘红 1/59＝① Leader 行放行表被 rulesdrawer 受众域 15 行顶爆（同 w2b 根因，放行表扩协议值标记：\"leader\" 枚举/## Leader 分节/rd-aud-leader/受众注释），59/59 两连绿，org-leader 协议值与 §9 规范词锚不动；零口纯文本锚件，保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-258 回执（DEV-234 B1 池续批）",
+    "test:stream-delta": "本单入层（dev258-b1fix4，2026-12-07）｜族：#94 流式增量四态（deriveStreamFrame 纯函数＋开关＋relay 发/双端消费静态锚）｜处置：DEV-234 实勘红 1/9＝⑥ web PATCH 消费锚仍扫 index-005.html 内联形态——W-SPLIT-S4b（27c6b87a，10-20）七内联块外置 web-console/js/，消费 case 随迁 session-domain.js:752，锚随外置新址后 9/9 两连绿，relay 发帧/expo 消费/meta.streaming 透传修前修后恒绿＝#94 面产品回归排除；零口纯单元件，保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-258 回执（DEV-234 B1 池续批）"  },
   "minMatrix": 160
 }

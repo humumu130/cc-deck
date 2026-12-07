@@ -1690,7 +1690,7 @@ export function startServer(
         res.writeHead(401).end("unauthorized");
         return;
       }
-      void handlePluginConfig(req, res);
+      void handlePluginConfig(req, res, bus, mgr);
       return;
     }
     // Slash 命令列表（手机/网页输入联想）：内置表 + 用户级 ~/.claude/commands +
@@ -1941,6 +1941,12 @@ export function startServer(
           // 不滤（历史可查，编制退休≠会话删除）。增量面走 RETIRED_SESSIONS_UPDATED
           retired_session_ids: mgr.retiredMemberSids(),
           retired_entries: mgr.retiredMemberEntries(), // [W-SEAT-SEMANTICS] 富化双载（旧端读 ids 零破坏）
+          // DEV-254 收纳来源开关（双出口同源——cloud-client 云快照同键同步，#117 教训）：
+          // collect 开关态 + 第三方隐藏集（现算派生不持久化，翻开自动恢复）。
+          // R2 纪律：隐藏集止步下发面——sessions 照常全量不滤（retired 同款）。
+          // WAN 手表极简集不带（cloud-client wan 面同款缺席）
+          collect: mgr.collectSwitches(),
+          client_hidden_session_ids: mgr.clientHiddenSessionIds(),
           // W-DESIGNHUB 系统设计图纸清单（设置-关于「系统设计图纸」区 + 项目域总览
           // 「设计图纸」区数据源；空数组/缺键 = 入口隐藏——旧 relay 与缺 docs 部署
           // 自动降级。移动端暂缓，云通道不带）
@@ -2109,8 +2115,11 @@ export function startServer(
 }
 
 // #448 /api/plugin-config：GET 读三键；POST query/body 布尔值合并写（未知键保留、
-// 无效值忽略）。token 鉴权在路由层完成；CORS 与 /api/pair-code 同款
-async function handlePluginConfig(req: IncomingMessage, res: ServerResponse): Promise<void> {
+// 无效值忽略）。token 鉴权在路由层完成；CORS 与 /api/pair-code 同款。
+// DEV-254：收纳来源双键（collectClientSessions/collectCliSessions）翻转时广播
+// SETTINGS_UPDATED（settingsState 单口取值，LAN+云桥在线端即时跟随——三采集闸与
+// 隐藏集都读 config.json 现算，广播只是通知面不是生效面）
+async function handlePluginConfig(req: IncomingMessage, res: ServerResponse, bus: EventBus, mgr: SessionManager): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
   const origin = (req.headers.origin ?? "").trim();
   const ips = localIps();
@@ -2142,6 +2151,7 @@ async function handlePluginConfig(req: IncomingMessage, res: ServerResponse): Pr
     if (body.trim()) parsed = JSON.parse(body) as Record<string, unknown>;
   } catch {}
   const next = readPluginConfig();
+  const beforeCollect = { clients: next.collectClientSessions, cli: next.collectCliSessions }; // DEV-254：翻转检测基线
   let changed = false;
   // query 值只认 1/true/0/false（缺参/空串/垃圾值视为未传），body 值必须是布尔
   const parseQBool = (v: string): boolean | undefined => {
@@ -2192,6 +2202,15 @@ async function handlePluginConfig(req: IncomingMessage, res: ServerResponse): Pr
     }
   }
   res.writeHead(200, headers).end(JSON.stringify({ ok: true, config: readPluginConfig(), quotaThresholds: readQuotaThresholds() }));
+  // DEV-254：收纳来源双键翻转 → SETTINGS_UPDATED 广播（LAN 直连 + 云桥镜像，
+  // seq:0 瞬态不落盘；载荷走 settingsState 单口，含 collect_clients/collect_cli）。
+  // 隐藏集不进本帧——端上以开关态自行现算或等下次快照（R2：隐藏集只随 SNAPSHOT）
+  {
+    const after = readPluginConfig();
+    if (after.collectClientSessions !== beforeCollect.clients || after.collectCliSessions !== beforeCollect.cli) {
+      bus.emitTransient("SETTINGS_UPDATED", mgr.employeeHomeState());
+    }
+  }
 }
 
 // #393 /api/notify：手动注入 TASK_DONE（悬浮框通知），LAN token 鉴权

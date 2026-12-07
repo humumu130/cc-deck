@@ -176,8 +176,8 @@ try {
 
   // ---------- P0 配置面静态断言 ----------
   console.log("P0 配置面（plugin-config 独立件）");
-  assert(PLUGIN_CFG_KEYS.length === 12 && (PLUGIN_CFG_KEYS as readonly string[]).includes("duty") && (PLUGIN_CFG_KEYS as readonly string[]).includes("workerPlugins") && (PLUGIN_CFG_KEYS as readonly string[]).includes("patrol") && (PLUGIN_CFG_KEYS as readonly string[]).includes("dispatchIdempotency") && (PLUGIN_CFG_KEYS as readonly string[]).includes("usageQuota"),
-    "P0① PLUGIN_CFG_KEYS 十二键含 duty（019 第五键；W-CTXFIX 第六键；W-EXPP1 第七键；W-RULES1 第八键 rules；W-KWP2 第九键 workerPlugins；巡检批第十键 patrol；domstep1 第十一键 dispatchIdempotency；W2-1 第十二键 usageQuota）");
+  assert(PLUGIN_CFG_KEYS.length === 14 && (PLUGIN_CFG_KEYS as readonly string[]).includes("duty") && (PLUGIN_CFG_KEYS as readonly string[]).includes("workerPlugins") && (PLUGIN_CFG_KEYS as readonly string[]).includes("patrol") && (PLUGIN_CFG_KEYS as readonly string[]).includes("dispatchIdempotency") && (PLUGIN_CFG_KEYS as readonly string[]).includes("usageQuota") && (PLUGIN_CFG_KEYS as readonly string[]).includes("collectClientSessions") && (PLUGIN_CFG_KEYS as readonly string[]).includes("collectCliSessions"),
+    "P0① PLUGIN_CFG_KEYS 十四键含 duty（019 第五键；W-CTXFIX 第六键；W-EXPP1 第七键；W-RULES1 第八键 rules；W-KWP2 第九键 workerPlugins；巡检批第十键 patrol；domstep1 第十一键 dispatchIdempotency；W2-1 第十二键 usageQuota；DEV-254 第十三/十四键 collectClientSessions/collectCliSessions 收纳来源开关）");
   const dflt = readPluginConfig();
   assert(dflt.duty === true && dflt.taskGuard === false && dflt.qNotify === true && dflt.restorePoint === false && dflt.deliverables === true,
     "P0② 缺省值五键齐+duty 缺省 true（kill-switch 语义：显式 false 才关）");

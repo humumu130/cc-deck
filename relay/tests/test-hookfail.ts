@@ -75,6 +75,9 @@ async function sectionB(): Promise<void> {
 
   const env: NodeJS.ProcessEnv = { ...process.env, HOME };
   delete env.CCR_RELAY_CHILD; // 生产早退口不得命中
+  // DEV-254 第三方零接触早退口同上不得命中：宿主跑在 multica 工作区时 env 带
+  // MULTICA_*（ORCA_* 同理），子进程继承即早退零 POST——本套件要测的正是 POST 腿
+  for (const k of Object.keys(env)) if (k.startsWith("ORCA_") || k.startsWith("MULTICA_")) delete env[k];
 
   // 异步 spawn（不用 spawnSync）：桩 server 在本进程——同步等子进程会饿死事件循环，
   // 子进程 fetch 撞 3s 假超时（排查实锤：r0 timeout + 状态账缺）

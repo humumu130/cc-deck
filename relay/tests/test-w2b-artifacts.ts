@@ -183,7 +183,13 @@ ok(html.includes('wb.style.display = "block";'), "waitbox display chain intact")
 const w2bChunk = retryFn + blockOf("function markArtFetchError", "function clearArtFetchError") + swv +
   blockOf("function artFolderHtml", "function artifactsTabHtml");
 ok(!/leader/i.test(w2bChunk), "W2b-new copy/functions carry no Leader wording");
-ok(count(html.toLowerCase(), "leader") <= 5, "no new Leader wording beyond 5 pre-existing org-domain spots (W3 scope)");
+// 计数锚改「排除 rulesdrawer 受众域」（DEV-258）：#62 P2（122562bd，10-11）团队铁律面板
+// 落地后 html 增 15 行 leader 命中——audience 枚举 "leader" 为 relay team-rules.ts:258
+// fail-closed 协议值、## Leader 为 markdown 导入分节语法（协议值形态，非 018 §9 所指
+// 组织 Leader 旧词）。计数面剔除该域行后守原 ≤5（W3 scope 不变）。
+const rulesAudDomain = /rd-aud-leader|["']leader["']|\^leader\$|## Leader|仅注入 Leader 会话|受众/;
+const nonRulesHtml = html.split("\n").filter((l) => !rulesAudDomain.test(l)).join("\n");
+ok(count(nonRulesHtml.toLowerCase(), "leader") <= 5, `no new Leader wording beyond 5 pre-existing org-domain spots (W3 scope; rules-audience domain lines excluded since #62 P2)`);
 const endIdx = html.indexOf("</html>");
 ok(endIdx > 0 && html.slice(endIdx + 7).trim() === "", "nothing after </html>");
 const staticHtml = html.slice(html.indexOf("<body"), html.indexOf("<script", html.indexOf("<body")));

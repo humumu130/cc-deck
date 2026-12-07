@@ -186,6 +186,9 @@ section("\nS5 hook.mjs 真链（stub relay / 无 context / 连不上）");
       // 行为。剥掉后 hook 按「野生会话」身份走完整链路
       const env: NodeJS.ProcessEnv = { ...process.env, HOME: fakeHome };
       delete env.CCR_RELAY_CHILD;
+      // DEV-254 同款早退口：第三方 env 签名（ORCA_*/MULTICA_*）命中即零接触早退——
+      // 宿主在 multica 工作区跑测试时继承即命中，S5 全腿饿死。剥掉按野生 CLI 测全链
+      for (const k of Object.keys(env)) if (k.startsWith("ORCA_") || k.startsWith("MULTICA_")) delete env[k];
       void port;
       // argv[1] 传 realpath：bridge-hook.mjs 的直跑判定 isMain 比较 import.meta.url
       //（模块解析走 realpath，macOS /tmp→/private/tmp、/var→/private/var 符链展开）
