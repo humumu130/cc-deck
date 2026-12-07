@@ -613,7 +613,8 @@ export interface SnapshotPayload {
   usage_quota?: UsageQuotaPayload | null;
   /** DEV-254 收纳来源开关态（SNAPSHOT 双出口同源：ws-server 直连 + cloud-client 云
    * 快照；settingsState/collectSwitches 单口取值）。clients=第三方客户端总闸
-   * （orca/multica），cli=终端 CLI。缺省 true；旧客户端忽略未知键 */
+   * （orca/multica），cli=终端 CLI。缺省 clients=false（1207 用户令：第三方开箱即
+   * 不收纳）/cli=true；旧客户端忽略未知键 */
   collect?: { clients: boolean; cli: boolean };
   /** DEV-254 第三方隐藏集（现算派生不持久化——开关态即唯一事实源，翻开自动恢复）：
    * collectClientSessions=false 时存量 external && client_source∈{orca,multica} 的

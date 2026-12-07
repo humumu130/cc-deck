@@ -219,6 +219,16 @@ async function resolveCliPid(sessionId) {
 }
 
 async function main() {
+  // DEV-254 用户需求变更（1207 23:07）：第三方工作台（orca/multica）会话 hook 零接触
+  // ——env 签名命中即完全早退：零 POST、不进 PreToolUse 审批流、不注 SessionStart
+  // 广播、零写盘（diag/去重标记/健康账全不碰），无输出 exit 0。早于读 stdin
+  //（CCR_RELAY_CHILD 同款先读早退范式，生产已验证）；判据只有 env（cwd 启发不进
+  // hook——hook 运行环境里 cwd 不可靠，relay 侧 classifyClientByCwd＋采集闸兜底），
+  // env 签名缺失=维持现行为照常 POST。只在 main() 内判：放模块顶层会把 import 本件
+  // 取纯函数的测试进程连带杀掉（测试宿主可能就跑在 multica 工作区 env 里，
+  // clientHintFromEnv 对宿主 env 同样命中）。
+  if (clientHintFromEnv()) return;
+
   const stdin = await new Promise((resolve) => {
     let data = "";
     process.stdin.setEncoding("utf-8");
@@ -271,7 +281,9 @@ async function main() {
     message: j.message,
     reason: j.reason,
     cli_pid: cli_pid || undefined,
-    // DEV-254：客户端来源签名（orca/multica；皆无缺省不传——relay 侧归 CLI）
+    // DEV-254：客户端来源签名。1207 需求变更后 main() 对第三方 env 早退在前，
+    // 新 hook 实际永不设置本字段——保留是为 wire 协议对称：版本偏斜窗内的旧 hook
+    // 仍会送（relay 侧 classifyClientHint 照认），relay 闸才是语义权威
     ...(client_hint ? { client_hint } : {}),
   };
 
@@ -368,10 +380,11 @@ async function main() {
 
 // DEV-254 客户端来源 env 签名分类（纯函数，测试直测）：orca/multica 启动 CLI 时在
 // 子进程 env 留确定性前缀键（1207 本机实测：ORCA_PANE_KEY/ORCA_AGENT_LAUNCH*；
-// MULTICA_TASK_ID/MULTICA_AGENT_NAME 等）——hook 就跑在这个环境里，扫前缀即分类，
-// 不需要进程亲代探测。皆无→undefined（缺省不传=relay 侧归 CLI 桶，R1 宁漏关不
-// 误伤）。relay 侧对偶＝src/client-source.ts classifyClientHint；旧 relay 收到
-// 多余字段天然忽略，版本偏斜窗极小（设计 R3）
+// MULTICA_TASK_ID/MULTICA_AGENT_NAME 等）——hook 就跑在这个环境里，扫前缀即识别，
+// 不需要进程亲代探测。1207 23:07 用户需求变更后本函数的主职＝main() 顶部零接触
+// 早退判据（第三方会话 hook 完全不参与）；皆无→undefined（=CLI 桶，照常上报，
+// R1 宁漏关不误伤）。relay 侧对偶＝src/client-source.ts classifyClientHint；旧
+// relay 收到多余字段天然忽略，版本偏斜窗极小（设计 R3）
 export function clientHintFromEnv(env = process.env) {
   for (const k of Object.keys(env)) {
     if (k.startsWith("ORCA_")) return "orca";

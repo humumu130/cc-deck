@@ -50,7 +50,9 @@ export interface ClientCollectSwitches {
 
 /**
  * 三采集口统一闸：第三方看 collectClientSessions，cli 看 collectCliSessions。
- * 双键缺省 true（存量/新装一致，升级零行为变化——设计 §三）。
+ * 缺省 collectClientSessions=false（1207 23:07 用户需求变更：第三方开箱即不收纳）/
+ * collectCliSessions=true（自家 CLI 会话是产品本体）——本函数只看传入开关态，
+ * 缺省值归 plugin-config 单点。
  */
 export function shouldCollectExternalSession(source: ClientSourceClass, sw: ClientCollectSwitches): boolean {
   return source === "cli" ? sw.collectCliSessions : sw.collectClientSessions;

@@ -39,11 +39,14 @@ import { join } from "node:path";
 // 影响（其插件面走各自 config 家的常规加载）。relay 侧专属键，hooks 侧 guard-lib
 // CONFIG_DEFAULTS 不含。
 // DEV-254 第十三/十四键 collectClientSessions/collectCliSessions（收纳来源开关一期，
-// 设计＝artifacts/design-session-source-switch.md）：关＝三采集口（hook 桥接/孤儿
-// 扫描/引擎档案）拒建卡拒记事件＋存量第三方会话按源隐藏（SNAPSHOT
-// client_hidden_session_ids 现算派生，不清数据——翻开自动恢复）。缺省 true（存量/
-// 新装一致，升级零行为变化；usageQuota 先例）。分类判定与闸=src/client-source.ts
-// 纯函数单点；软件内会话（CCR_RELAY_CHILD 早退）恒开不设闸（设计 §三）。
+// 设计＝artifacts/design-session-source-switch.md）：三采集口（hook 桥接/孤儿扫描/
+// 引擎档案）建卡前判＋存量第三方会话按源隐藏（SNAPSHOT client_hidden_session_ids
+// 现算派生，不清数据——翻开自动恢复）。**collectClientSessions 缺省 false**（1207
+// 23:07 用户需求变更：第三方工作台 orca/multica 会话开箱即不收纳＋hook 零接触，
+// 语义从「关＝挡」翻为「开＝收」；workerPlugins 键同款「权限面默认关、配置显式开」
+// 先例）；collectCliSessions 缺省 true 不动（用户令只点第三方工作台，自家 CLI 会话
+// 是产品本体）。分类判定与闸=src/client-source.ts 纯函数单点；软件内会话
+//（CCR_RELAY_CHILD 早退）恒开不设闸（设计 §三）。
 export const PLUGIN_CFG_KEYS = ["taskGuard", "qNotify", "restorePoint", "deliverables", "duty", "preCompactSummary", "experience", "rules", "workerPlugins", "patrol", "dispatchIdempotency", "usageQuota", "collectClientSessions", "collectCliSessions"] as const;
 export type PluginConfig = { taskGuard: boolean; qNotify: boolean; restorePoint: boolean; deliverables: boolean; duty: boolean; preCompactSummary: boolean; experience: boolean; rules: boolean; workerPlugins: boolean; patrol: boolean; dispatchIdempotency: boolean; usageQuota: boolean; collectClientSessions: boolean; collectCliSessions: boolean };
 // W2-1 第十二键 usageQuota（DEV-71，borrow-wave2 §W2-1/F7）：用量额度哨兵总闸
@@ -62,7 +65,7 @@ export function pluginConfigPath(): string {
 // 导出供 cloud-client 云通道 SNAPSHOT 同源携带（手机走云桥也要拿到开关）+
 // session-manager feedPM 产品门（P71）读取
 export function readPluginConfig(): PluginConfig {
-  const out: PluginConfig = { taskGuard: false, qNotify: true, restorePoint: false, deliverables: true, duty: true, preCompactSummary: true, experience: true, rules: true, workerPlugins: false, patrol: true, dispatchIdempotency: true, usageQuota: true, collectClientSessions: true, collectCliSessions: true };
+  const out: PluginConfig = { taskGuard: false, qNotify: true, restorePoint: false, deliverables: true, duty: true, preCompactSummary: true, experience: true, rules: true, workerPlugins: false, patrol: true, dispatchIdempotency: true, usageQuota: true, collectClientSessions: false, collectCliSessions: true };
   try {
     const raw = JSON.parse(readFileSync(pluginConfigPath(), "utf-8")) as Record<string, unknown>;
     for (const k of PLUGIN_CFG_KEYS) if (typeof raw[k] === "boolean") out[k] = raw[k] as boolean;
