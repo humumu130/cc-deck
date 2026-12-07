@@ -15,9 +15,10 @@
 // tsx 从 cloud-bridge 向上解析 ws；CI relay.yml 同款双装，DEV-238 审查 P4-1）。
 //
 // 并行安全前提（DEV-252 实勘，107 键全量过扫）：
-//  - 端口：watch 层真绑定 16 键 15 个互异固定口＋2 个 listen(0)＋1 个随机带键
-//    （xmsg-e2e 三子机口，带内无第二个 watch 绑定者）——唯一同口对＝8796
-//    （xmsg-e2e 桥腿 ∥ r1c-notify probeCfg startServer），入 CONFLICT_GROUPS 同片串行；
+//  - 端口：watch 层 16 键有绑定面＝14 键钉 15 个互异固定口（唯一同口对＝8796：
+//    xmsg-e2e 桥腿 ∥ r1c-notify probeCfg startServer）＋2 键 listen(0) OS 派生口
+//    ＋xmsg-e2e 另抽 3 个随机带子机口（18000-19999 带内唯一抽口键）——同口对入
+//    CONFLICT_GROUPS 同片串行；
 //  - tmux：真用者两键（approve-card／inject-revive）会话名互异（ccdeck-appr-* vs
 //    winject-cycle），tmux server 自串行化并发命令，无跨键撞名；
 //  - LAN 组播：watch 层零真绑定（mdns 只随 spawn 真 relay 的 src/index.ts 启动，
@@ -35,6 +36,12 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+// EPIPE 守卫（审查 P2-1）：输出消费者半途消失（| head/断连）时裸写 stdout 会崩主进程，
+// 并行模式下一崩即弃养其余片的在跑子进程组——吞 pipe 错让收尾击杀链路完整走完。
+// （顺序版同样会崩，属既有类；并行只是放大半径，此守卫一并关掉。）
+process.stdout?.on?.("error", (e) => { if (e.code !== "EPIPE") throw e; });
+process.stderr?.on?.("error", (e) => { if (e.code !== "EPIPE") throw e; });
 
 const RELAY_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CI_JSON = path.join(RELAY_DIR, "tests", "ci.json");
@@ -120,7 +127,7 @@ function runKey(key, state) {
     child.stderr.on("data", (d) => { out += d; });
     child.on("error", (e) => {
       detach();
-      resolve({ key, code: -1, ms: Date.now() - t0, out: String(e), timedOut: false, interrupted, shard: state?.shardOf(key) });
+      resolve({ key, code: -1, ms: Date.now() - t0, out: String(e), timedOut, interrupted, shard: state?.shardOf(key) }); // timedOut 就近取值（审查 P2-6）：error 与超时击杀竞速时不误标 exit=-1
     });
     child.on("close", (code) => {
       detach();
@@ -182,7 +189,7 @@ function assignShards(allKeys, shardCount) {
   };
   const grouped = new Set();
   for (const grp of CONFLICT_GROUPS) {
-    const present = grp.keys.filter((k) => allKeys.includes(k));
+    const present = grp.keys.filter((k) => allKeys.includes(k) && !grouped.has(k)); // 重复入组键去重（审查 P2-2）：未来组表编辑重叠时防同键双跑
     if (present.length < 2) continue; // 单键不成约束（filter 后常见）
     const s = least();
     shards[s].push(...present);
