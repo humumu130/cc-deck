@@ -324,8 +324,13 @@
     "test:watchdogperm": "../scripts/cc-bare.sh tsx tests/test-watchdogperm.ts",
     "test:p81-wiring": "../scripts/cc-bare.sh tsx tests/test-p81-wiring.ts",
     "test:ctxwm": "../scripts/cc-bare.sh tsx tests/test-ctxwm.ts",
-    "test:p1-build": "../scripts/cc-bare.sh node --import tsx/esm tests/test-p1-build.ts"
-  },
+    "test:p1-build": "../scripts/cc-bare.sh node --import tsx/esm tests/test-p1-build.ts",
+    "test:p9-killswitch": "../scripts/cc-bare.sh tsx tests/test-p9-killswitch.ts",
+    "test:notify2": "../scripts/cc-bare.sh tsx tests/test-notify2.ts",
+    "test:updated-at-guard": "../scripts/cc-bare.sh tsx tests/test-updated-at-guard.ts",
+    "test:w2b-artifacts": "../scripts/cc-bare.sh tsx tests/test-w2b-artifacts.ts",
+    "test:w3-domains": "../scripts/cc-bare.sh tsx tests/test-w3-domains.ts",
+    "test:stream-delta": "../scripts/cc-bare.sh tsx tests/test-stream-delta.ts"  },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "latest",
     "better-sqlite3": "^11.10.0",

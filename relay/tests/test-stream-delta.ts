@@ -6,7 +6,10 @@ import { fileURLToPath } from "node:url";
 import { deriveStreamFrame, STREAM_DELTA_ENV } from "../src/bridge.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const web = readFileSync(join(root, "web-console", "index-005.html"), "utf-8");
+// web 消费锚（DEV-258 改锚）：W-SPLIT-S4b（27c6b87a，10-20）起 index-005 七内联块外置
+// web-console/js/——PATCH 消费 case 随迁 session-domain.js，index-005.html 内联形态已不
+// 在（原锚即红）。锚随外置新址。
+const web = readFileSync(join(root, "web-console", "js", "session-domain.js"), "utf-8");
 const store = readFileSync(join(root, "expo-app", "src", "store.ts"), "utf-8");
 const mgr = readFileSync(join(root, "relay", "src", "session-manager.ts"), "utf-8");
 let pass = 0, fail = 0;

@@ -92,7 +92,11 @@ try {
   // A：60s 频控+手机通知源码锚（feedPM 全链重，断言面=机制在位）
   const sm = readFileSync(join(__dirname, "../src/session-manager.ts"), "utf-8");
   ok(sm.includes("pmWakeNotifyAt > 60_000") && sm.includes('"pm-wake"'), "A① 唤醒手机通知 60s 频控窗在位（feedPM 注入成功边）");
-  ok(['"pm-wake"', '"dispatch-reroute"', '"stale-escalate"', '"dispatch-close"'].every((w) => sm.includes(w)), "E③ 四动作审计词表在位（词表已扩 12 动作——原四词逐一在位即可）");
+  // E③ 改锚（DEV-258）：75d47517（#166 六件套）起审计动作词表正典收编 types.ts
+  // CHAIN_AUDIT_ACTIONS（stale-escalate 发射点随迁 patrol.ts，session-manager 扫面已不含
+  // 该词——原 sm 扫锚即红）；锚随正典清单，sm 三词在场仍由 A①/E①/E② 覆盖。
+  const typesSrc = readFileSync(join(__dirname, "../src/types.ts"), "utf-8");
+  ok(['"pm-wake"', '"dispatch-reroute"', '"stale-escalate"', '"dispatch-close"'].every((w) => typesSrc.includes(w)), "E③ 四动作审计词表在位（正典清单 CHAIN_AUDIT_ACTIONS——75d47517 起收编 types.ts，锚随正典）");
   const pt = readFileSync(join(__dirname, "../src/patrol.ts"), "utf-8");
   ok(pt.includes('"stale-escalate"') && pt.includes("actionable: true"), "D① 40min 停滞升级可操作通知在位（patrol）");
   // ---------- #200 W-ROUTE 三组：retired 不选中 / 假死 cap-reuse fallback / 全死响亮错 ----------

@@ -132,7 +132,7 @@ console.log("R relay 面单点守卫（DEV-31 清件③——session-manager tou
   ok(bareWrites(cl) === 0, `R1-2 lifecycle/context-link 零裸赋值（实得 ${bareWrites(cl)}）`);
   // 洗点接线锚：代表性写手各至少一次过口（分 force/非 force 两类语义）。
   const touchCalls = (sm.match(/this\.touchIfChanged\(/g) || []).length + (cl.match(/mgr\.touchIfChanged\(/g) || []).length;
-  ok(touchCalls === 30, `R2-1 写手收编计数恰 30（session-manager 29 处直写全过口+context-link 1 处；松锚可漏放回退如 28＋1，复审 P3-2 收紧；实得 ${touchCalls}）`);
+  ok(touchCalls === 33, `R2-1 写手收编计数恰 33（session-manager 32 处直写全过口+context-link 1 处；原 30=v8-M2-S2 前，#263/#264 增 sleep_s2 三口：resumeAgent/reviveSaved 唤醒清标非 force＋S2 退休 DONE 终态 force；松锚可漏放回退如 31＋1，复审 P3-2 收紧；实得 ${touchCalls}）`);
   ok(sm.includes("this.touchIfChanged(s.state, at, true); // DEV-31 清件③：过单点；force=at 是权威时刻"), "R2-2 setExternalStatus 过口（force=boot 采纳转录真实时刻可回拨校正，#271 面）");
   ok(sm.includes("this.touchIfChanged(s.state, at); // DEV-31 清件③：过单点（1123 二现门后，非 force"), "R2-3 setTodos/setExternalSubagents 过口（非 force——乱序旧转录 ts 不回拨）");
   ok(sm.includes("this.touchIfChanged(s.state, at ?? now, true); // DEV-31 清件③"), "R2-4 emitUpdated 枢纽过口（force=水合/回放真实活动时刻，#157 语义原样）");
