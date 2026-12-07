@@ -40,6 +40,12 @@ rmSync(TORG, { recursive: true, force: true });
 const CCFG = fileURLToPath(new URL("../data/test-fb14-claude-cfg/", import.meta.url));
 rmSync(CCFG, { recursive: true, force: true });
 process.env.CLAUDE_CONFIG_DIR = CCFG;
+// [art-pin] artifacts 面钉（DEV-217 第四口闸，bc893557）：⑤ 建团腿（COMMAND_ORG_ACTION
+// create→确认单/通知账）解析 artifactsDir()，缺省=~/.cc-deck/artifacts（生产）——未钉则
+// test-data-guard 拒单（修前实锤：ackTeam.ok=false [test-data-guard] → 后三断言连红）
+const TART = fileURLToPath(new URL("../data/test-fb14-artifacts/", import.meta.url));
+rmSync(TART, { recursive: true, force: true });
+process.env.CCR_ARTIFACTS_DIR = TART;
 
 const cfg = loadConfig();
 const bus = new EventBus();

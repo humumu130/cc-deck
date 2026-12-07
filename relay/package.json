@@ -256,7 +256,12 @@
     "test:relfix-s3": "../scripts/cc-bare.sh tsx tests/test-relfix-s3.ts",
     "test:subfanout": "../scripts/cc-bare.sh tsx tests/test-subfanout.ts",
     "test:lanip": "../scripts/cc-bare.sh node tests/test-lanip.mjs",
-    "test:scan-contract": "../scripts/cc-bare.sh node tests/test-scan-contract.mjs"
+    "test:scan-contract": "../scripts/cc-bare.sh node tests/test-scan-contract.mjs",
+    "test:fb14": "../scripts/cc-bare.sh tsx tests/test-fb14.ts",
+    "test:artifacts": "../scripts/cc-bare.sh tsx tests/test-artifacts.ts",
+    "test:pmwake-target": "../scripts/cc-bare.sh tsx tests/test-pmwake-target.ts",
+    "test:ratelimit429": "../scripts/cc-bare.sh tsx tests/test-ratelimit429.ts",
+    "test:adoptgate": "../scripts/cc-bare.sh tsx tests/test-adoptgate.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "latest",

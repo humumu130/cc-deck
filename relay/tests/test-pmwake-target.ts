@@ -75,7 +75,7 @@ function mkFixture(dirs: string[]) {
   process.env.CCR_ORG_DIR = ORG;
   setLightConfirmTrusted(true);
   const cfg: RelayConfig = {
-    port: 8796, token: "t", tokenGenerated: false, defaultCwd: "",
+    port: 8796, token: "t", tokenGenerated: false, defaultCwd: "", // 非绑定：mock 字面量（零 startServer/spawn；8796 真绑定者 relfix-s4/xmsg-e2e 见端口表——本件撞数勿改，port 经 resolveEnvScope 分 sandbox 审计类）
     model: "test-model", bridgeToken: "bt", dataDir: DATA,
     cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
   };
@@ -139,6 +139,13 @@ function mkFixture(dirs: string[]) {
 // 模块顶一次钉满全程：prevEnv 泛型还原数组与 mkFixture 的 partial prev 均不含此键，不会还原走（pm-duty-product 同款）
 const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-p105-"));
 process.env.CCR_WT_ROOT = WT_ROOT;
+// [art-pin] artifacts 面钉扎（DEV-217 第四口闸，bc893557）：COMMAND_TASK_CREATE/DISPATCH
+// 腿解析 artifactsDir()，缺省=~/.cc-deck/artifacts（生产）——未钉则 test-data-guard 拒单
+// （修前实锤：card() 首 ack 即 [test-data-guard] ok:false → entity_id 读崩 TypeError）。
+// mkdtemp 沙盒钉法同 WT_ROOT；进场 fixtureDirs 统一清（WT_ROOT 模块顶无还原键不随清，
+// 本钉同域但产物面有清场价值，走 fixtureDirs）
+const ART_ROOT = mkdtempSync(join(tmpdir(), "ccr-p105-art-"));
+process.env.CCR_ARTIFACTS_DIR = ART_ROOT;
 const prevEnv = ["CCR_PM_DUTY", "CCR_PM_DUTY_STALE_MS", "CCR_PM_DUTY_CONTINUATION_MS", "CCR_ACCEPTANCE_DIR", "CCR_CONFIG_FILE", "CCR_ORG_DIR", "CCR_NO_TITLE_GEN"] as const;
 const saved: Record<string, string | undefined> = {};
 for (const k of prevEnv) saved[k] = process.env[k];
@@ -154,7 +161,7 @@ try {
   const CFG = mkdtempSync(join(tmpdir(), "ccr-p105-cfg-"));
   process.env.CCR_CONFIG_FILE = join(CFG, "config.json");
   const dirs = fixtureDirs;
-  fixtureDirs.push(CFG, process.env.CCR_ACCEPTANCE_DIR);
+  fixtureDirs.push(CFG, process.env.CCR_ACCEPTANCE_DIR, ART_ROOT);
 
   // ---------- L1 leader 模式回归：注入仍走 resumeAgent 落锚卡 ----------
   console.log("L1 leader 模式回归");

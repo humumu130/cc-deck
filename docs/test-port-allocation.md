@@ -132,7 +132,7 @@
 |---|---|---|---|
 | 8787 | （保留生产） | — | `loadConfig` 缺省口；测试禁占 |
 | 8792/8793 | test-delta-projection | matrix | 桥/relay |
-| 8795/8796 | test-relfix-s4＋test-xmsg-e2e | 无脚本直跑/watch | 桥 8795＋LAN relay 8796；**8796 同口两绑定者**（#225 回执超范围发现＋互审B 亲核、2026-12-02 port-ledger-increment 登记）：test-xmsg-e2e 桥腿真绑定（`test-xmsg-e2e.ts:47` `BRIDGE_PORT=8796`，startCloudServer）——与 relfix-s4 LAN relay 本机并行即互撞（EADDRINUSE/静默串台面）；是否迁口裁决留后续单，本行仅登记事实 |
+| 8795/8796 | test-relfix-s4＋test-xmsg-e2e | 无脚本直跑/watch | 桥 8795＋LAN relay 8796；**8796 同口两绑定者**（#225 回执超范围发现＋互审B 亲核、2026-12-02 port-ledger-increment 登记）：test-xmsg-e2e 桥腿真绑定（`test-xmsg-e2e.ts:47` `BRIDGE_PORT=8796`，startCloudServer）——与 relfix-s4 LAN relay 本机并行即互撞（EADDRINUSE/静默串台面）；是否迁口裁决留后续单，本行仅登记事实；test-pmwake-target cfg 8796 非绑定 mock 字面量（DEV-239 注记：零 startServer/spawn，port 仅经 resolveEnvScope 分 sandbox——勿因撞数改值） |
 | 8797 | test-cloud | matrix | 桥；17+ 套件 cfg 字面量 8797 不绑定——已批行尾标注「非绑定：mock 字面量」（2026-12-03 cfg-8797-sweep；值保留勿改 0，见约定 4 resolveEnvScope 注记） |
 | 8798 | test-005-cloud＋test-bridge | watch/matrix | 桥；**同口两绑定者**：test-bridge #220 起仓库内自钉 8798（`test-bridge.ts:73` CCR_PORT 强赋值；原「经 relay-env.json 落此口、非仓库内绑定」口径已过时）——与 test-005-cloud（watch 层常驻口）本机并行即 EADDRINUSE，错开走 `CCR_TEST_PORT`（约定 3） |
 | 8799 | test-ws | matrix | `CCR_PORT` 口；原 8799 五家互撞（account/approve-card/clidead/fb14/snapshot-parity），DEV-130 已迁出五家（snapshot-parity 的 8799 relay 腿同批迁 8842——DEV-130 审查 P3-1 记数笔误，DEV-136 改） |
@@ -146,12 +146,12 @@
 | 8841/8842 | test-snapshot-parity | watch | 桥/LAN relay；原 8798/8799（DEV-130 迁） |
 | 8843 | test-approve-card | matrix | 原 8799（DEV-130 迁） |
 | 8844 | test-clidead | matrix | 原 8799（DEV-130 迁） |
-| 8845 | test-fb14 | 无脚本直跑 | 原 8799（DEV-130 迁） |
+| 8845 | test-fb14 | watch | 原 8799（DEV-130 迁）；DEV-239 修锚（缺 CCR_ARTIFACTS_DIR 钉致建团腿被 test-data-guard 拒，补钉 47/47）＋注册入 watch |
 | 8847 | test-inject-revive | watch | 原 8823（DEV-130 迁，与 S3 云桥夜间互撞实锤口）；DEV-232 修锚（bootfast2 三行 runBootScan 锚＋#276 firstRead 接管帧生产序适配）65/65 后注册 npm 腿＋ci.json watch 层 |
 | 8848 | test-t1a-relay-tenant | watch | 桥；原 8795 与 relfix-s4 互撞（DEV-130 迁）；DEV-234 裸件收编入 watch |
 | 8851 | test-account | matrix | 桥；原 8799（DEV-130 迁） |
 | 8871 | test-tauritrust | watch | xmsg-e2e 原同口第二绑定者（bootPeer 固定口，未登记）；2026-12-02 xmsg-nonce-followup 迁随机带（约定 1）后归 tauritrust 独占；DEV-234 裸件收编入 watch |
-| 8893 | test-artifacts | 无脚本直跑 | |
+| 8893 | test-artifacts | watch | DEV-239 定性收编：DEV-234 直跑红经基线边界实证＝pre-#300 复现、#300-#302 单源收敛后自愈（38/0），注册入 watch |
 | 8896 | test-artifact-view | watch | DEV-234 裸件收编入 watch |
 | 8897 | test-subfanout | watch | 原行误标 matrix——实为无脚本裸件（三层皆无），DEV-234 收编入 watch 并纠行 |
 | 8941 | test-conn-stability | matrix | 原行「无脚本直跑」过时——已注册且在 matrix 层（DEV-234 盘点纠行）；spawn 真 relay；relayDir 直跑根修毕（2026-12-02 conn-stability-probe-fix：`fileURLToPath(new URL(".."))` 上溯式替换 `/scripts/` 残留正则，原 spawn ENOTDIR 直崩）；就绪/空口断言同批挂探针验身份三层腿（lock pid 活+pgid 自家组／lsof 持口者==lock pid／`/api/relay-name` 应答自家 token——约定 1 / PR #217；两轮对抗实证：竞态假绿窗与 macOS specific+wildcard 双 LISTEN 假绿面均被 token 应答腿封死） |
