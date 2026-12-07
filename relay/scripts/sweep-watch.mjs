@@ -7,6 +7,10 @@
 //   npm run sweep:watch -- --filter board  # 只跑键名含 board 的子集（调试用）
 //   npm run sweep:watch -- --timeout 300   # 调逐键超时（秒）
 //
+// 新 worktree 起跑前：relay 与 cloud-bridge **双 npm ci**——只装 relay 依赖必红
+//（t1a-relay-tenant 前车之鉴：watch 键含进程内 import cloud-bridge 源码的件，
+// tsx 从 cloud-bridge 向上解析 ws；CI relay.yml 同款双装，DEV-238 审查 P4-1）。
+//
 // 顺序执行（不并行）：watch 键含 lan 组播/tmux 会话/真 CLI 回合等本机资源面，并行互扰
 // 会让红绿不可信（DEV-48 巡检口径：网络类偶发红先排同机互扰再定罪）。
 // 输出：逐键 PASS/FAIL（FAIL 附尾部日志 40 行）＋汇总表；Ctrl-C 语义＝当前键中断、汇总仍打印

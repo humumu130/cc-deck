@@ -28,20 +28,23 @@
      （绑定形态口径见约定 4；r2 时点 20，2026-12-02 xmsg-nonce-followup 增 xmsg-e2e 三口
      →23，聚合分解的时点口径见文末级联补算注记；逐条 file:line 复核于 2026-12-02/r2）：
      ①固定口 8：18787（test-m-graceful，本表登记）/18899（test-retired-live）/
-       18901（test-board-persist-channel）/18923（scripts/diag-blank-webkit.mjs）/
+       18901（test-board-persist-channel，本表登记——2026-12-07 DEV-240 补行）/
+       18923（scripts/diag-blank-webkit.mjs）/
        18925（relay/scripts/diag-dev125-replay-ts.ts）/18731/18732/18733
        （scripts/test-patrol-standalone.sh:65/:100/:117 三腿 stub-bridge——:62
        `http.server.HTTPServer(("127.0.0.1", argv[1]))` 真绑定，同 diag 类手动脚本；
        9ebc25f2〔2026-11-28 #171〕入仓早于 sweep；r2 补登〔互审 A/B 双路 P1〕）；
-     ②同带随机 8：`relay/tests/test-watchagent.ts:166-170`（18790+(pid%500)，in-proc
+     ②同带随机 7（原 8——`test-plugin-e2e.mjs` 化石件 2026-12-07 DEV-240 F 批删除退役，
+       19400 窄窗口随删；下文 r2/级联时点算式仍含其「3 对随机×随机各 1/2000＋盖 0 口」
+       贡献，保留作删前推导链，成员数以本行为准）：
+       `relay/tests/test-watchagent.ts:166-170`（18790+(pid%500)，in-proc
        startServer；pid%500 均匀性注记〔r2 复审 P3·记录性〕：pid 分配非独立均匀源，
        跨 worktree 并行时模值分布无保证——下文 ~1/500 系单进程理想化口径）/
        `test-linkquality.ts:162-166`（18300+random(500)，startServer）/
        `test-dutywire.ts:190-192`（18400+random(400)，startServer）/
        `test-reviewfindings.ts:246`（18800+random(400)，startServer）/`relay/scripts/
        repro-alive.ts:16`（18820+random(400)，脚本起真 relay、REPRO_PORT 可覆写）/
-       `relay/tests/test-plugin-e2e.mjs:10-19`（19400+random(90)，spawn 子进程持
-       CCR_PORT 绑定真 relay）/`scripts/test-release-supply.sh:51`（18000+random(2000)）/
+       `scripts/test-release-supply.sh:51`（18000+random(2000)）/
        `deploy/ecs-cc-apk/test_serve.py:336`（18000+(pid+ts)%2000）——窄窗对 ①8 固定口
        逐套件对齐（r2，互审 A P3-2；每抽 1/窗宽 命中窗内各口）：watchagent[18790,19289]
        盖 18899/18901/18923/18925（4 口，~1/500）；linkquality[18300,18799] 盖 18731/
@@ -156,6 +159,7 @@
 | 8897 | test-subfanout | watch | 原行误标 matrix——实为无脚本裸件（三层皆无），DEV-234 收编入 watch 并纠行 |
 | 8941 | test-conn-stability | matrix | 原行「无脚本直跑」过时——已注册且在 matrix 层（DEV-234 盘点纠行）；spawn 真 relay；relayDir 直跑根修毕（2026-12-02 conn-stability-probe-fix：`fileURLToPath(new URL(".."))` 上溯式替换 `/scripts/` 残留正则，原 spawn ENOTDIR 直崩）；就绪/空口断言同批挂探针验身份三层腿（lock pid 活+pgid 自家组／lsof 持口者==lock pid／`/api/relay-name` 应答自家 token——约定 1 / PR #217；两轮对抗实证：竞态假绿窗与 macOS specific+wildcard 双 LISTEN 假绿面均被 token 应答腿封死） |
 | 8942 | test-tauritrust | watch | 非绑定（约定 4）实证落定——原「是否绑定待修 conn-stability 时一并核」挂起项销项（2026-12-02 conn-stability-probe-fix 复核与 r2 亲核〔互审 A P2〕一致）：全文件唯一「8942」命中＝:1 单号注释 `t-8942b92a`（非口值），实际钉口 CCR_PORT=8871（:41 startServer）——行保留为表成员计数锚；层随 8871 行 DEV-234 收编同步标 watch |
+| 18901 | test-board-persist-channel | matrix | 固定口落在随机带内（带内注记①同步列名）；原为带内注记挂名无表行——2026-12-07 DEV-240 C 批收编时补行（重件晋 matrix，登记表以绑定者为准补全）；`CCR_PORT` 缺省 18901（:17），startServer 真绑定 |
 | 18787 | test-m-graceful | matrix | 原行「无脚本直跑」过时——已注册且在 matrix 层（DEV-234 盘点纠行）；固定口落在随机带内（port-band-88xx-sweep 互审A P3-2 登记起；行号互审A P3-1 修正）；真绑定=:137 `net.createServer().listen(18787)`（CLI 探活依赖），:76 为 mock 参数值 |
 
 表尾注记（零口形态，2026-12-03 stuck-window-branch）：`relay/tests/test-bridge-stuckwindow.ts`
@@ -171,6 +175,17 @@ cast 直驱 `sweepStuckInputs()`，会话经 `mgr.ensureExternal` 进程内直�
 `CCR_PORT=8791/8794` 仅为 env 卫生钉（约定 4「非绑定：env 钉」类，不属登记口径）；
 `test-lanip.mjs`/`test-scan-contract.mjs` 纯单测零口。四件均随批注册入 watch
 （`npm run test:relfix-s1` 等），运行腿见 ci.json watch 层。
+
+零口形态追加二（2026-12-07 DEV-240 裸件收编批二/C 批 56 件，清单＝DEV-234 回执 C 段）：
+有口绑定件 2——`test-board-persist-channel`（18901 固定口，本批补表行）与
+`test-readonlykill`（随机带约定-1 形态，③已注记，无表行；该件本批因 tmux 注入腿
+首跑红剔除未注册，口面事实不变）。其余 55 件零固定口面：纯单测零口 48 件（无
+startServer/listen/spawn 绑定）；`test-c1-cli`/`test-c3-cli`/`test-cli-scripts` 三件
+桩服务走 `listen(0)` OS 派生临时口（无固定值不属登记口径，桩口经 env `CCR_PORT` 传
+子进程作连接目标，无撞口面）；`test-c2-report`（T17 `port=1` 连接拒绝无网态，非绑定）；
+`test-revexcl`（`CCR_PORT=8899` 客户端 env 钉＋`--dry-run`，非绑定约定 4 类）；
+`test-collab-mode`（cfg mock 字面量 8797 已批标注＋8798）/`test-duty-r2`（cfg mock
+字面量 8797）非绑定（约定 4）。运行腿见 ci.json（53 watch＋3 matrix 晋层）。
 
 ## 留单（改不动/待办）
 
