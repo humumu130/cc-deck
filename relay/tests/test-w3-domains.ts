@@ -47,11 +47,16 @@ ok(html.includes('人（PM 兼管）</h5>'), "熟手池 copy: PM 兼管");
 ok(html.includes('r.target !== "org-leader"'), "org-leader protocol value untouched");
 ok(html.includes("// ↑ 协议值保持 org-leader（relay 兼容，动则断链），UI 显示词按 018 §9.7 迁移"), "protocol-value guard comment per task brief");
 ok(html.includes("+1 = 组织 Leader 位（A 模式=用户自占/B 模式=薄 Leader，018 §9.1"), "headcount +1 comment uses §9.1 wording");
-// 团队级旧词零残留：文件内 Leader 命中行只允许协议值/§9 规范词/指定注释
+// 团队级旧词零残留：文件内 Leader 命中行只允许协议值/§9 规范词/指定注释。放行表扩
+// rulesdrawer 受众域（DEV-258）：#62 P2（122562bd，10-11）团队铁律面板新增 15 行命中
+// ——audience 枚举 "leader"（含 value=/^leader$/i/=== 判断形态）为 relay
+// team-rules.ts:258 fail-closed 协议值，## Leader 为 markdown 导入分节语法，徽章/受众
+// 注释为该域规范词——均非 018 §9 所指组织 Leader 旧词回潮（同判例如 8797 行「非绑定
+// mock 字面量」：协议值形态，勿因撞词改值）。
 const leaderLines = html.split("\n").filter((l) => /leader/i.test(l));
 ok(leaderLines.length > 0 && leaderLines.every((l) =>
-  /org-leader|薄 Leader|Leader 位|§9\.7|§9\.1/.test(l)
-), "every remaining Leader line is protocol value or §9 canonical wording (" + leaderLines.length + ")");
+  /org-leader|薄 Leader|Leader 位|§9\.7|§9\.1|rd-aud-leader|["']leader["']|\^leader\$|## Leader|仅注入 Leader 会话|受众/.test(l)
+), "every remaining Leader line is protocol value or §9 canonical wording (incl. rules-audience domain; " + leaderLines.length + ")");
 
 // ---- ② 能力缺失可见降级 ----
 ok(/const legacyBadge = ctx && ctx\.status === "online" && ctx\.legacyMode === true/.test(html), "legacy badge gated on online+legacyMode");

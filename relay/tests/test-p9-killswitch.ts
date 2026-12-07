@@ -7,11 +7,11 @@
 // 缺字段 default 为 P81 前既有惯例保留）；S4 派单两态（off 硬传 bypass+未知岗位不拒，
 // on 对照面）；S5 SNAPSHOT 摘要停发静态锚（两出口 conditional spread 字面量+off 语义
 // 同构造直测——端上半由 P81-8W expo 侧既有锚锁，relay 半=本组停发键）；S6 生产零触达
-// （env 全程 tmp）；S7 版本锚（plugin.json 0.2.39 字面量+marketplace 同源回写+bundle
-// 双产物 SHA 相等）。
+// （env 全程 tmp）；S7 版本锚（VERSION 单源≡plugin.json+marketplace 同源回写+bundle 双
+// 产物 SHA 相等【cc-plugins 副本在场时】+桌面在库产物特征串——DEV-258 改锚，见 S7 注释）。
 // 隔离：mkdtemp、env 五清+CCR_PERMISSION_POLICY 自碰自恢复、端口 8796（避生产 8787 与
 // 8792/8793/8795/8798/8799）；生产 ~/.cc-deck 零触达。
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +48,14 @@ try {
   process.env.CCR_STORAGE_READ_MODE = "json"; // 显式钉档（SQLITE-FLIP 后缺省=sqlite，fixture 是 json 形态——75-R 回归发现的漏网连带面，九件钉档同口径）
   process.env.CCR_DATA_DIR = join(root, "data");
   process.env.CCR_ORG_DIR = join(root, "org");
+  // [art-pin]（DEV-258 族一补钉）：S4 orgAction/dispatch 链解析 artifactsDir()——缺钉时落
+  // 生产 ~/.cc-deck/artifacts 被 test-data-guard 第四口闸拒单（bc893557 产品按设计拒，
+  // fb14/pmwake-target/delivercb/watchdogperm 同根），补确定性沙盒钉。
+  process.env.CCR_ARTIFACTS_DIR = join(root, "artifacts");
+  // [cap-pin]（DEV-258）：W-RATELIMIT429 起全局并发帽闸先于权限闸——帽满派单 seats-busy
+  // 排队不达求值面（实测 active_workers=16 即排队），S4 两态分叉全部失锚。钉 64 隔离
+  //（p81-wiring S4 同款，既有范式）。
+  process.env.CCR_WORKER_CONCURRENCY_CAP = "64";
   process.env.CCR_CLOUD_URL = "";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WATCHDOG_DISABLE = "1";
@@ -296,22 +304,38 @@ try {
     assert(auditRows() > 0 && process.env.CCR_DATA_DIR!.startsWith(root), `审计落 tmp（dataDir=${process.env.CCR_DATA_DIR}，读回 ${auditRows()} 行——生产 ~/.cc-deck 零写入）`);
   }
 
-  // ---------- S7 版本锚（bundle 合入+版本同步） ----------
+  // ---------- S7 版本锚（DEV-258 两次改锚：版本字面量→VERSION 单源；产物面存在性条件化） ----------
   console.log("S7 版本锚");
   {
     const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+    // 版本锚：P81-9 时点的 0.2.39 字面量是一次性 bump 核，版本推进即漂（0.7.1-test.41 实测
+    // 红）；A1 单源收敛后正锚＝根 VERSION 文件，plugin.json 由 scripts/version.mjs --write
+    // 七落点同步——两处恒同源即回归锚（漂移=单源闸失效，恰是本锚要抓的面）。
+    const rootVersion = readFileSync(join(repoRoot, "VERSION"), "utf-8").trim();
     const pluginJson = JSON.parse(readFileSync(join(repoRoot, "cc-plugins", "plugins", "cc-deck", ".claude-plugin", "plugin.json"), "utf-8")) as { name: string; version: string };
-    assert(pluginJson.version === "0.2.39", `plugin.json 版本=0.2.39（P81-9 bump 字面量锚，实测 ${pluginJson.version}）`);
+    assert(pluginJson.version === rootVersion, `plugin.json 版本≡VERSION 单源（实测 ${pluginJson.version} ≡ ${rootVersion}）`);
     const mkt = JSON.parse(readFileSync(join(repoRoot, ".claude-plugin", "marketplace.json"), "utf-8")) as { plugins: { name: string; version: string }[] };
     const mktEntry = mkt.plugins.find((p) => p.name === pluginJson.name);
     assert(mktEntry?.version === pluginJson.version, `marketplace.json 回写同源（${mktEntry?.version} ≡ plugin.json ${pluginJson.version}）`);
+    // 产物面（零仓库面副作用口径，DEV-258 前置钉）：cc-plugins scripts/relay.mjs 是
+    // build-plugin 产物——R2①/DEV-44 起出 git，新 clone/干净 worktree 无此文件。裸直跑
+    // 只读不写、缺位即 SKIP（绝不触发 build-plugin 代建＝DEV-234 新发现1 副作用面根除）；
+    // 在场（已跑过 build-plugin 的环境）则双产物 SHA 同源＋特征串锚恢复全量生效。
     const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
-    const plugSha = sha(join(repoRoot, "cc-plugins", "plugins", "cc-deck", "scripts", "relay.mjs"));
-    const deskSha = sha(join(repoRoot, "desktop-tauri", "src-tauri", "resources", "relay.mjs"));
-    assert(plugSha === deskSha, "bundle 双产物 SHA 相等（插件/scripts/relay.mjs ≡ desktop-tauri resources——三产物同源铁律 #018）");
-    const bundle = readFileSync(join(repoRoot, "cc-plugins", "plugins", "cc-deck", "scripts", "relay.mjs"), "utf-8");
-    assert(bundle.includes("CCR_PERMISSION_POLICY") && bundle.includes("p81-kill-switch"), "bundle 含 kill-switch 特征串（P81-9 改动已合入产物）");
-    console.log(`  bundle relay.mjs SHA-256: ${plugSha.slice(0, 16)}…（全量见回单）`);
+    const plugPath = join(repoRoot, "cc-plugins", "plugins", "cc-deck", "scripts", "relay.mjs");
+    const deskPath = join(repoRoot, "desktop-tauri", "src-tauri", "resources", "relay.mjs");
+    if (existsSync(plugPath)) {
+      const plugSha = sha(plugPath);
+      assert(plugSha === sha(deskPath), "bundle 双产物 SHA 相等（插件/scripts/relay.mjs ≡ desktop-tauri resources——三产物同源铁律 #018）");
+      const bundle = readFileSync(plugPath, "utf-8");
+      assert(bundle.includes("CCR_PERMISSION_POLICY") && bundle.includes("p81-kill-switch"), "bundle 含 kill-switch 特征串（P81-9 改动已合入产物）");
+      console.log(`  bundle relay.mjs SHA-256: ${plugSha.slice(0, 16)}…（全量见回单）`);
+    } else {
+      console.log("  SKIP cc-plugins 副本缺位（R2① 出 git，直跑不代建——零仓库面副作用口径；build-plugin 后本两锚恢复生效）");
+    }
+    // 桌面产物在库（tracked）：kill-switch 特征串恒锚，不依赖 build-plugin。
+    const desk = readFileSync(deskPath, "utf-8");
+    assert(desk.includes("CCR_PERMISSION_POLICY") && desk.includes("p81-kill-switch"), "desktop 产物（在库）含 kill-switch 特征串（P81-9 改动已合入）");
   }
 
   console.log(`\np9-killswitch: ${pass} passed, ${fail} failed`);
