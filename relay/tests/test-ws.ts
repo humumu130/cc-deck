@@ -82,6 +82,14 @@ const WS_DATA = fileURLToPath(new URL("../data/test-ws-data/", import.meta.url))
 rmSync(WS_DATA, { recursive: true, force: true });
 mkdirSync(WS_DATA, { recursive: true });
 process.env.CCR_DATA_DIR = WS_DATA;
+// [art-pin] artifacts 面钉（DEV-217 第四口闸，DEV-245 根 A 转产）：3.5 板摘要段的
+// COMMAND_ORG_ACTION create 走 org 审计 appendDispatch→artifactsDir()，缺省=
+// ~/.cc-deck/artifacts（生产家）——本机生产数据在场即闸翻回包 error=[test-data-guard]
+//（修前实锤：org fixture 组创建红，非 org fixture 语义红）。体例同 test-fb14 [art-pin]
+const WS_ART = fileURLToPath(new URL("../data/test-ws-artifacts/", import.meta.url));
+rmSync(WS_ART, { recursive: true, force: true });
+mkdirSync(WS_ART, { recursive: true });
+process.env.CCR_ARTIFACTS_DIR = WS_ART;
 delete process.env.CC_DECK_PLUGIN; // 该分支的 dataDir 缺省同样指向 ~/.cc-deck/data
 delete process.env.CCR_PARENT_PID;
 delete process.env.CCR_RELAY_CHILD;

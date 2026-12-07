@@ -106,8 +106,14 @@ try {
   process.env.CCR_STORAGE_READ_MODE = "json"; // 显式钉档（SQLITE-FLIP 后缺省=sqlite，fixture 是 json 形态——缺省读空库；75-R 回归发现的漏网连带面）
   process.env.CCR_DATA_DIR = dataDir;
   process.env.CCR_ORG_DIR = join(root, "org"); // 组织域数据（groups/boards）注入临时目录
+  // [art-pin] artifacts 面钉（DEV-217 第四口闸，DEV-245 根 A 转产）：S1 建组命令审计
+  // appendDispatch→artifactsDir() 缺省=~/.cc-deck/artifacts（生产家）——本机生产数据
+  // 在场即闸翻回包 → gid="" 级联落板红（修前实锤 :135/:156/:162 三点）。wire 段
+  //（:326 起）env 只重钉 DATA/ORG，本钉全程在场。体例同 test-fb14 [art-pin]
+  process.env.CCR_ARTIFACTS_DIR = join(root, "artifacts");
   // fixture 自建 org 目录（projects.json 原子写 tmp 落同目录，缺位=ENOENT 建组假红连坐）
   mkdirSync(join(root, "org"), { recursive: true });
+  mkdirSync(join(root, "artifacts"), { recursive: true });
   process.env.CCR_CLOUD_URL = "";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WATCHDOG_DISABLE = "1";

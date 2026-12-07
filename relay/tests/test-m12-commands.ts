@@ -101,9 +101,17 @@ try {
   // wtpin-followup：WT 根钉扎（C9 段链回合收口→notifyDispatchClosed→收口清锁扫描，
   // 次链同主链每跑触发——不钉则扫机器全局 /private/tmp 兄弟 worktree）
   const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-m12-"));
+  // [art-pin] artifacts 面钉（DEV-217 第四口闸，DEV-245 根 A 转产）：前置建组与
+  // C2-C12 全部 org 命令审计走 appendDispatch→artifactsDir()，缺省=~/.cc-deck/
+  // artifacts（生产家）——本机生产数据在场即闸翻：handleCommand 路径回包 error=
+  // [test-data-guard] 级联假红，C6 直调 orgCommand 不经捕获层则裸抛崩（修前实锤
+  // :133/:207）。文件内 C13 段（:689 起）原有独立 ART 钉不覆盖前段——本钉补主
+  // fixture 腿，C13 段内 prevArt 捕获到本钉、还原回本钉，互不冲突。体例同 test-fb14
+  const ART_MAIN = mkdtempSync(join(tmpdir(), "ccr-art-m12main-"));
   const prevOrg = process.env.CCR_ORG_DIR;
   const prevTitleGen = process.env.CCR_NO_TITLE_GEN;
   const prevWtRoot = process.env.CCR_WT_ROOT;
+  const prevArtMain = process.env.CCR_ARTIFACTS_DIR;
   process.env.CCR_STORAGE_READ_MODE = "json"; // 显式钉档（SQLITE-FLIP 后缺省=sqlite，fixture 是 json 形态——缺省读空库；75-R 回归发现的漏网连带面）
   // W-RATELIMIT429 全局并发帽防噪（缺省 6）：C1-C11 假 factory spawn 的会话恒活，
   // 到 C12 时帽满→值守段的 worker 派单被 queued 零 spawn（created 指针链全乱）——
@@ -112,6 +120,7 @@ try {
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WT_ROOT = WT_ROOT;
+  process.env.CCR_ARTIFACTS_DIR = ART_MAIN;
   try {
     setLightConfirmTrusted(true); // 轻立项信任直通：create 即 active，省决议步
     const cfg: RelayConfig = {
@@ -805,7 +814,10 @@ try {
     else process.env.CCR_NO_TITLE_GEN = prevTitleGen;
     if (prevWtRoot === undefined) delete process.env.CCR_WT_ROOT;
     else process.env.CCR_WT_ROOT = prevWtRoot;
+    if (prevArtMain === undefined) delete process.env.CCR_ARTIFACTS_DIR;
+    else process.env.CCR_ARTIFACTS_DIR = prevArtMain;
     rmSync(WT_ROOT, { recursive: true, force: true }); // wtpin-followup：钉扎根清场（P2-1 同款对称）
+    rmSync(ART_MAIN, { recursive: true, force: true }); // [art-pin] 钉扎根清场（对称）
     rmSync(DATA, { recursive: true, force: true });
     rmSync(CWD, { recursive: true, force: true });
     rmSync(ORG, { recursive: true, force: true });
