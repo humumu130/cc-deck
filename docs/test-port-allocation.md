@@ -139,7 +139,7 @@
 | 8801/8802 | test-settings-ws | matrix | spawn 真 relay 三块之 A/B（startServer 进程退出即释放）；DEV-136 实勘补登 |
 | 8803 | test-settings-ws | matrix | C 块 spawn 真 relay（startServer 进程退出即释放）。原与 test-readonlykill（tmux 腿）同口两绑定者（DEV-136 实勘补登）——DEV-148 迁 readonlykill 去随机段（约定 1），复归一口一套件；boardlife cfg 字面量 8803 不绑定（约定 4，代码注记在案） |
 | 8813 | test-s2b-devwatchdog | matrix | 桥 |
-| 8814 | test-delidem | 无脚本直跑 | |
+| 8814 | test-delidem | matrix | 原行「无脚本直跑」过时——已注册且在 matrix 层（DEV-234 盘点纠行） |
 | 8816 | test-s2b-resume-yield | watch | 桥 |
 | 8819 | bench-s2b-resume | bench | 桥（bench 非套件，登记备查） |
 | 8823 | test-s3-r1-netfail | matrix | S3 链云桥；inject-revive 原此口互撞，DEV-130 迁 8847 |
@@ -148,15 +148,15 @@
 | 8844 | test-clidead | matrix | 原 8799（DEV-130 迁） |
 | 8845 | test-fb14 | 无脚本直跑 | 原 8799（DEV-130 迁） |
 | 8847 | test-inject-revive | watch | 原 8823（DEV-130 迁，与 S3 云桥夜间互撞实锤口）；DEV-232 修锚（bootfast2 三行 runBootScan 锚＋#276 firstRead 接管帧生产序适配）65/65 后注册 npm 腿＋ci.json watch 层 |
-| 8848 | test-t1a-relay-tenant | 无脚本直跑 | 桥；原 8795 与 relfix-s4 互撞（DEV-130 迁） |
+| 8848 | test-t1a-relay-tenant | watch | 桥；原 8795 与 relfix-s4 互撞（DEV-130 迁）；DEV-234 裸件收编入 watch |
 | 8851 | test-account | matrix | 桥；原 8799（DEV-130 迁） |
-| 8871 | test-tauritrust | 无脚本直跑 | xmsg-e2e 原同口第二绑定者（bootPeer 固定口，未登记）；2026-12-02 xmsg-nonce-followup 迁随机带（约定 1）后归 tauritrust 独占 |
+| 8871 | test-tauritrust | watch | xmsg-e2e 原同口第二绑定者（bootPeer 固定口，未登记）；2026-12-02 xmsg-nonce-followup 迁随机带（约定 1）后归 tauritrust 独占；DEV-234 裸件收编入 watch |
 | 8893 | test-artifacts | 无脚本直跑 | |
-| 8896 | test-artifact-view | 无脚本直跑 | |
-| 8897 | test-subfanout | matrix | |
-| 8941 | test-conn-stability | 无脚本直跑 | spawn 真 relay；relayDir 直跑根修毕（2026-12-02 conn-stability-probe-fix：`fileURLToPath(new URL(".."))` 上溯式替换 `/scripts/` 残留正则，原 spawn ENOTDIR 直崩）；就绪/空口断言同批挂探针验身份三层腿（lock pid 活+pgid 自家组／lsof 持口者==lock pid／`/api/relay-name` 应答自家 token——约定 1 / PR #217；两轮对抗实证：竞态假绿窗与 macOS specific+wildcard 双 LISTEN 假绿面均被 token 应答腿封死） |
-| 8942 | test-tauritrust | 无脚本直跑 | 非绑定（约定 4）实证落定——原「是否绑定待修 conn-stability 时一并核」挂起项销项（2026-12-02 conn-stability-probe-fix 复核与 r2 亲核〔互审 A P2〕一致）：全文件唯一「8942」命中＝:1 单号注释 `t-8942b92a`（非口值），实际钉口 CCR_PORT=8871（:41 startServer）——行保留为表成员计数锚 |
-| 18787 | test-m-graceful | 无脚本直跑 | 固定口落在随机带内（port-band-88xx-sweep 互审A P3-2 登记起；行号互审A P3-1 修正）；真绑定=:137 `net.createServer().listen(18787)`（CLI 探活依赖），:76 为 mock 参数值 |
+| 8896 | test-artifact-view | watch | DEV-234 裸件收编入 watch |
+| 8897 | test-subfanout | watch | 原行误标 matrix——实为无脚本裸件（三层皆无），DEV-234 收编入 watch 并纠行 |
+| 8941 | test-conn-stability | matrix | 原行「无脚本直跑」过时——已注册且在 matrix 层（DEV-234 盘点纠行）；spawn 真 relay；relayDir 直跑根修毕（2026-12-02 conn-stability-probe-fix：`fileURLToPath(new URL(".."))` 上溯式替换 `/scripts/` 残留正则，原 spawn ENOTDIR 直崩）；就绪/空口断言同批挂探针验身份三层腿（lock pid 活+pgid 自家组／lsof 持口者==lock pid／`/api/relay-name` 应答自家 token——约定 1 / PR #217；两轮对抗实证：竞态假绿窗与 macOS specific+wildcard 双 LISTEN 假绿面均被 token 应答腿封死） |
+| 8942 | test-tauritrust | watch | 非绑定（约定 4）实证落定——原「是否绑定待修 conn-stability 时一并核」挂起项销项（2026-12-02 conn-stability-probe-fix 复核与 r2 亲核〔互审 A P2〕一致）：全文件唯一「8942」命中＝:1 单号注释 `t-8942b92a`（非口值），实际钉口 CCR_PORT=8871（:41 startServer）——行保留为表成员计数锚；层随 8871 行 DEV-234 收编同步标 watch |
+| 18787 | test-m-graceful | matrix | 原行「无脚本直跑」过时——已注册且在 matrix 层（DEV-234 盘点纠行）；固定口落在随机带内（port-band-88xx-sweep 互审A P3-2 登记起；行号互审A P3-1 修正）；真绑定=:137 `net.createServer().listen(18787)`（CLI 探活依赖），:76 为 mock 参数值 |
 
 表尾注记（零口形态，2026-12-03 stuck-window-branch）：`relay/tests/test-bridge-stuckwindow.ts`
 为**零口**件——不 startServer/spawn 真 relay/无任何 listen（约定 4 之外的第三形态：纯
@@ -165,6 +165,12 @@ cast 直驱 `sweepStuckInputs()`，会话经 `mgr.ensureExternal` 进程内直�
 顶层 2000 互不干扰的前提＝两文件各自进程跑）；运行腿 `npm run test:stuckwindow`
 （scripts＋ci.json matrix 双注册，随反方审查 P1 补——裸文件无注册则 CI/本地 sweep
 永不执行、覆盖休眠）。
+
+零口形态追加（2026-12-07 DEV-234 裸件收编批）：`test-relfix-s1.ts`/`test-relfix-s3.ts`
+同为零口件——进程内 SessionManager+EventBus 集成（无 startServer/listen/spawn），文件内
+`CCR_PORT=8791/8794` 仅为 env 卫生钉（约定 4「非绑定：env 钉」类，不属登记口径）；
+`test-lanip.mjs`/`test-scan-contract.mjs` 纯单测零口。四件均随批注册入 watch
+（`npm run test:relfix-s1` 等），运行腿见 ci.json watch 层。
 
 ## 留单（改不动/待办）
 
