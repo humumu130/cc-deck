@@ -247,7 +247,15 @@
     "test:session-slim": "tsx tests/test-session-slim.ts",
     "test:reviewfindings": "tsx tests/test-reviewfindings.ts",
     "test:w2batcha": "tsx tests/test-w2-batcha.ts",
-    "test:75r-engine-catalog": "env -u CCR_TOKEN -u CCR_ORG_DIR -u CCR_DATA_DIR -u CCR_PORT -u CCR_STUB_MODE tsx tests/test-75r-engine-catalog.ts"
+    "test:75r-engine-catalog": "env -u CCR_TOKEN -u CCR_ORG_DIR -u CCR_DATA_DIR -u CCR_PORT -u CCR_STUB_MODE tsx tests/test-75r-engine-catalog.ts",
+    "test:artifact-view": "../scripts/cc-bare.sh tsx tests/test-artifact-view.ts",
+    "test:t1a-relay-tenant": "../scripts/cc-bare.sh tsx tests/test-t1a-relay-tenant.ts",
+    "test:tauritrust": "../scripts/cc-bare.sh tsx tests/test-tauritrust.ts",
+    "test:relfix-s1": "../scripts/cc-bare.sh tsx tests/test-relfix-s1.ts",
+    "test:relfix-s3": "../scripts/cc-bare.sh tsx tests/test-relfix-s3.ts",
+    "test:subfanout": "../scripts/cc-bare.sh tsx tests/test-subfanout.ts",
+    "test:lanip": "../scripts/cc-bare.sh node tests/test-lanip.mjs",
+    "test:scan-contract": "../scripts/cc-bare.sh node tests/test-scan-contract.mjs"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "latest",
