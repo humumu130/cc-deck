@@ -280,6 +280,11 @@ export interface SessionState {
   external?: boolean;         // true = 用户自开 CLI 会话（hooks 桥接），仅单向可见 + 远程审批
   remote_mode?: boolean;      // external 会话的远程审批开关（默认关）
   cli_pid?: number;           // external 会话的 CLI 进程 pid（终端按键注入用）
+  // DEV-254 收纳来源开关：建卡时一次判定定终身（"orca"/"multica"=第三方客户端，
+  // "cli"=终端 CLI 兜底桶——R1 未知归 CLI）。随 SESSION_CREATED 首帧流经事件流，
+  // 重启回放还原（history.ts reduceHistory）；隐藏集派生判据（isThirdPartyClientSource）。
+  // 与 relay_source（#134 机器维度）语义正交，不共享字段
+  client_source?: string;
   turn_started_at?: number;   // 当前 WORKING 回合起点（状态行计时用）；#291 起随终态（DONE/ERROR）清算——「WORKING ⟔ 活跃 turn」直报判活的主判据
   // M3 结构化输出帧（multica 卷三，2026-10-29 批）：已完成回合计数（onUsage 递增，
   // SESSION_USAGE 帧同源）。仅 Claude 路径接线——未接线引擎缺省 undefined（端上按
@@ -427,6 +432,7 @@ export interface SessionCreatedPayload {
   last_tool_use_at?: number; // #291：新 relay 建卡帧恒带 0（增量面判活不降级）；老端忽略
   engine?: SessionEngine;     // #27 非 claude 引擎随首帧下发（端上徽标数据源）
   provider?: string;
+  client_source?: string;     // DEV-254：收纳来源（orca/multica/cli）——随首帧流经事件流，重启回放还原（engine 同款纪律）
 }
 
 export interface SessionUpdatedPayload {
@@ -605,6 +611,16 @@ export interface SnapshotPayload {
    * 旧 relay——端上额度微条/设置卡降级隐藏（能力位语义，deliverables 同口径）；
    * kind=none 时也下发（pct 全 null，端上按无数据渲染）。 */
   usage_quota?: UsageQuotaPayload | null;
+  /** DEV-254 收纳来源开关态（SNAPSHOT 双出口同源：ws-server 直连 + cloud-client 云
+   * 快照；settingsState/collectSwitches 单口取值）。clients=第三方客户端总闸
+   * （orca/multica），cli=终端 CLI。缺省 true；旧客户端忽略未知键 */
+  collect?: { clients: boolean; cli: boolean };
+  /** DEV-254 第三方隐藏集（现算派生不持久化——开关态即唯一事实源，翻开自动恢复）：
+   * collectClientSessions=false 时存量 external && client_source∈{orca,multica} 的
+   * session_id 全集，端上挪归档分组渲染（W-RETIRED 同款形态，平行载荷不混字段）。
+   * R2 纪律：止步下发面——sessions 照常全量不滤，mgr.snapshot() 内部消费面零扰动。
+   * WAN 手表极简集不带（retired_session_ids 同款） */
+  client_hidden_session_ids?: string[];
 }
 
 // COLLAB_MODE_UPDATED / SNAPSHOT.collab_mode 载荷
@@ -657,6 +673,8 @@ export interface EmployeeHomeSettingsPayload {
   value: string | null;     // 实际家路径（关闭时 null；auto 已展开为绝对路径）
   source: "env" | "file" | "default"; // env=环境变量锁定（UI 只读）
   theme?: "dark" | "light" | null;    // W2-7 主题偏好（borrow-wave2 D4）：null=未表态（各端本地默认）；只携带用户显式选择
+  collect_clients?: boolean;         // DEV-254：第三方客户端收纳开关（SNAPSHOT.collect.clients 同源；SETTINGS_UPDATED/ack 随 settingsState 携带）
+  collect_cli?: boolean;             // DEV-254：终端 CLI 收纳开关（同上）
 }
 
 // 时间线条目（M1 调试台用；压缩/截断后的一行文本，不推原始日志流）
@@ -1553,6 +1571,7 @@ export interface BridgeEvent {
   message?: string;            // Notification
   reason?: string;             // SessionEnd
   cli_pid?: number;            // hook 侧定位的 CLI 进程 pid（祖先解析+按 session_id 缓存）
+  client_hint?: string;        // DEV-254：客户端来源 env 签名（bridge-hook.mjs clientHintFromEnv——"orca"/"multica"；皆无缺省不传=CLI 桶）
 }
 
 // ---------- 命令回执（Relay -> 客户端，确认命令已受理） ----------

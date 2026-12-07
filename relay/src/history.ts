@@ -244,7 +244,7 @@ export function reduceHistory(events: Envelope[]): Map<string, ReplayedSession> 
   for (const e of events) {
     let rs = out.get(e.session_id);
     if (!rs && e.type === "SESSION_CREATED") {
-      const p = e.payload as { cwd: string; initial_prompt: string; model: string; title?: string; external?: boolean; employee?: boolean; employee_home?: string; engine?: SessionEngine; provider?: string; started_at?: number; last_tool_use_at?: number };
+      const p = e.payload as { cwd: string; initial_prompt: string; model: string; title?: string; external?: boolean; employee?: boolean; employee_home?: string; engine?: SessionEngine; provider?: string; started_at?: number; last_tool_use_at?: number; client_source?: string };
       rs = {
         state: {
           session_id: e.session_id,
@@ -279,6 +279,9 @@ export function reduceHistory(events: Envelope[]): Map<string, ReplayedSession> 
       // 走 AgentSession + thread_id，会话静默换引擎）——三角度审查 P1-2 实测缺口
       if (p.engine) rs.state.engine = p.engine;
       if (p.provider) rs.state.engine_provider = p.provider;
+      // DEV-254 收纳来源随首帧回放：不还原 = 重启后第三方卡全部归 CLI，关开关时
+      // 隐藏集漏派生（存量第三方卡误可见）；旧帧缺字段=undefined 归 CLI（R4 备案）
+      if (p.client_source) rs.state.client_source = p.client_source;
       out.set(e.session_id, rs);
       continue;
     }

@@ -255,7 +255,8 @@ async function main() {
     .slice(0, 16);
   if (!onceByKey(dedupKey)) return;
   const cli_pid = await resolveCliPid(session_id);
-  diag(`event=${event} session=${session_id.slice(0, 8)} mode=${j.permission_mode ?? ""} tool=${j.tool_name ?? ""} tu=${j.tool_use_id ? String(j.tool_use_id).slice(0, 12) : "-"} cli_pid=${cli_pid || "-"}`);
+  const client_hint = clientHintFromEnv();
+  diag(`event=${event} session=${session_id.slice(0, 8)} mode=${j.permission_mode ?? ""} tool=${j.tool_name ?? ""} tu=${j.tool_use_id ? String(j.tool_use_id).slice(0, 12) : "-"} cli_pid=${cli_pid || "-"}${client_hint ? ` client=${client_hint}` : ""}`);
   const body = {
     event,
     session_id,
@@ -270,6 +271,8 @@ async function main() {
     message: j.message,
     reason: j.reason,
     cli_pid: cli_pid || undefined,
+    // DEV-254：客户端来源签名（orca/multica；皆无缺省不传——relay 侧归 CLI）
+    ...(client_hint ? { client_hint } : {}),
   };
 
   // PreToolUse 等远程审批（最长 600s，须 < settings.json 里该 hook 的 timeout 620s）。
@@ -361,6 +364,20 @@ async function main() {
       await new Promise((r) => process.stdout.write(JSON.stringify(out), r));
     }
   }
+}
+
+// DEV-254 客户端来源 env 签名分类（纯函数，测试直测）：orca/multica 启动 CLI 时在
+// 子进程 env 留确定性前缀键（1207 本机实测：ORCA_PANE_KEY/ORCA_AGENT_LAUNCH*；
+// MULTICA_TASK_ID/MULTICA_AGENT_NAME 等）——hook 就跑在这个环境里，扫前缀即分类，
+// 不需要进程亲代探测。皆无→undefined（缺省不传=relay 侧归 CLI 桶，R1 宁漏关不
+// 误伤）。relay 侧对偶＝src/client-source.ts classifyClientHint；旧 relay 收到
+// 多余字段天然忽略，版本偏斜窗极小（设计 R3）
+export function clientHintFromEnv(env = process.env) {
+  for (const k of Object.keys(env)) {
+    if (k.startsWith("ORCA_")) return "orca";
+    if (k.startsWith("MULTICA_")) return "multica";
+  }
+  return undefined;
 }
 
 // P0-B（DEV-19）：仅作为脚本直跑时执行主流程（settings.json/插件 hooks.json 均以
