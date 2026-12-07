@@ -32,6 +32,7 @@
     "test:cardlifer2",
     "test:cloud",
     "test:clientsrc",
+    "test:session-src-web",
     "test:s2b-devwatchdog",
     "test:s2b-resume-yield",
     "test:codex",

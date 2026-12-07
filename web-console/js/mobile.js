@@ -618,12 +618,22 @@
         return S && S.retiredIds instanceof Set ? S.retiredIds : new Set();
       };
       let mobileRetiredOpen = false; // 归档组展开账（会话内记忆，mobileProjOpen 同款口径）
+      // DEV-255（DEV-254 web 侧）第三方客户端隐藏集透传：B2 S.clientHiddenIds（SNAPSHOT
+      // client_hidden_session_ids / SETTINGS_UPDATED 端上现算帧维护；null=旧 relay 零过滤——
+      // mobileRetiredIds 同款透传口径）
+      const mobileClientHiddenIds = () => {
+        const api = b2Api();
+        const S = api && api.S;
+        return S && S.clientHiddenIds instanceof Set ? S.clientHiddenIds : new Set();
+      };
+      let mobileClientHiddenOpen = false; // DEV-255：隐藏归档组展开账（会话内记忆，mobileRetiredOpen 同款口径）
       function renderInbox() {
         const list = document.querySelector("#m-inbox [data-mobile-session-list]");
         if (!list) return;
         const leaderIds = mobileLeaderIds();
         const retiredIds = mobileRetiredIds();
-        const sessions = allSessions().filter((s) => !leaderIds.has(s.session_id) && !retiredIds.has(s.session_id)).sort(byPinnedUpdated);
+        const clientHiddenIds = mobileClientHiddenIds(); // DEV-255：第三方隐藏集（retired 同批同口径）
+        const sessions = allSessions().filter((s) => !leaderIds.has(s.session_id) && !retiredIds.has(s.session_id) && !clientHiddenIds.has(s.session_id)).sort(byPinnedUpdated);
         // B18 活跃优先（手机同口径）：顶部「进行中」收全部活跃；闲置按项目分组
         // FB16：手机补折叠机制——闲置组默认折叠、组头可点展开（与桌面 B11 同语言）
         const pend = sessions.filter((s) => s.status === "WORKING" || s.status === "WAITING" || s.status === "ERROR");
@@ -663,6 +673,13 @@
         const retiredMarkup = retiredSessions.length
           ? `<div class="session-group${mobileRetiredOpen ? "" : " collapsed"}" data-session-group="retired"><div class="queue-group" data-retired-toggle role="button" tabindex="0" aria-expanded="${mobileRetiredOpen}" title="展开/收起${retiredLabelM}"><span class="grp-caret">${mobileRetiredOpen ? "▾" : "▸"}</span><span class="grp-ava" aria-hidden="true">${Sret && Sret.retiredEntries ? "席" : "退"}</span><span>${retiredLabelM}${retiredCapM}</span><span class="grp-count" data-session-group-count>${grpIc("users")}${retiredSessions.length}</span></div><div class="grp-body">${retiredSessions.map(mobileCard).join("")}</div></div>`
           : "";
+        // DEV-255 尾部「已隐藏的客户端会话」折叠归档组（桌面 renderMyList 同批同口径：
+        // 默认收起、组头点开展开、历史可查非删除；与 retired 平行不混染）——隐藏卡
+        // 不进进行中/闲置分组（sessions 已滤）
+        const clientHiddenSessions = allSessions().filter((s) => !leaderIds.has(s.session_id) && !retiredIds.has(s.session_id) && clientHiddenIds.has(s.session_id)).sort(byPinnedUpdated);
+        const clientHiddenMarkup = clientHiddenSessions.length
+          ? `<div class="session-group${mobileClientHiddenOpen ? "" : " collapsed"}" data-session-group="client-hidden"><div class="queue-group" data-client-hidden-toggle role="button" tabindex="0" aria-expanded="${mobileClientHiddenOpen}" title="展开/收起已隐藏的客户端会话"><span class="grp-caret">${mobileClientHiddenOpen ? "▾" : "▸"}</span><span class="grp-ava" aria-hidden="true">隐</span><span>已隐藏的客户端会话</span><span class="grp-count" data-session-group-count>${grpIc("users")}${clientHiddenSessions.length}</span></div><div class="grp-body">${clientHiddenSessions.map(mobileCard).join("")}</div></div>`
+          : "";
         const rkM = window.__ccDeck005Reconcile;
         if (rkM) {
           const desired = [];
@@ -675,8 +692,9 @@
             desired.push(["p:" + g, `<div class="session-group${open ? "" : " collapsed"}" data-session-group="project"><div class="queue-group" data-mobile-group-toggle="${esc(g)}" role="button" tabindex="0" aria-expanded="${open}" title="展开/收起该组"><span class="grp-caret">${open ? "▾" : "▸"}</span><span class="grp-ava" aria-hidden="true">${esc(String(g).trim().slice(0, 1) || "团")}</span><span>${esc(g)}</span><span class="grp-count" data-session-group-count>${grpIc("users")}${items.length}${wN ? ` ${grpIc("activity", true)}${wN}` : ""}</span></div><div class="grp-body">${items.map(mobileCard).join("")}</div></div>`]);
           });
           if (retiredMarkup) desired.push(["retired", retiredMarkup]);
+          if (clientHiddenMarkup) desired.push(["client-hidden", clientHiddenMarkup]); // DEV-255：隐藏归档组（rk keyed 身份粒度，未变组零触碰）
           rkM(list, desired);
-        } else list.innerHTML = activeMarkup + otherMarkup + retiredMarkup;
+        } else list.innerHTML = activeMarkup + otherMarkup + retiredMarkup + clientHiddenMarkup;
         const act = sessions.filter(needAction).length;
         const work = sessions.filter((s) => s.status === "WORKING").length;
         const done = sessions.filter((s) => s.status === "DONE").length;
@@ -925,6 +943,12 @@
         const rGrp = target.closest("[data-retired-toggle]"); // [W-RETIRED] 手机归档组折叠/展开（桌面同批同口径）
         if (rGrp) {
           mobileRetiredOpen = !mobileRetiredOpen;
+          renderInbox();
+          return;
+        }
+        const cGrp = target.closest("[data-client-hidden-toggle]"); // DEV-255：第三方客户端隐藏归档组（retired 同批同口径）
+        if (cGrp) {
+          mobileClientHiddenOpen = !mobileClientHiddenOpen;
           renderInbox();
           return;
         }
