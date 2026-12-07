@@ -50,6 +50,11 @@ export const PERMISSION_AUDIT_TABLES = ["permission_audit"] as const;
  * device_trust 一表」；pubkey 钉扎/租户域/首联确认/吊销四态，与 org 实体表族隔离单独列）。 */
 export const DEVICE_TRUST_TABLES = ["device_trust", "device_admin_state"] as const; // CONNV4C1：+管理态表（冷却/忽略——与互信表同库同域清单）
 
+/** v14 org 重灌 intent 台账表名清单（org_resync_pending，DEV-277 orgckpt-P2）：跨重启持久
+ * intent 载体——写口推 ck 前同事务落标、boot 冷路径见标补刀后清标。非冻结件 15 表实体面，
+ * intent 台账族，单独列（勿入 STORAGE_TABLES：v1 切片不建此表，15 表等值断言会红）。 */
+export const ORG_RESYNC_TABLES = ["org_resync_pending"] as const;
+
 // v1 基线 DDL——与冻结件 §2 逐字对齐（含引号写法 "group"）。
 const BASELINE_15_TABLES_DDL = `
 CREATE TABLE project (

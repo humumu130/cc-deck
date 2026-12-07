@@ -405,7 +405,9 @@ function markOrgResyncPending(port: StoragePort, orgDir: string): void {
 }
 
 function orgResyncIntentMarked(port: StoragePort, orgDir: string): boolean {
-  return port.query<{ n: number }>("SELECT COUNT(*) AS n FROM org_resync_pending WHERE org_dir = ?", [orgDir])[0]?.n !== 0;
+  // COUNT 按主键过滤恒返一行、n∈{0,1}——用 === 1 精判（空结果不可能形态不误判为有标，
+  // 误判一次=无害 forceRescan 补刀，收紧后彻底归零）。
+  return port.query<{ n: number }>("SELECT COUNT(*) AS n FROM org_resync_pending WHERE org_dir = ?", [orgDir])[0]?.n === 1;
 }
 
 function clearOrgResyncPending(port: StoragePort, orgDir: string): void {

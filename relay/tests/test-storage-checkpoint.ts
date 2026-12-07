@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSqlitePort } from "../src/storage/sqlite.js";
 import { runMigrations } from "../src/storage/migrator.js";
-import { migrations, STORAGE_TABLES, IMPORT_LEDGER_TABLES, PERMISSION_AUDIT_TABLES, DEVICE_TRUST_TABLES } from "../src/storage/schema.js";
+import { migrations, STORAGE_TABLES, IMPORT_LEDGER_TABLES, PERMISSION_AUDIT_TABLES, DEVICE_TRUST_TABLES, ORG_RESYNC_TABLES } from "../src/storage/schema.js";
 import { writeCheckpoint, readCheckpoint, type CheckpointKey } from "../src/storage/checkpoint.js";
 import { appendLoss, listLoss, EXCERPT_MAX, type LossRecord } from "../src/storage/loss-report.js";
 
@@ -55,9 +55,9 @@ const wantApplied = JSON.stringify(migrations.map((m) => m.version));
 assert(r1.from === 0 && r1.to === migrations[migrations.length - 1]!.version && JSON.stringify(r1.applied) === wantApplied, `fresh 库一次执行全量迁移（applied=${wantApplied}）`);
 assert(versionOf(port) === migrations[migrations.length - 1]!.version, `user_version=${migrations[migrations.length - 1]!.version}`);
 const tables = port.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").map((r) => r.name);
-const wantTables = [...STORAGE_TABLES, ...IMPORT_LEDGER_TABLES, ...PERMISSION_AUDIT_TABLES, ...DEVICE_TRUST_TABLES];
-assert(tables.length === wantTables.length, `${wantTables.length} 表全数落地（15 基线 + 2 导入台账 + 1 权限审计 + 1 设备互信，实测 ${tables.length}）`);
-assert(wantTables.slice().sort().join() === [...tables].sort().join(), "表名清单 = 冻结件 15 表 ∪ 导入台账 2 表 ∪ 权限审计 1 表 ∪ 设备互信 1 表");
+const wantTables = [...STORAGE_TABLES, ...IMPORT_LEDGER_TABLES, ...PERMISSION_AUDIT_TABLES, ...DEVICE_TRUST_TABLES, ...ORG_RESYNC_TABLES];
+assert(tables.length === wantTables.length, `${wantTables.length} 表全数落地（15 基线 + 2 导入台账 + 1 权限审计 + 2 设备互信 + 1 org 重灌 intent 台账，实测 ${tables.length}）`);
+assert(wantTables.slice().sort().join() === [...tables].sort().join(), "表名清单 = 冻结件 15 表 ∪ 导入台账 2 表 ∪ 权限审计 1 表 ∪ 设备互信 2 表 ∪ org 重灌 intent 1 表");
 assert(
   port.query<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('import_checkpoint','import_loss')")[0]?.n === 2,
   "import_checkpoint + import_loss 两表在",
