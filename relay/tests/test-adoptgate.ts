@@ -112,6 +112,7 @@ section("\nS2 adoptEngineProfiles 真链（伪造 codex rollout 三样本）");
 
   const { DATA, cfg, bus, mgr } = mkManager("s2");
   const bridge = new Bridge(bus, mgr, { gateTools: new Set(), hasClients: () => false, dataDir: DATA });
+  bridge.runBootScan(); // bootfast2（#21）：扫描族迁出构造器→boot 锚改显式调（原构造器隐式跑——DEV-232 inject-revive 同款锚）
   void bridge;
   assert(mgr.getExternal("ext-codex-fresh111111111") !== undefined && mgr.getExternal("ext-codex-fresh111111111") !== null, "新转录（1h）建卡");
   assert(mgr.getExternal("ext-codex-old2222222222") === undefined, "老转录（6d）boot 不建卡（#275R 主闸）");
@@ -133,7 +134,8 @@ section("\nS2 adoptEngineProfiles 真链（伪造 codex rollout 三样本）");
     mk2("rollout-pinsbx.jsonl", new Date(now2 - 600_000).toISOString(), "pinsbx5555555", "/tmp/.tmp-test/x");
     const { DATA: D2, cfg: c2, bus: b2, mgr: m2 } = mkManager("s2b");
     writeFileSync(join(D2, "pinned-sessions.json"), JSON.stringify(["ext-codex-pinned44444444", "ext-codex-pinsbx5555555"]));
-    void new Bridge(b2, m2, { gateTools: new Set(), hasClients: () => false, dataDir: D2 });
+    const bridge2 = new Bridge(b2, m2, { gateTools: new Set(), hasClients: () => false, dataDir: D2 });
+    bridge2.runBootScan(); // bootfast2（#21）：置顶豁免断言同锚——构造器零扫描后 boot 收编须显式触发
     void c2;
     assert(m2.getExternal("ext-codex-pinned44444444") !== undefined && m2.getExternal("ext-codex-pinned44444444") !== null, "置顶豁免：老转录但置顶清单命中 → 照收（压缩丢卡可恢复）");
     assert(m2.getExternal("ext-codex-pinsbx5555555") === undefined, "沙盒 cwd 即使置顶也不豁免（.tmp- 绝对护栏）");
