@@ -118,7 +118,9 @@ section("S1 分类判定（表驱动）");
   // cwd 启发（classifyClientByCwd）——R1：只认 multica 确定性前缀
   ok(classifyClientByCwd(MULTICA_CWD, THOME) === "multica", "~/multica_workspaces/ 前缀 → multica");
   ok(classifyClientByCwd(join(THOME, "multica_workspaces"), THOME) === "multica", "~/multica_workspaces（裸根）→ multica");
-  ok(classifyClientByCwd(join(THOME, "multica_workspacesx", "p"), THOME) === "cli", "前缀词边界（multica_workspacesx ≠ multica_workspaces）");
+  ok(classifyClientByCwd(join(THOME, "multica_workspaces_desktop-x", "p"), THOME) === "multica", "~/multica_workspaces_<host>/ suffixed 族 → multica（F1 修）");
+  ok(classifyClientByCwd(join(THOME, "multica_workspaces_host-x"), THOME) === "multica", "~/multica_workspaces_<host>（suffixed 裸根）→ multica（F1 修）");
+  ok(classifyClientByCwd(join(THOME, "multica_workspacesx", "p"), THOME) === "cli", "stem 词边界（后继 ∉ {\"\", \"/\", \"_\"} → 拒，multica_workspacesx）");
   ok(classifyClientByCwd("/private/tmp/multica-task-abc123", THOME) === "multica", "/private/tmp/multica-task-* → multica");
   ok(classifyClientByCwd("/tmp/multica-task-x", THOME) === "multica", "/tmp（无 private 段）multica-task-* → multica");
   ok(classifyClientByCwd("/tmp/multica-other", THOME) === "cli", "tmp 下非 multica-task- 段 → cli");

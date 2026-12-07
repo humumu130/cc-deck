@@ -23,16 +23,21 @@ export function classifyClientHint(hint: string | undefined | null): ClientSourc
 
 /**
  * cwd 启发分类（孤儿扫描②/引擎档案扫描③两路，hook 失效或非 Claude 引擎时 env 签名
- * 不可得，只剩 cwd）：只认 multica 确定性前缀——`~/multica_workspaces/` 与
- * `/tmp|/private/tmp/multica-task-*`（设计 §二本机普查实证）；Windows 反斜杠归一。
- * orca 无确定性 cwd 特征，此处恒归 "cli"（R1 备案盲区）。
+ * 不可得，只剩 cwd）：只认 multica 确定性前缀——`~/multica_workspaces` stem（后继
+ * ∈ {"", "/", "_"}：裸根/裸根下/`multica_workspaces_<host>` suffixed 族，设计 §二
+ * 原只记裸前缀系漏记，反方审查 F1 修）与 `/tmp|/private/tmp/multica-task-*`；
+ * Windows 反斜杠归一。orca 无确定性 cwd 特征，此处恒归 "cli"（R1 备案盲区）。
  * home 参数可注入（测试确定性），缺省 os.homedir()（POSIX 随 $HOME 走）。
  */
 export function classifyClientByCwd(cwd: string | undefined | null, home: string = homedir()): ClientSourceClass {
   if (!cwd) return "cli";
   const norm = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
   const h = home.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (h && (norm === `${h}/multica_workspaces` || norm.startsWith(`${h}/multica_workspaces/`))) return "multica";
+  // stem 化（F1）：`_` 后继腿收纳 suffixed 布局 `~/multica_workspaces_<host>/`（本机
+  // 普查 285/595 转录目录＋全部活跃 squad 会话所在），`multica_workspacesx` 等仍拒。
+  const stem = h ? `${h}/multica_workspaces` : null;
+  const rest = stem !== null && norm.startsWith(stem) ? norm.slice(stem.length) : null;
+  if (rest !== null && (rest === "" || rest[0] === "/" || rest[0] === "_")) return "multica";
   if (/^\/(private\/)?tmp\/multica-task-/.test(norm)) return "multica";
   return "cli";
 }
