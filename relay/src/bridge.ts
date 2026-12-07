@@ -383,6 +383,7 @@ export class Bridge {
     if (sft) { clearTimeout(sft); this.stuckFailTimers.delete(id); }
     const set_ = this.submitEnterTimers.get(id);
     if (set_) { clearTimeout(set_); this.submitEnterTimers.delete(id); }
+    this.submitEnterRearms.delete(id); // DEV-225：重挂封顶账随会话清场（16b 零 delete 泄漏纪律）
   }
   private turnStart = new Map<string, number>();  // ext session_id -> 本回合开始时间
   private inputQueue = new Map<string, QueuedInput[]>(); // ext session_id -> 排队中的输入（忙时攒，回合结束注入；W-INJECT 起落盘防丢）
@@ -2606,6 +2607,15 @@ export class Bridge {
   }
   private injectProbeRearms = new Map<string, number>();
 
+  // DEV-225（DEV-210 审查 P3-1）：scheduleSubmitEnter 两处重挂（guarding-conflict/
+  // aborted-defer）的共享封顶账——两环同会话同链路、同一类瞬态（守门/flush 在途），
+  // 异常挂死（守门永在途/abort 条件永真）下均可无限自旋，共享一本保证总自旋预算
+  // 有界（各持一本=两环交替时双倍预算，无行为收益）。20 次对齐 probe 闸口径
+  //（injectProbeRearms :2554，同 250ms 级重挂节拍）；账本随晋升（resetStuckWatch，
+  // episode 终结）与会话清场（forget）清零——新消息直调不重置：未晋升续单=会话仍处
+  // 病态，第二单不再享自旋预算、径直交看门狗，与 probe 账本口径一致
+  private submitEnterRearms = new Map<string, number>();
+
   private scheduleSubmitEnter(sessionId: string, pid: number, text: string, sentAt: number, round = 0): void {
     const prev = this.submitEnterTimers.get(sessionId);
     if (prev) clearTimeout(prev);
@@ -2619,7 +2629,10 @@ export class Bridge {
       if (this.stuckGuarding.has(sessionId)) {
         // 守门在途（验证链/看门狗抢先）：不再整轮丢弃——250ms 后重挂（P0 前这里是裸 return，
         // 快路径被静默丢给慢层=20s 长尾的帮凶之一）
-        console.log(`[submit] guarding-conflict, re-arm sid=${sessionId.slice(0, 14)} +250ms`);
+        // DEV-225：重挂前过封顶闸（P3-1）——到顶即收手交回看门狗慢层，防守门永在途挂死自旋
+        const n = this.submitEnterRearmBudget(sessionId, "guarding-conflict");
+        if (n === null) return;
+        console.log(`[submit] guarding-conflict, re-arm sid=${sessionId.slice(0, 14)} +250ms (${n}/20)`);
         this.scheduleSubmitEnter(sessionId, pid, text, sentAt, round);
         return;
       }
@@ -2697,7 +2710,11 @@ export class Bridge {
           // 按 guarding-conflict 同款 +250ms 重挂，等瞬态过去再走真判定；WAITING/
           // 晋升/pid 换代由重挂定时器顶部的既有闸自然收口
           if (v.kind === "aborted") {
-            console.log(`[submit] aborted-defer, re-arm sid=${sessionId.slice(0, 14)} +250ms`);
+            // DEV-225：同款封顶闸（P3-1）——abort 条件永真（flushing 永在途等挂死形态）
+            // 下本环同样无限自旋；与 guarding-conflict 共享一本账（见 submitEnterRearms 注释）
+            const n = this.submitEnterRearmBudget(sessionId, "aborted-defer");
+            if (n === null) return;
+            console.log(`[submit] aborted-defer, re-arm sid=${sessionId.slice(0, 14)} +250ms (${n}/20)`);
             this.scheduleSubmitEnter(sessionId, pid, text, sentAt, round);
             return;
           }
@@ -2706,6 +2723,20 @@ export class Bridge {
     }, round === 0 ? 300 : 250);
     t.unref?.();
     this.submitEnterTimers.set(sessionId, t);
+  }
+
+  // DEV-225（P3-1）：submit-enter 重挂预算闸——guarding-conflict/aborted-defer 两处
+  // 重挂共用（probe injectProbeRearms 同款习语）。返回本次账值（1..20）；到顶 log 一笔
+  // 交回看门狗慢层后返回 null，调用方即刻收手不再重挂。不盲发不误发：快路径放弃后
+  // 滞留消息仍有看门狗 sweep + 起跑探针两层兜底
+  private submitEnterRearmBudget(sessionId: string, why: string): number | null {
+    const rearms = (this.submitEnterRearms.get(sessionId) ?? 0) + 1;
+    if (rearms > 20) {
+      console.log(`[submit] rearm cap hit (${why}) sid=${sessionId.slice(0, 14)} 20/20 — 交回看门狗慢层（防挂死，同 probe 闸）`);
+      return null;
+    }
+    this.submitEnterRearms.set(sessionId, rearms);
+    return rearms;
   }
 
   // W-INJECT：注入失败的重新分诊。旧行为=清定位 + 弃光队列 + 清光 pending（消息蒸发，
@@ -4448,6 +4479,7 @@ export class Bridge {
     const probe = this.injectProbeTimers.get(sessionId);
     if (probe) { clearTimeout(probe); this.injectProbeTimers.delete(sessionId); }
     this.injectProbeRearms.delete(sessionId);
+    this.submitEnterRearms.delete(sessionId); // DEV-225：晋升=episode 终结，重挂预算重置（同 probe 账口径）
     this.injectFails.delete(sessionId); // W-INJECT：晋升=链路证活，重投上限闸归零
     this.injectFailNoted.delete(sessionId); // W-INJDEGRADE：失败横幅周期终结
   }
