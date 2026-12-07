@@ -981,6 +981,10 @@ export class CloudClient {
         // ——端上会话列表默认隐藏/归档分组；sessions 照常全量下发不滤（历史可查）
         retired_session_ids: this.mgr.retiredMemberSids(),
         retired_entries: this.mgr.retiredMemberEntries(), // [W-SEAT-SEMANTICS] 富化双载（云通道同步带成因）
+        // DEV-254 收纳来源开关（与 ws-server 直连快照同源同步，#117 教训——云桥手机
+        // 同享开关态与隐藏集；R2：sessions 照常全量不滤，隐藏集止步下发面）
+        collect: this.mgr.collectSwitches(),
+        client_hidden_session_ids: this.mgr.clientHiddenSessionIds(),
         // M13-2 v2 投影协议能力位（与 ws-server 直连快照同源同步，#117 教训——云桥
         // 手机与 LAN 端同判五态渲染/delta merge 分支；WAN 极简集不带）
         // P81-9 kill-switch off：permission 摘要停发（与 ws-server 直连快照同源同步，

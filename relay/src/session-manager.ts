@@ -108,6 +108,7 @@ import { getWakeupService } from "./wakeup-api.js";
 // M12-7 验收回写读面（acceptance.ts 零依赖本文件，无环）：收单判定+单读+待填汇总+目录锚
 import { acceptanceClosure, acceptanceDir, listAcceptances, loadAcceptance } from "./acceptance.js";
 import { readPluginConfig, listWorkerPluginPaths } from "./plugin-config.js";
+import { isThirdPartyClientSource } from "./client-source.js"; // DEV-254 隐藏集派生判据
 import { devId } from "./e2e.js";
 import { createPairingCommands, peerKind } from "./commands/pairing-commands.js"; // W-SPLIT-S3R2c：配对域 mixin（peerKind 随迁单源）
 import { createSessionCommands } from "./commands/session-commands.js"; // W-SPLIT-S3a：session CRUD 域 mixin
@@ -1288,10 +1289,34 @@ export class SessionManager {
 
   // SNAPSHOT.settings / SETTINGS_UPDATED / ack.data 三口同源（#117 教训：两处快照组装
   // 单口取值）——employeeHome 三层合成 + W2-7 theme 文件层（null=未表态也下发，端上以
-  // 键存在性判能力、以值判态）
+  // 键存在性判能力、以值判态）+ DEV-254 收纳来源双键（config.json 单一事实源）
   private settingsState(): EmployeeHomeSettingsPayload {
     const st = resolveEmployeeHome(this.cfg.dataDir);
-    return { employee_home: st.enabled, value: st.value, source: st.source, theme: readThemePreference(this.cfg.dataDir) };
+    const pc = readPluginConfig();
+    return { employee_home: st.enabled, value: st.value, source: st.source, theme: readThemePreference(this.cfg.dataDir), collect_clients: pc.collectClientSessions, collect_cli: pc.collectCliSessions };
+  }
+
+  /** DEV-254 收纳来源开关态（SNAPSHOT.collect 双出口同源单口：ws-server 直连快照 +
+   * cloud-client 云快照；settingsState 兄弟键，config.json 现算不缓存）。 */
+  collectSwitches(): { clients: boolean; cli: boolean } {
+    const pc = readPluginConfig();
+    return { clients: pc.collectClientSessions, cli: pc.collectCliSessions };
+  }
+
+  /** DEV-254 第三方隐藏集（下发面专用）：collectClientSessions=false 时存量
+   * external && client_source∈{orca,multica} 的 session_id 全集。现算派生不持久化
+   * ——开关态即唯一事实源，翻开自动恢复。R2 纪律：止步于此（SNAPSHOT 组装与
+   * SETTINGS_UPDATED 消费面）——mgr.snapshot() 内部消费面（板投影/org 路由/值守
+   * feed/存活自愈）零扰动，sessions 照常全量不滤（W-RETIRED 同款；不复用
+   * retired_session_ids 字段——编制退休语义两义不混染）。 */
+  clientHiddenSessionIds(): string[] {
+    if (readPluginConfig().collectClientSessions) return [];
+    const out: string[] = [];
+    for (const s of this.sessions.values()) {
+      if (!s.state.external) continue;
+      if (isThirdPartyClientSource(s.state.client_source)) out.push(s.state.session_id);
+    }
+    return out;
   }
 
   // #272 源名称改名（hostname 默认过长如 huanglin）：relay-name 文件唯一事实源，
@@ -2581,7 +2606,7 @@ export class SessionManager {
 
   // 不存在则注册外部会话（bridge.ts 调用）；startedAt：真实起点（孤儿收养时取自
   // transcript 首条时间戳，#321——否则收养时刻会冒充会话时长起点，老会话显示 55s）
-  ensureExternal(id: string, cwd: string, prompt: string, cliSessionId = "", startedAt = 0, opts?: { engine?: SessionEngine; model?: string; provider?: string; /** #271：新卡真实最后活动时刻（转录 profile.updatedAt）——缺省 now；不带则 boot 收编的久休会话被洗成启动时刻 */ updatedAt?: number }): SessionState {
+  ensureExternal(id: string, cwd: string, prompt: string, cliSessionId = "", startedAt = 0, opts?: { engine?: SessionEngine; model?: string; provider?: string; /** #271：新卡真实最后活动时刻（转录 profile.updatedAt）——缺省 now；不带则 boot 收编的久休会话被洗成启动时刻 */ updatedAt?: number; /** DEV-254：收纳来源（orca/multica/cli）——建卡时一次判定定终身，随 SESSION_CREATED 首帧持久化（重启回放还原）；existing 分支不改判（同一会话不中途换爹） */ client_source?: string }): SessionState {
     const existing = this.sessions.get(id);
     if (existing) {
       // Relay 重启后 adopt 为 historical 的外部会话：真实 hook 事件回来了，恢复可操作
@@ -2620,6 +2645,7 @@ export class SessionManager {
       last_tool_use_at: 0, // #291：0=从未有工具活动——hook 心跳/唤醒消息不刷此键，「接单未开工」可判（undefined 才是老 relay 降级档）
       ...(opts?.engine ? { engine: opts.engine } : {}),
       ...(opts?.provider ? { engine_provider: opts.provider } : {}),
+      ...(opts?.client_source ? { client_source: opts.client_source } : {}), // DEV-254：建卡定终身（含 "cli" 显式落卡——二期来源徽标可分辨新 relay 卡）
     };
     // 手动命名回放（readTitleOverrides）：重启前的 rename 跨重启保留
     const ov = this.titleOverrides[id];
@@ -2643,6 +2669,7 @@ export class SessionManager {
       last_tool_use_at: 0, // #291 审查 B-P1-1：增量建卡即带键——否则端上 undefined 走老 relay 降级档，长连接面板看新 spawn worker 判活失守（SNAPSHOT 面正确增量面失守）
       ...(state.engine ? { engine: state.engine } : {}),
       ...(state.engine_provider ? { provider: state.engine_provider } : {}),
+      ...(state.client_source ? { client_source: state.client_source } : {}), // DEV-254：随首帧流经事件流，重启回放还原（engine 同款纪律）
     });
     enqueueDirOriginProbe(cwd); // W-AGGREGATE-V2 刀1：入编边沿只入队零子进程（探测延迟到 patrol 扫描拍）
     return state;

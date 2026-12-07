@@ -16,4 +16,6 @@ declare module "*/bridge-hook.mjs" {
     lastWriteAt: number;
   };
   export function shouldWriteState(prev: unknown, next: Record<string, unknown>): boolean;
+  /** DEV-254：客户端来源 env 签名分类（ORCA_*→"orca"，MULTICA_*→"multica"，皆无→undefined） */
+  export function clientHintFromEnv(env?: Record<string, string | undefined>): string | undefined;
 }
