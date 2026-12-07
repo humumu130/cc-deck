@@ -95,8 +95,11 @@ function countAll(port: StoragePort): OrgImportCounts {
  * 组织域导入：orgDir JSON 事实源快照同步进五表。幂等——同源同版本重跑走 checkpoint 快进；
  * 任一源变化/失效→全域清空重灌（orgDir 是五表唯一生产者，域清=「清该源已导入行」的语义等价
  * 强实现：覆盖组删除/成员退出等一切删除面，无残留）。port 事务边界内聚本函数。
+ * forceRescan（orgckpt-P0/DEV-268）：跳过三源 checkpoint 快进、无条件重扫重灌——org 源写面
+ * 在推进 ck（防 orgRescanPending 级联窗）后行落库补齐用：快进口对写面新写的文件恒命中
+ * （这正是 P0 病根），必须强制重扫才能把新行灌进五表。
  */
-export function importOrg(port: StoragePort, orgDir: string, opts?: { schemaVersion?: number }): OrgImportResult {
+export function importOrg(port: StoragePort, orgDir: string, opts?: { schemaVersion?: number; forceRescan?: boolean }): OrgImportResult {
   const schemaVersion = opts?.schemaVersion ?? ORG_IMPORT_SCHEMA_VERSION;
   const sources = [
     observe(join(orgDir, "org.json"), "org.json"),
@@ -104,7 +107,7 @@ export function importOrg(port: StoragePort, orgDir: string, opts?: { schemaVers
     observe(join(orgDir, "confirms.json"), "confirms.json"),
   ];
   const current = (s: ObservedSource) => ({ mtimeMs: s.mtimeMs, mtimeNs: s.mtimeNs, lineCount: s.lineCount, schemaVersion });
-  const allValid = sources.every((s) => readCheckpoint(port, s.file, current(s)) !== null);
+  const allValid = !opts?.forceRescan && sources.every((s) => readCheckpoint(port, s.file, current(s)) !== null);
 
   if (allValid) {
     // loss 计数走 COUNT 下推（STAT-SHORTCUT）：listLoss 全表捞行再 filter 在 loss 表大时
@@ -335,6 +338,12 @@ export function importOrg(port: StoragePort, orgDir: string, opts?: { schemaVers
   // ---------- 落库（单事务：域清→重灌→loss→checkpoint） ----------
   port.begin();
   try {
+    // orgckpt-P0（DEV-268）：域清→重灌同事务内 defer 外键——下游表（task/dispatch/session/
+    // lesson/artifact 等的 group_id/project FK）在册时裸 DELETE "group" 立即 FK violation
+    // （此前仅靠 importAllForShadow 级联先清下游保平安，导入器单飞=炸）。defer 后同事务
+    // 删+重插同 id 的常规写面重灌安全；真删除形态（组从源消失+下游仍引用）在 commit 时仍
+    // 被 FK 拦下上抛——调用方（写面重灌）回落「作废 ck→失配重扫级联」自愈（下游先清再重灌）。
+    port.exec("PRAGMA defer_foreign_keys = ON");
     // 清域（子表先于父表；orgDir 是五表唯一生产者，域清=清该源已导入行）+ 清三源旧 loss
     port.exec("DELETE FROM group_member");
     port.exec("DELETE FROM org_confirm");

@@ -24,7 +24,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isDataDirIsolated } from "../config.js";
-import { currentReadMode, ensureStore, ensureStoreQuiet, resolveDirs, type ReadModeDirs } from "./read-mode.js";
+import { currentReadMode, ensureStore, ensureStoreQuiet, resolveDirs, resyncOrgDomainsAfterCommit, type ReadModeDirs } from "./read-mode.js";
 
 /** 写口 dir 参数（org 目录）→ ReadModeDirs：dataDir/tasksDir 走 resolveDirs 缺省。
  * orgDir 缺省解析**必须**与 org.ts orgDir() 同口径（A 路审查 P2-4：read-mode 的
@@ -105,6 +105,12 @@ export function withStorageTx<T>(dirsOverride: Partial<ReadModeDirs> | undefined
   } finally {
     txDepth = Math.max(0, txDepth - 1);
   }
+  // orgckpt-P0（DEV-268）：org 源写口 commit 后同步重灌 org 域——写面 ck 推进（防
+  // orgRescanPending 级联窗）只管失配面，行落库在此补齐（五表唯一写者=导入器；不补=写面
+  // 新行对 sqlite 投影永久不可见，bootfast3 刀 A 越权半边）。锁外同步执行（org 五表小、
+  // 毫秒级；importOrg 自持事务，commit 后无嵌套）；失败不炸写口（resync 内部已回落
+  // 失配重扫级联自愈）。空集零成本——高频通知写口同经此路径，Set 查空即回。
+  try { resyncOrgDomainsAfterCommit(); } catch { /* 消费口自带逐条容错，双保险 */ }
   // 导入追赶（锁外）：把刚写的文件态灌库，读面（sqlite 投影）立即可见。失败不炸
   // 调用方（文件账已成功=降级安全；读前触发会在下次读时兜底追赶）。
   // #292-B3 B-P1-3：deferredSync=true 追赶转 setImmediate——高频域（notifications
