@@ -107,6 +107,8 @@
                   _leaderIdBySource: {}, // UI 反馈批 1029 件B：{lan:"<sid>", cloud:"<sid>"} 每源最新锚 id 记账（快照到达时按 evSource 换记，缺席字段=清该源——旧 relay）
                   retiredIds: null, // [W-RETIRED]：SNAPSHOT.retired_session_ids（Set|null；null=旧 relay 零过滤兼容）——退休成员会话默认隐藏沉「已退休成员」归档组（编制退休≠会话删除，历史可查）
                   retiredEntries: null, // [W-SEAT-SEMANTICS]：SNAPSHOT.retired_entries 富化面（Map sid→{cause,since,detail}|null；null=旧 relay 回落泛词组名「已退休成员」，在场=组名改「离席成员」+成因三拆副标签）
+                  collect: undefined, // DEV-255（DEV-254 web 侧）：SNAPSHOT.collect 收纳来源开关态 {clients,cli}（undefined=旧 relay 无开关面）；SETTINGS_UPDATED 双键帧维护（onSettingsUpdated）
+                  clientHiddenIds: null, // DEV-255：SNAPSHOT.client_hidden_session_ids 第三方隐藏集（Set|null；null=旧 relay 零过滤——retiredIds 同款口径）。开关态即唯一事实源（relay 现算派生不持久化，翻开自动恢复）
                   userPinnedBottom: true, scrollKeep: new Map(), scrollLock: false, // 件十九/二十滚动状态机 v3：用户贴底态 + 每会话 {top,bottom} 记录 + 程序写轻锁
                   newBelow: 0, _chipSid: "", _convGrowAt: 0, // W-SCROLLFIX：离底期新消息计数（跟随门没滚时才计——判据同源）+ chip 会话粒度 + 渲染窗外变高度补偿时间戳
                   tabChatMemo: null, // #124 tab 往返滚动保持：离开对话 tab 瞬间的 {sid, top, bottom} 真值（捕获阶段记，防 display:none clamp 污染）；切回对话 tab 恢复后即清
@@ -739,6 +741,7 @@
                       renderMyList();
                       break;
                     }
+                    case "SETTINGS_UPDATED": onSettingsUpdated(m.payload); break; // DEV-255（DEV-254 web 侧）：收纳来源双键实时跟随（开关态更新→隐藏集现算→列表归档即时进出，不等技术重连）
                     case "SESSION_CREATED": onSessionCreated(sid, m.payload, evSource); break; // #110：帧通道随行（建卡打源标的锚）
                     case "SESSION_UPDATED": onSessionUpdated(sid, m.payload); break;
                     case "SESSION_HEARTBEAT": onHeartbeat(sid, m.payload); break;
@@ -840,6 +843,8 @@
                   S.leaderSessionId = typeof p.leader_session_id === "string" ? p.leader_session_id : ""; // #240：锚 id（缺席重置空串——旧 relay/换源不残留陈旧锚 id 误滤）
                   S.retiredIds = Array.isArray(p.retired_session_ids) ? new Set(p.retired_session_ids.filter((x) => typeof x === "string")) : null; // [W-RETIRED]：退休名单（缺席=旧 relay 零过滤；快照覆盖=leaderSessionId 同款换源口径）
                   S.retiredEntries = Array.isArray(p.retired_entries) ? new Map(p.retired_entries.filter((e) => e && typeof e.session_id === "string").map((e) => [e.session_id, e])) : null; // [W-SEAT-SEMANTICS]：成因富化面（缺席=旧 relay；换源覆盖同 retiredIds 口径）
+                  S.collect = (p.collect && typeof p.collect.clients === "boolean" && typeof p.collect.cli === "boolean") ? { clients: p.collect.clients, cli: p.collect.cli } : undefined; // DEV-255：开关态锚定（SNAPSHOT.collect 双出口同源；缺席=旧 relay undefined——端上零动作）
+                  S.clientHiddenIds = Array.isArray(p.client_hidden_session_ids) ? new Set(p.client_hidden_session_ids.filter((x) => typeof x === "string")) : null; // DEV-255：隐藏集随快照（缺席=旧 relay 零过滤；换源覆盖=retiredIds 同口径）
                   S.homedir = p.homedir || ""; S.platform = p.platform || "";
                   S.usageQuota = (p.usage_quota && typeof p.usage_quota === "object") ? p.usage_quota : null; // W2-1（DEV-71）：额度快照锚定（null=总闸关/旧 relay——微条隐藏；QUOTA_UPDATED 增量）
                   S.models = Array.isArray(p.models) ? p.models : [];
@@ -1518,6 +1523,38 @@
                 // 名单来自 SNAPSHOT.retired_session_ids / RETIRED_SESSIONS_UPDATED 帧（relay 判定源=
                 // org 两本账：非 archived 组路由在册而编制外）。null=旧 relay 零过滤兼容
                 const isRetiredSession = (x) => !!(S.retiredIds && x && typeof x.session_id === "string" && S.retiredIds.has(x.session_id));
+                // DEV-255 第三方来源判定（relay src/client-source.ts isThirdPartyClientSource 端上
+                // 镜像——只认 orca/multica 显式来源；"cli"/缺省/垃圾值均 false=R1 宁漏关不误伤同源）
+                const isThirdPartyClientSource = (s) => s === "orca" || s === "multica";
+                // DEV-255 隐藏判定（renderMyList 主列表排除/归档组收集共用）——名单来自 SNAPSHOT
+                // client_hidden_session_ids / SETTINGS_UPDATED 端上现算（recomputeClientHidden）。
+                // null=旧 relay 零过滤兼容（retiredIds 同款）。与 retired 平行不混染：retired=编制
+                // 退休（org 两本账判定），clientHidden=第三方客户端按源隐藏（开关态派生）——
+                // 两语义同卡时 retired 先占（renderMyList 取数序）
+                const isClientHiddenSession = (x) => !!(S.clientHiddenIds && x && typeof x.session_id === "string" && S.clientHiddenIds.has(x.session_id));
+                // DEV-255：隐藏集端上现算（SETTINGS_UPDATED 不带隐藏集——R2 纪律只随 SNAPSHOT；
+                // 镜像 relay clientHiddenSessionIds 谓词从 S.sessions 现算，开关翻转即时生效，
+                // 下次快照对账收敛）。S.sessions 全量同源（隐藏卡照常在册——sessions 不滤）
+                function recomputeClientHidden() {
+                  if (!S.hasSnapshot) return; // 无快照基线不猜（快照到达时由 SNAPSHOT 锚定）
+                  S.clientHiddenIds = (S.collect && S.collect.clients === false)
+                    ? new Set([...S.sessions.values()].filter((x) => x && x.external === true && isThirdPartyClientSource(x.client_source)).map((x) => x.session_id))
+                    : new Set();
+                }
+                // DEV-255（DEV-254 web 侧）：SETTINGS_UPDATED 载荷扩收纳双键（relay
+                // /api/plugin-config 翻转即广播，settingsState 单口）——开关行跟随在
+                // settings-domain 域（帧订阅原位补值），本域管列表：更新开关态→现算
+                // 隐藏集→重渲（第三方卡即时进出归档组，不等重连快照对账）
+                function onSettingsUpdated(p) {
+                  if (!p || typeof p !== "object") return;
+                  if (typeof p.collect_clients !== "boolean" && typeof p.collect_cli !== "boolean") return; // theme-only/旧 relay 帧零动作（settingsState 双键恒在=新 relay）
+                  S.collect = {
+                    clients: typeof p.collect_clients === "boolean" ? p.collect_clients : (S.collect ? S.collect.clients : undefined),
+                    cli: typeof p.collect_cli === "boolean" ? p.collect_cli : (S.collect ? S.collect.cli : undefined),
+                  };
+                  recomputeClientHidden();
+                  renderMyList();
+                }
                 // [W-SEAT-SEMANTICS] 成因三拆（用户 1101 拍板）：手动=已除名 / 闲置裁=离席·闲置超 Nh /
                 // 组归档=随组归档；无账条目回落「离席」泛词（记账前历史）；**能力缺席（旧 relay
                 // 无 retired_entries）返回 null=整组维持旧词「已退休成员」零破坏**
@@ -1992,7 +2029,11 @@
                   // 优先于置顶（用户退休=隐藏，pinned 不豁免）；归档组内卡同走搜索过滤（搜
                   // 退休成员名可找回），不参与筛选档/瘦身收纳（退休卡已出主列表）
                   const retiredSessions = liveSessions.filter(isRetiredSession);
-                  const liveNonRetired = liveSessions.filter((x) => !isRetiredSession(x));
+                  // DEV-255：第三方客户端隐藏卡（collectClientSessions=false 时按源隐藏沉
+                  // 「已隐藏的客户端会话」归档组）——retired 先占（两语义同卡时编制退休优先，
+                  // 平行载荷不混染），主列表排除同 retired 口径
+                  const clientHiddenSessions = liveSessions.filter((x) => !isRetiredSession(x) && isClientHiddenSession(x));
+                  const liveNonRetired = liveSessions.filter((x) => !isRetiredSession(x) && !isClientHiddenSession(x));
                   const pinnedKeep = (x) => x.pinned === true;
                   // #271：saved 休眠卡（已保存待恢复）不享受 pinned 置顶浮置——重启后重建的
                   // 休眠锚卡恒 pinned=true（ensureLeader 重建硬编码）+时间戳取锚写入时刻，
@@ -2110,10 +2151,24 @@
                     ? '<button class="queue-group retired-toggle" type="button" data-retired-toggle aria-expanded="' + retiredOpen + '" title="展开/收起' + (S.retiredEntries ? "离席" : "已退休") + '成员的会话"><span class="unfiled-chev">▸</span>' + (S.retiredEntries ? "离席成员" : "已退休成员") + " · " + retiredSessions.length + retiredCap + "</button>"
                       + retiredShown.map((x) => myCardMarkup(myCardItem(x))).join("")
                     : "";
+                    // DEV-255 尾部「已隐藏的客户端会话」折叠归档组（W-RETIRED 同款形态：默认收起、点击
+                    // 组头展开、组内卡同走搜索过滤）；与 retired 共构归档分组 UI 但载荷平行（client_hidden
+                    // =第三方按源隐藏 ≠ retired=编制退休，独立开关记忆/独立记账不混染）。折叠/搜索未
+                    // 命中 → 不在 DOM → 记账 _clientArchHiddenIds 供 observer 完整性检查放行
+                    // （_filterHiddenIds/_retiredHiddenIds 同口径——防「缺卡→重渲→仍缺」死循环）
+                    const clientHiddenOpen = S._clientHiddenGroupOpen === true;
+                    const clientShown = clientHiddenOpen ? clientHiddenSessions.filter(sessionSearchTest) : [];
+                    const clientShownIds = new Set(clientShown.map((x) => x.session_id));
+                    const clientArchHidden = clientHiddenSessions.filter((x) => !clientShownIds.has(x.session_id)).map((x) => x.session_id);
+                    S._clientArchHiddenIds = clientArchHidden.length ? new Set(clientArchHidden) : null;
+                    const clientHiddenMarkup = clientHiddenSessions.length
+                      ? '<button class="queue-group retired-toggle" type="button" data-client-hidden-toggle aria-expanded="' + clientHiddenOpen + '" title="展开/收起已隐藏的客户端会话（收纳来源开关关闭期间的第三方会话）"><span class="unfiled-chev">▸</span>已隐藏的客户端会话 · ' + clientHiddenSessions.length + "</button>"
+                      + clientShown.map((x) => myCardMarkup(myCardItem(x))).join("")
+                      : "";
                   // W-TEAMCHIP2 ②拼装：单段平铺（置顶+活跃+闲置，.list-upper 独占滚动）——
                   // #103 两段式下段 dock 已随本批退役
                   const tpl = document.createElement("template");
-                  tpl.innerHTML = awaitMarkup + pinnedMarkup + activeMarkup + idleMarkup + retiredMarkup; // [W-AWAITUSER] 等拍板池恒最顶（临时浮顶，处理完该层自然消失）
+                  tpl.innerHTML = awaitMarkup + pinnedMarkup + activeMarkup + idleMarkup + retiredMarkup + clientHiddenMarkup; // [W-AWAITUSER] 等拍板池恒最顶（临时浮顶，处理完该层自然消失）；DEV-255：隐藏归档组拼装（retired 之后）
                   mountUpper(tpl.content);
                 }
 
@@ -2354,11 +2409,18 @@
                     const r = more.getBoundingClientRect();
                     card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: Math.round(r.left), clientY: Math.round(r.bottom + 2) }));
                   });
-                  UI.sessionList.addEventListener("click", (e) => { // [W-RETIRED] 归档组头折叠/展开（容器级委托：rk reconcile 子树替换不掉监听；组头在卡外不触发选中链）
+                  UI.sessionList.addEventListener("click", (e) => { // [W-RETIRED]/DEV-255 归档组头折叠/展开（容器级委托：rk reconcile 子树替换不掉监听；组头在卡外不触发选中链）
                     const tog = e.target.closest("[data-retired-toggle]");
-                    if (!tog) return;
+                    if (tog) {
+                      e.stopImmediatePropagation();
+                      S._retiredGroupOpen = S._retiredGroupOpen !== true;
+                      renderMyList();
+                      return;
+                    }
+                    const ctog = e.target.closest("[data-client-hidden-toggle]"); // DEV-255：第三方客户端隐藏归档组（retired 同款委托+会话内记忆口径）
+                    if (!ctog) return;
                     e.stopImmediatePropagation();
-                    S._retiredGroupOpen = S._retiredGroupOpen !== true;
+                    S._clientHiddenGroupOpen = S._clientHiddenGroupOpen !== true;
                     renderMyList();
                   });
                   UI.sessionList.addEventListener("click", (e) => { // W2-3 搜索即创建：空态创建行委托（rk 空态路径 outerHTML 重建，节点级监听活不过一次重渲——容器级委托与 srow 钮同款）
@@ -5599,8 +5661,8 @@
                     }
                     if (S.hasSnapshot && S.sessions.size) {
                       const domIds = new Set([...UI.sessionList.querySelectorAll("[data-session-card]")].map((c) => c.dataset.sessionCard));
-                      let miss = domIds.size === 0 && !(S._collapsedIdleIds && S._collapsedIdleIds.size > 0) && !(S._filterHiddenIds && S._filterHiddenIds.size > 0) && !(S._slimHiddenIds && S._slimHiddenIds.size > 0) && !(S._retiredHiddenIds && S._retiredHiddenIds.size > 0); // FB17：筛空态是合法形态（含瘦身收空；W-RETIRED：归档组收起同口径）
-                      for (const k of S.sessions.keys()) if (!domIds.has(k) && !(S._collapsedIdleIds && S._collapsedIdleIds.has(k)) && !(S._filterHiddenIds && S._filterHiddenIds.has(k)) && !(S._slimHiddenIds && S._slimHiddenIds.has(k)) && !(S._retiredHiddenIds && S._retiredHiddenIds.has(k))) { miss = true; break; } // FB17：被筛掉的卡不算缺失（t-7e0c6189：被收起的同口径；W-RETIRED：归档组收起/搜索未命中同放行）
+                      let miss = domIds.size === 0 && !(S._collapsedIdleIds && S._collapsedIdleIds.size > 0) && !(S._filterHiddenIds && S._filterHiddenIds.size > 0) && !(S._slimHiddenIds && S._slimHiddenIds.size > 0) && !(S._retiredHiddenIds && S._retiredHiddenIds.size > 0) && !(S._clientArchHiddenIds && S._clientArchHiddenIds.size > 0); // FB17：筛空态是合法形态（含瘦身收空；W-RETIRED：归档组收起同口径）
+                      for (const k of S.sessions.keys()) if (!domIds.has(k) && !(S._collapsedIdleIds && S._collapsedIdleIds.has(k)) && !(S._filterHiddenIds && S._filterHiddenIds.has(k)) && !(S._slimHiddenIds && S._slimHiddenIds.has(k)) && !(S._retiredHiddenIds && S._retiredHiddenIds.has(k)) && !(S._clientArchHiddenIds && S._clientArchHiddenIds.has(k))) { miss = true; break; } // FB17：被筛掉的卡不算缺失（t-7e0c6189：被收起的同口径；W-RETIRED：归档组收起/搜索未命中同放行）
                       if (miss) renderMyList();
                     }
                   });

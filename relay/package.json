@@ -27,6 +27,7 @@
     "test:todo-env": "tsx tests/test-todo-env.ts",
     "test:waiting-deadlock": "tsx tests/test-waiting-deadlock.ts",
     "test:cloud": "tsx tests/test-cloud.ts",
+    "test:session-src-web": "tsx tests/test-session-src-web.ts",
     "test:s2b-devwatchdog": "tsx tests/test-s2b-devwatchdog.ts",
     "test:s2b-resume-yield": "tsx tests/test-s2b-resume-yield.ts",
     "test:cloud-reflux": "tsx tests/test-cloud-reflux.ts",
