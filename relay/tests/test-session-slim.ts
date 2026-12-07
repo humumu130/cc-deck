@@ -1,5 +1,5 @@
 // [t-7e0c6189] 会话列表瘦身——worker 收进团队域：静态锚 + 纯函数直跑 + 结构闸。
-// 靶子 web-console/index-005.html（产品真身；范式同 test-005-parity.ts B 段 / test-005-ui-rows.ts ⑨ 段）。
+// 靶子 web-console/index-005.html（产品真身；范式同 test-005-ui-rows.ts ⑨ 段——parity 同范式件已删，DEV-240 F 批）。
 // 覆盖：
 //   §A 过滤口径直跑（PM/Leader 直列、worker/qa/reviewer 收起、置顶例外、无编制直连、选中临时出列、跨团归属）
 //   §B CSS 四件（团队入口卡 / 第四列 team-drawer + 检查器收起联动 / 成员卡可直开 / 检查器成员胶囊）
