@@ -18,6 +18,11 @@ const ORG = mkdtempSync(join(tmpdir(), "sa-org-"));
 const DATA = mkdtempSync(join(tmpdir(), "sa-data-"));
 process.env.CCR_ORG_DIR = ORG;
 process.env.CCR_DATA_DIR = DATA;
+// [org-pin-sweep]（DEV-279 闸 P2-1 转产＝DEV-274 批同款钉形）CCR_ARTIFACTS_DIR 第四钉：
+// done 边 lesson 回流 appendDispatch(done/failed) 终态归档咽喉解析 artifactsDir()（DEV-217
+// 第四口闸）——漏钉=开发机生产 ~/.cc-deck/artifacts 有内容即武装拒跑（本机实测 E3
+// 「done 收口 ok」单点红 31/1，本地-only 基线红；钉后 32/32）。pinSandbox ④ 同口径。
+process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "sa-art-"));
 process.env.CCR_NO_TITLE_GEN = "1";
 delete process.env.CCR_CWD;
 
