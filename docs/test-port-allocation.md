@@ -147,7 +147,7 @@
 | 8843 | test-approve-card | matrix | 原 8799（DEV-130 迁） |
 | 8844 | test-clidead | matrix | 原 8799（DEV-130 迁） |
 | 8845 | test-fb14 | 无脚本直跑 | 原 8799（DEV-130 迁） |
-| 8847 | test-inject-revive | 无脚本直跑 | 原 8823（DEV-130 迁，与 S3 云桥夜间互撞实锤口） |
+| 8847 | test-inject-revive | watch | 原 8823（DEV-130 迁，与 S3 云桥夜间互撞实锤口）；DEV-232 修锚（bootfast2 三行 runBootScan 锚＋#276 firstRead 接管帧生产序适配）65/65 后注册 npm 腿＋ci.json watch 层 |
 | 8848 | test-t1a-relay-tenant | 无脚本直跑 | 桥；原 8795 与 relfix-s4 互撞（DEV-130 迁） |
 | 8851 | test-account | matrix | 桥；原 8799（DEV-130 迁） |
 | 8871 | test-tauritrust | 无脚本直跑 | xmsg-e2e 原同口第二绑定者（bootPeer 固定口，未登记）；2026-12-02 xmsg-nonce-followup 迁随机带（约定 1）后归 tauritrust 独占 |

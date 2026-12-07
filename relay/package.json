@@ -99,6 +99,7 @@
     "test:role-templates": "tsx tests/test-role-templates.ts",
     "test:role-builder": "tsx tests/test-role-builder.ts",
     "test:relfix-s2": "tsx tests/test-relfix-s2.ts",
+    "test:inject-revive": "tsx tests/test-inject-revive.ts",
     "test:worker-plugins": "tsx tests/test-worker-plugins.ts",
     "test:worker-plugins-e2e": "tsx tests/test-worker-plugins-e2e.ts",
     "test:team-rules": "tsx tests/test-team-rules.ts",
