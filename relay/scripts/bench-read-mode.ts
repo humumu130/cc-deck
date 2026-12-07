@@ -93,7 +93,11 @@ function synthFixture(fx: string): { firstGid: string; events: number } {
   mkdirSync(dataDir, { recursive: true });
   process.env.CCR_ORG_DIR = orgDir;
   process.env.CCR_DATA_DIR = dataDir;
-  // org 锚（import-org Leader member 路径；形抄 test-import-org fixture）
+  // DEV-224（223 test-cbs 同型补钉）：appendDispatch 终态钩子在咽喉前置解析 artifactsDir()
+  //（dispatch-run-archive 归档面）——本脚本 bench-* 命名四口闸不匹配（test-data-guard ①），
+  // 当前 250 行 done 单行经 liveRows 自滤不落 artifacts，钉为防漂移（fixture 一旦加
+  // dispatched→done 序列即成真写面）。CI 矩阵非成员（package.json bench:read 手跑别名在册）。
+  process.env.CCR_ARTIFACTS_DIR = join(fx, "artifacts");
   writeFileSync(join(orgDir, "org.json"), JSON.stringify({ version: 1, leader_session_id: "sess-bench-leader", leader_sdk_id: "sdk-bench", created_at: 1700000000000, updated_at: 1700000001000 }) + "\n");
   setLightConfirmTrusted(true); // 轻立项免确认→组直接 active（板可写）
   let firstGid = "";
@@ -143,6 +147,7 @@ function m2Fixture(fx: string): void {
   cpSync(join(m2, "data"), join(fx, "data"), { recursive: true, preserveTimestamps: true });
   process.env.CCR_ORG_DIR = join(fx, "org");
   process.env.CCR_DATA_DIR = join(fx, "data");
+  process.env.CCR_ARTIFACTS_DIR = join(fx, "artifacts"); // DEV-224：artifacts 面沙盒钉（synthFixture 同批，m2 档无终态写仍防漂移）
 }
 
 // ---------- 子进程：单档单 mode 取样（--phase=sample）——每子进程单一档=干净 JIT 状态 ----------
@@ -150,6 +155,7 @@ function samplePhase(tier: string, mode: string, fx: string, gid: string): void 
   for (const k of ["CCR_TOKEN", "CCR_PORT", "CCR_STUB_MODE"]) delete process.env[k];
   process.env.CCR_ORG_DIR = join(fx, "org");
   process.env.CCR_DATA_DIR = join(fx, "data");
+  process.env.CCR_ARTIFACTS_DIR = join(fx, "artifacts"); // DEV-224：直跑 --phase=sample 自足钉（父进程 env 展开之外的第二道）
   process.env.CCR_STORAGE_READ_MODE = mode;
 
   const fns: { name: string; fn: () => unknown }[] = [
@@ -187,7 +193,7 @@ function samplePhase(tier: string, mode: string, fx: string, gid: string): void 
 async function main(): Promise<void> {
   const arg = process.argv[2] ?? "--all";
   const tiers = arg === "--m2" ? ["m2"] : arg === "--synth" ? ["synth"] : ["m2", "synth"];
-  for (const k of ["CCR_TOKEN", "CCR_ORG_DIR", "CCR_DATA_DIR", "CCR_PORT", "CCR_STUB_MODE", "CCR_STORAGE_READ_MODE"]) delete process.env[k];
+  for (const k of ["CCR_TOKEN", "CCR_ORG_DIR", "CCR_DATA_DIR", "CCR_PORT", "CCR_STUB_MODE", "CCR_STORAGE_READ_MODE", "CCR_ARTIFACTS_DIR"]) delete process.env[k]; // DEV-224：清钉清单并入 artifacts（五清→六清）
   const self = fileURLToPath(import.meta.url);
 
   const report: string[] = [];
@@ -243,6 +249,7 @@ async function main(): Promise<void> {
     delete process.env.CCR_STORAGE_READ_MODE;
     delete process.env.CCR_ORG_DIR;
     delete process.env.CCR_DATA_DIR;
+    delete process.env.CCR_ARTIFACTS_DIR; // DEV-224：随档清钉（防 stale 钉指向已 rmSync 的 fixture 目录）
     rmSync(fx, { recursive: true, force: true });
   }
 

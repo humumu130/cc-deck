@@ -49,6 +49,11 @@ function phaseWrite(fx: string): void {
   mkdirSync(dataDir, { recursive: true });
   process.env.CCR_ORG_DIR = orgDir;
   process.env.CCR_DATA_DIR = dataDir;
+  // DEV-224（223 test-cbs 同型补钉）：appendDispatch 终态钩子咽喉前置解析 artifactsDir()
+  //（dispatch-run-archive 归档面）——本脚本 rehearse-* 命名四口闸不匹配（test-data-guard ①），
+  // 当前 done 单行经 liveRows 自滤不落 artifacts，钉为防漂移（fixture 一旦加 dispatched→done
+  // 序列即成真写面）。CI 矩阵非成员（package.json rehearse:rollback 手跑别名在册）。
+  process.env.CCR_ARTIFACTS_DIR = join(fx, "artifacts");
   for (const k of ["CCR_TOKEN", "CCR_PORT", "CCR_STUB_MODE", "CCR_STORAGE_READ_MODE"]) delete process.env[k];
 
   const t0 = performance.now();
@@ -119,6 +124,7 @@ function phaseRollback(fx: string): void {
   const dataDir = join(fx, "data");
   process.env.CCR_ORG_DIR = orgDir;
   process.env.CCR_DATA_DIR = dataDir;
+  process.env.CCR_ARTIFACTS_DIR = join(fx, "artifacts"); // DEV-224：artifacts 面沙盒钉（phaseWrite 同批；读段无写仍随相钉齐）
   process.env.CCR_STORAGE_READ_MODE = "json"; // §6 第 2 步：读面回旧 JSON 直读
   for (const k of ["CCR_TOKEN", "CCR_PORT", "CCR_STUB_MODE"]) delete process.env[k];
 
@@ -186,6 +192,7 @@ function phaseGap(fx: string): void {
   const dataDir = join(fx, "data");
   process.env.CCR_ORG_DIR = orgDir;
   process.env.CCR_DATA_DIR = dataDir;
+  process.env.CCR_ARTIFACTS_DIR = join(fx, "artifacts"); // DEV-224：artifacts 面沙盒钉（phaseWrite 同批）
   process.env.CCR_STORAGE_READ_MODE = "shadow";
   for (const k of ["CCR_TOKEN", "CCR_PORT", "CCR_STUB_MODE"]) delete process.env[k];
   // ① 库灌完整态（新进程 portCache 空，首建灌库=删前快照）
@@ -210,7 +217,7 @@ function phaseGap(fx: string): void {
 
 // ---------- 父进程编排 ----------
 function main(): void {
-  for (const k of ["CCR_TOKEN", "CCR_ORG_DIR", "CCR_DATA_DIR", "CCR_PORT", "CCR_STUB_MODE", "CCR_STORAGE_READ_MODE"]) delete process.env[k];
+  for (const k of ["CCR_TOKEN", "CCR_ORG_DIR", "CCR_DATA_DIR", "CCR_PORT", "CCR_STUB_MODE", "CCR_STORAGE_READ_MODE", "CCR_ARTIFACTS_DIR"]) delete process.env[k]; // DEV-224：清钉清单并入 artifacts（五清→六清）
   const fx = mkdtempSync(join(tmpdir(), "cc-deck-rollback-"));
   const skipGap = process.argv.includes("--skip-gap");
   const spawn = (phase: string): string => {

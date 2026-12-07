@@ -25,7 +25,7 @@ const SB = join(root, "relay", "data", "alive-repro");
   const r = spawnSync("/bin/sh", ["-c", `ps aux | grep "cc-deck-alivereclaim/relay/node_modules/tsx/dist/loader.mjs" | grep -v grep | awk '{print $2}' | xargs -r kill -9 2>/dev/null; ps axo pid=,command= | awk '$2=="claude" && $3=="600" {print $1}' | xargs -r kill -9 2>/dev/null; sleep 0.5`]);
   void r;
 }
-for (const d of [join(SB, "org"), join(SB, "data"), join(SB, "wd"), join(SB, "wd-dead"), join(SB, "wd2"), join(SB, "projects")]) {
+for (const d of [join(SB, "org"), join(SB, "data"), join(SB, "wd"), join(SB, "wd-dead"), join(SB, "wd2"), join(SB, "projects"), join(SB, "artifacts")]) {
   rmSync(d, { recursive: true, force: true });
   mkdirSync(d, { recursive: true });
 }
@@ -35,6 +35,7 @@ const ENV: Record<string, string> = {
   CCR_ORG_DIR: join(SB, "org"),
   CCR_DATA_DIR: join(SB, "data"),
   CCR_PROJECTS_ROOT: join(SB, "projects"),
+  CCR_ARTIFACTS_DIR: join(SB, "artifacts"), // DEV-224（223 test-cbs 同型补钉）：relay 子进程 argv=src/index.ts 四口闸全静默＋...process.env 带真 HOME——不钉则 artifacts 缺省落生产 ~/.cc-deck/artifacts
   CCR_SESSIONS_ROOT: join(SB, "projects", "sessions"),
   CCR_CLOUD_URL: "",
   CCR_NO_TITLE_GEN: "1",
