@@ -317,7 +317,12 @@
     "test:artifacts": "../scripts/cc-bare.sh tsx tests/test-artifacts.ts",
     "test:pmwake-target": "../scripts/cc-bare.sh tsx tests/test-pmwake-target.ts",
     "test:ratelimit429": "../scripts/cc-bare.sh tsx tests/test-ratelimit429.ts",
-    "test:adoptgate": "../scripts/cc-bare.sh tsx tests/test-adoptgate.ts"
+    "test:adoptgate": "../scripts/cc-bare.sh tsx tests/test-adoptgate.ts",
+    "test:delivercb": "../scripts/cc-bare.sh tsx tests/test-delivercb.ts",
+    "test:localtoken": "../scripts/cc-bare.sh tsx tests/test-localtoken.ts",
+    "test:watchdogperm": "../scripts/cc-bare.sh tsx tests/test-watchdogperm.ts",
+    "test:p81-wiring": "../scripts/cc-bare.sh tsx tests/test-p81-wiring.ts",
+    "test:ctxwm": "../scripts/cc-bare.sh tsx tests/test-ctxwm.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "latest",

@@ -137,7 +137,7 @@
 |---|---|---|---|
 | 8787 | （保留生产） | — | `loadConfig` 缺省口；测试禁占 |
 | 8792/8793 | test-delta-projection | matrix | 桥/relay |
-| 8795/8796 | test-relfix-s4＋test-xmsg-e2e | 无脚本直跑/watch | 桥 8795＋LAN relay 8796；**8796 同口两绑定者**（#225 回执超范围发现＋互审B 亲核、2026-12-02 port-ledger-increment 登记）：test-xmsg-e2e 桥腿真绑定（`test-xmsg-e2e.ts:47` `BRIDGE_PORT=8796`，startCloudServer）——与 relfix-s4 LAN relay 本机并行即互撞（EADDRINUSE/静默串台面）；是否迁口裁决留后续单，本行仅登记事实；test-pmwake-target cfg 8796 非绑定 mock 字面量（DEV-239 注记：零 startServer/spawn，port 仅经 resolveEnvScope 分 sandbox——勿因撞数改值） |
+| 8795/8796 | test-relfix-s4＋test-xmsg-e2e | 无脚本直跑/watch | 桥 8795＋LAN relay 8796；**8796 同口两绑定者**（#225 回执超范围发现＋互审B 亲核、2026-12-02 port-ledger-increment 登记）：test-xmsg-e2e 桥腿真绑定（`test-xmsg-e2e.ts:47` `BRIDGE_PORT=8796`，startCloudServer）——与 relfix-s4 LAN relay 本机并行即互撞（EADDRINUSE/静默串台面）；是否迁口裁决留后续单，本行仅登记事实；test-pmwake-target cfg 8796 非绑定 mock 字面量（DEV-239 注记：零 startServer/spawn，port 仅经 resolveEnvScope 分 sandbox——勿因撞数改值）；test-p81-wiring cfg 8795 非绑定字面量（DEV-246 注记：mkCfg port=8795 仅为 resolveEnvScope sandbox 判定，零 listen/spawn，同约定 4——勿因撞数改值） |
 | 8797 | test-cloud | matrix | 桥；17+ 套件 cfg 字面量 8797 不绑定——已批行尾标注「非绑定：mock 字面量」（2026-12-03 cfg-8797-sweep；值保留勿改 0，见约定 4 resolveEnvScope 注记） |
 | 8798 | test-005-cloud＋test-bridge | watch/matrix | 桥；**同口两绑定者**：test-bridge #220 起仓库内自钉 8798（`test-bridge.ts:73` CCR_PORT 强赋值；原「经 relay-env.json 落此口、非仓库内绑定」口径已过时）——与 test-005-cloud（watch 层常驻口）本机并行即 EADDRINUSE，错开走 `CCR_TEST_PORT`（约定 3） |
 | 8799 | test-ws | matrix | `CCR_PORT` 口；原 8799 五家互撞（account/approve-card/clidead/fb14/snapshot-parity），DEV-130 已迁出五家（snapshot-parity 的 8799 relay 腿同批迁 8842——DEV-130 审查 P3-1 记数笔误，DEV-136 改） |

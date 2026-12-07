@@ -53,6 +53,12 @@ delete process.env.CCR_PARENT_PID;
 delete process.env.CCR_RELAY_CHILD;
 process.env.CCR_CLOUD_URL = "";
 process.env.CCR_NO_BRIDGE_MIRROR = "1";
+// [art-pin] artifacts 面钉（DEV-217 第四口闸，bc893557；DEV-246 族一修锚——fb14 同根）：
+// orgAction("dispatch") 派单腿解析 artifactsDir()，缺省=~/.cc-deck/artifacts（生产）——未钉
+// 则 test-data-guard 拒单（修前实锤：派单 ok=false [test-data-guard] artifactsDir→生产 →
+// t1rows 空读崩 TypeError 连红）。回执根=artifactsDir() 单源（W-CARDLIFE-R2），「注入含
+// 回执路径」断言随钉走沙盒根展开路径。
+process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-dcb-"));
 
 const cfg = loadConfig();
 cfg.token = "t";
@@ -129,7 +135,9 @@ async function main() {
   assert(pmInjections.length >= 1, `PM 收件箱注入在场（resumeAgent prompt 含 [worker 已交付]，${pmInjections.length} 条）`);
   const inj = pmInjections.map(s => String(s.prompt || "")).join("\n");
   assert(inj.includes(dispatchId.slice(0, 8)), `注入含 dispatch_id ${dispatchId.slice(0, 8)}`);
-  assert(inj.includes(join(homedir(), ".cc-deck", "artifacts", "w-dcb1.md")), "注入含回执路径（~/.cc-deck/artifacts/w-dcb1.md 展开绝对路径）");
+  // DEV-246 修锚：回执根已改 artifactsDir() 单源（W-CARDLIFE-R2 顺修——CCR_ARTIFACTS_DIR
+  // 可覆盖，生产无 env 时逐字节同值零回归），断言随单源口径＝钉住沙盒根下的展开绝对路径。
+  assert(inj.includes(join(process.env.CCR_ARTIFACTS_DIR!, "w-dcb1.md")), "注入含回执路径（artifactsDir() 单源展开绝对路径——W-CARDLIFE-R2）");
   assert(notifs().some(n => String(n.title || "").includes("已交付") && String(n.body || "").includes(dispatchId.slice(0, 8))), "通知账「已交付 · 待收割」在场");
 
   // ---------- T3 线二：Stop 钩子自报先到 → 收口去重不双投 ----------
