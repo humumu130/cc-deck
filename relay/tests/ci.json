@@ -56,6 +56,7 @@
     "test:leader",
     "test:linkquality",
     "test:org",
+    "test:orgckpt-p2",
     "test:aggregatev2",
     "test:org-defects",
     "test:pmseat",

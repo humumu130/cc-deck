@@ -75,6 +75,7 @@
     "test:boardreconr3": "tsx tests/test-boardreconr3.ts",
     "test:dutybackoff": "tsx tests/test-dutybackoff.ts",
     "test:org": "tsx tests/test-org.ts",
+    "test:orgckpt-p2": "tsx tests/test-orgckpt-p2.ts",
     "test:sqlitefix": "tsx tests/test-sqlitefix.ts",
     "test:sqlitefix-poison": "tsx tests/test-sqlitefix-poison.ts",
     "test:c4": "tsx tests/test-c4.ts",

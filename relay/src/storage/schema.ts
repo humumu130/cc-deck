@@ -396,4 +396,15 @@ CREATE TABLE dispatch_v13 (
       p.exec("CREATE INDEX idx_dispatch_open ON dispatch(group_id,status)");
     },
   },
+  {
+    // orgckpt-P2（DEV-277，night-reviewer DEV-268 审查 P2）：org 写面崩溃窗持久 intent 表。
+    // 病面：in-tx 路径 ck 随事务 commit 落库后、消费口（resyncOrgDomainsAfterCommit）同步
+    // 重灌前，进程被硬杀（SIGKILL/断电——同一 JS turn 两条同步语句间的毫秒级窗）→
+    // ck 已匹配＋行未落库 → P0 形态残留，重启不自愈（DB 内 ck 持久匹配，快进口恒命中），
+    // 直到下一次任意 org 写口成功或源变更。修=写口推 ck 的同一事务内落本标（原子），
+    // boot 冷路径（importAllForShadow org 步）见标即 forceRescan 补刀，成功清标。
+    version: 14,
+    name: "orgckpt-p2 org_resync_pending（commit→重灌崩溃窗持久 intent：见标即 forceRescan 补刀）",
+    up: (p) => p.exec("CREATE TABLE IF NOT EXISTS org_resync_pending (org_dir TEXT PRIMARY KEY, marked_at INTEGER NOT NULL)"),
+  },
 ];

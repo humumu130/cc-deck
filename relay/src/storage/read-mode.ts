@@ -390,12 +390,38 @@ export function ensureStoreQuiet(dirs: ReadModeDirs): StoragePort {
  * 消费（org-write-tx withStorageTx 出口）。 */
 const orgWriteResyncPending = new Set<string>();
 
+// ---------- orgckpt-P2（DEV-277）：org 写面重灌持久 intent（org_resync_pending 表） ----------
+// 「ck 已随事务 commit 落库、行尚未经重灌落库」的跨重启事实载体（orgDir 键）。与内存
+// Set（orgWriteResyncPending）分工：Set 管本进程 commit 后消费（进程死即失），表管
+// 硬杀/断电后的 boot 冷路径补刀——窗内两者同生（同事务落标+入列），消费成功同灭
+// （清标）。窗本体=commit 落 ck 后到消费口重灌前的毫秒级间隙（同一 JS turn 两条同步
+// 语句之间），修前该形态=P0 残留且重启不自愈（ck 持久匹配，快进口恒命中）。
+
+function markOrgResyncPending(port: StoragePort, orgDir: string): void {
+  port.exec(
+    "INSERT INTO org_resync_pending (org_dir, marked_at) VALUES (?, ?) ON CONFLICT(org_dir) DO UPDATE SET marked_at = excluded.marked_at",
+    [orgDir, Date.now()],
+  );
+}
+
+function orgResyncIntentMarked(port: StoragePort, orgDir: string): boolean {
+  return port.query<{ n: number }>("SELECT COUNT(*) AS n FROM org_resync_pending WHERE org_dir = ?", [orgDir])[0]?.n !== 0;
+}
+
+function clearOrgResyncPending(port: StoragePort, orgDir: string): void {
+  port.exec("DELETE FROM org_resync_pending WHERE org_dir = ?", [orgDir]);
+}
+
 /** orgckpt-P0（DEV-268）：单 orgDir 强制重灌 org 域（写面行落库补齐——五表唯一写者是导入器，
  * 写面只写文件+推 ck，行必须经 importOrg forceRescan 落库）。失败=作废三源 ck＋踢一次后台
- * 全量导入（回落 bootfast3 前「失配→级联重扫」语义=自愈），绝不向上抛（写面已成功，降级安全）。 */
+ * 全量导入（回落 bootfast3 前「失配→级联重扫」语义=自愈），绝不向上抛（写面已成功，降级安全）。
+ * orgckpt-P2（DEV-277）：重灌成功即清持久 intent 标（importOrg 自持事务 commit 后的独立
+ * 小事务——清前再崩溃=标幸存，boot 冷路径再补一刀，幂等无害）；失败留标（下轮导入管线
+ * 重试+级联自愈兜底）。 */
 function resyncOrgDomainNow(dirs: ReadModeDirs, port: StoragePort, srcName: string): void {
   try {
     importOrg(port, dirs.orgDir, { forceRescan: true });
+    clearOrgResyncPending(port, dirs.orgDir);
   } catch (err) {
     console.warn(`[read-mode] org 写面重灌失败（${srcName}，作废三源 ck 回落失配重扫自愈）: ${err instanceof Error ? err.message : String(err)}`);
     try {
@@ -445,6 +471,12 @@ export function resyncOrgDomainsAfterCommit(): void {
  * importOrg（嵌套 begin=编程错误）→ 入列 orgWriteResyncPending 交 commit 后消费口；
  * 裸写面（无事务，如 writeOrgAnchor）直接同步重灌。
  *
+ * orgckpt-P2（DEV-277，night-reviewer 审查 P2）：上述补齐留一崩溃窗——commit 落 ck 后、
+ * 消费口重灌前进程硬杀（SIGKILL/断电，同一 JS turn 两条同步语句间的毫秒级窗）→ ck 已
+ * 匹配+行未落库=P0 形态残留，重启不自愈（内存 Set 随进程死）。收口=推 ck 同事务内落
+ * org_resync_pending 持久 intent 标（markOrgResyncPending，标随 ck 原子提交），boot 冷
+ * 路径（importAllForShadow org 步）见标即 forceRescan 补刀——窗收为零。
+ *
  * 容错：推进失败只 warn 不抛——checkpoint 停旧=下轮导入按现状重扫（幂等），写面成功
  * 语义不受影响。低频面（org 写=立项/结项/确认卡），ensureStoreQuiet 首建开销可接受。 */
 export function advanceOrgSourceCheckpoint(file: string): void {
@@ -458,6 +490,12 @@ export function advanceOrgSourceCheckpoint(file: string): void {
     const obs = statThenRead(file);
     const lines = obs.text.split("\n");
     if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+    // orgckpt-P2（DEV-277）：先落持久 intent 标再推 ck——in-tx 路径两写同事务原子提交
+    // （崩溃窗=commit 后到消费口重灌前，硬杀=标随 ck 幸存 → boot 冷路径补刀）；裸路径
+    // （无事务）两写各自 autocommit，标必须**先行**（反序则「ck 落而标未落」的中间崩溃
+    // =残留窗本体）。标先 ck 后的中间崩溃=标在场+ck 停旧 → 下轮失配级联重扫（语义同
+    // 崩溃前，幂等无恶化）。
+    markOrgResyncPending(port, dirs.orgDir);
     writeCheckpoint(port, {
       path: file,
       mtimeMs: obs.mtimeMs,
@@ -559,7 +597,20 @@ export async function importAllForShadow(
     }
   }
   const steps: { domain: string; run: () => unknown }[] = [
-    { domain: "org", run: () => importOrg(port, dirs.orgDir) },
+    {
+      domain: "org",
+      run: () => {
+        // orgckpt-P2（DEV-277）：崩溃窗 intent 消费——boot 冷路径/源变更触发的导入管线
+        // 下水位见标即补刀（resyncOrgDomainNow：forceRescan 跳过快进口——ck 匹配形恒
+        // 命中即病根；成功清标；失败留标+作废三源 ck 回落失配级联自愈，下轮重试）。
+        // 标不在场走原快进口（零行为变化；org_dir 主键 COUNT 点查近零开销）。
+        if (orgResyncIntentMarked(port, dirs.orgDir)) {
+          resyncOrgDomainNow(dirs, port, "org_resync_pending");
+          return;
+        }
+        return importOrg(port, dirs.orgDir);
+      },
+    },
     {
       domain: "session-task",
       run: () => importSessionTask(port, {
