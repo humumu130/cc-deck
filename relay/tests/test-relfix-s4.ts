@@ -50,7 +50,9 @@ const makeFakeFactory = () =>
 
 // ---------- 环境 ----------
 const BRIDGE_PORT = 8795;
-const RELAY_PORT = 8796;
+// DEV-259 迁口：原 8796 与 test-xmsg-e2e 桥腿同口双绑定（台账挂账裁决件），迁 8846
+// （8790-8899 段无主口，本表登记 docs/test-port-allocation.md）；8795 桥腿不动。
+const RELAY_PORT = 8846;
 const BRIDGE_TOKEN = "s4-bridge-token";
 const dataDir = mkdtempSync(join(tmpdir(), "cc-s4-test-"));
 const oldCwd = process.cwd();
