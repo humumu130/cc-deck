@@ -320,6 +320,7 @@ assert(pendOf(extId("cli-1")).some((p) => p.text === "忙时直发A"), "busy inj
   b.termLine.set(extId("cli-1"), "x");
   b.titleScanned.add(extId("cli-1"));
   b.submitEnterRearms.set(extId("cli-1"), 5); // DEV-225：重挂封顶账随 forget 清
+  b.injectProbeRearms.set(extId("cli-1"), 5); // DEV-233：probe 重挂账随 forget 清（原先仅晋升清零）
   bridge.forget(extId("cli-1"));
   assert(
     !b.nameMisses.has(extId("cli-1")) && !b.lastHookAt.has(extId("cli-1"))
@@ -327,7 +328,7 @@ assert(pendOf(extId("cli-1")).some((p) => p.text === "忙时直发A"), "busy inj
     && !b.cliStatusAt.has(extId("cli-1")) && !b.termLine.has(extId("cli-1"))
     && !b.titleScanned.has(extId("cli-1")) && !b.pending.has(extId("cli-1"))
     && !b.inputQueue.has(extId("cli-1")) && !b.stuckWatch.has(extId("cli-1"))
-    && !b.submitEnterRearms.has(extId("cli-1")),
+    && !b.submitEnterRearms.has(extId("cli-1")) && !b.injectProbeRearms.has(extId("cli-1")),
     "forget 统一回收（零 delete 键位+常规键位全清）",
   );
 }
