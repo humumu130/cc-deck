@@ -14,8 +14,8 @@
 //        pm-appoint 确认卡、用户 ✓ 后 override 落位 + 死 pid 自动清档（席位空
 //        不回落现算——候选提名走确认卡）+ 全空置空。
 //   件7 dispatch.md 预检节 R3 三问（静态锚）。
-// 隔离口径：CCR_ORG_DIR/CCR_STORAGE_READ_MODE=json/CCR_NO_TITLE_GEN 三钉
-//（test-dispatch 同缝）；全程不触生产 ~/.cc-deck 与用户家。
+// 隔离口径：CCR_ORG_DIR/CCR_STORAGE_READ_MODE=json/CCR_NO_TITLE_GEN/CCR_ARTIFACTS_DIR 四钉
+//（test-dispatch 同缝＋[art-pin] DEV-245 根 A）；全程不触生产 ~/.cc-deck 与用户家。
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -96,13 +96,20 @@ async function main() {
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-x0-"));
   // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
   const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-x0-"));
-  dirs.push(ORG, DATA, WT_ROOT);
+  // [art-pin] artifacts 面钉（DEV-217 第四口闸，DEV-245 根 A 转产）：件5 log-append
+  // 补录走 appendDispatch→artifactsDir()，缺省=~/.cc-deck/artifacts（生产家）——本机
+  // 生产数据在场即闸抛，readDispatchLog 找不到行 → row1 undefined 崩（修前实锤
+  // :351）。件4 替身家段不触此面（agentTeamsSettings 闸正交，删钉面只 ORG/DATA）。
+  // 体例同 test-fb14 [art-pin]
+  const ART = mkdtempSync(join(tmpdir(), "ccr-art-x0-"));
+  dirs.push(ORG, DATA, WT_ROOT, ART);
   process.env.CCR_STORAGE_READ_MODE = "json";
   // p2-batch2：duty 值守显式关（duty-chain 缺省开后喂活链介入回合收口——leader-weave 修②同款）
   process.env.CCR_PM_DUTY = "0";
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WT_ROOT = WT_ROOT;
+  process.env.CCR_ARTIFACTS_DIR = ART;
   delete process.env.CCR_X0_PROBE;
   try {
     const cfg: RelayConfig = {

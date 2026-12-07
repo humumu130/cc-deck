@@ -43,6 +43,13 @@ const TDATA = fileURLToPath(new URL("../data/test-wd-datadir/", import.meta.url)
 process.env.CCR_DATA_DIR = TDATA;
 const TORG = mkdtempSync(join(tmpdir(), "ccr-wd-org-"));
 process.env.CCR_ORG_DIR = TORG;
+// [art-pin] artifacts 面钉（DEV-217 第四口闸，DEV-245 根 A 转产）：恢复链台账写口
+// appendDispatch→artifactsDir() 缺省=~/.cc-deck/artifacts（生产家）——本机生产数据
+// 在场即闸抛，recoverFromStall 异常→catch 收口 recover_fail（session-manager 采样
+// catch 路径），A 段 recover_ok 永不到位。非「50ms 观测闸超时」（read-mode 打点 warn
+// 而已——DEV-240 初判已被 DEV-245 修正）。体例同 test-fb14 [art-pin]
+const TART = mkdtempSync(join(tmpdir(), "ccr-wd-art-"));
+process.env.CCR_ARTIFACTS_DIR = TART;
 // 台账断言（#25-P7）验证的是 dispatch-log.ndjson 写入面；2026-10-06 SQLITE-FLIP 后
 // 读侧缺省走 sqlite 投影（导入器灌库 + target 有损映射），沙盒里 wdLedger 恒空——
 // 本测试钉 JSON 读档恢复其本意（read-mode currentReadMode 逐次求值，env 即时生效）
