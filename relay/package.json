@@ -254,6 +254,7 @@
     "test:tauritrust": "../scripts/cc-bare.sh tsx tests/test-tauritrust.ts",
     "test:relfix-s1": "../scripts/cc-bare.sh tsx tests/test-relfix-s1.ts",
     "test:relfix-s3": "../scripts/cc-bare.sh tsx tests/test-relfix-s3.ts",
+    "test:relfix-s4": "../scripts/cc-bare.sh tsx tests/test-relfix-s4.ts",
     "test:subfanout": "../scripts/cc-bare.sh tsx tests/test-subfanout.ts",
     "test:lanip": "../scripts/cc-bare.sh node tests/test-lanip.mjs",
     "test:scan-contract": "../scripts/cc-bare.sh node tests/test-scan-contract.mjs",
@@ -322,7 +323,8 @@
     "test:localtoken": "../scripts/cc-bare.sh tsx tests/test-localtoken.ts",
     "test:watchdogperm": "../scripts/cc-bare.sh tsx tests/test-watchdogperm.ts",
     "test:p81-wiring": "../scripts/cc-bare.sh tsx tests/test-p81-wiring.ts",
-    "test:ctxwm": "../scripts/cc-bare.sh tsx tests/test-ctxwm.ts"
+    "test:ctxwm": "../scripts/cc-bare.sh tsx tests/test-ctxwm.ts",
+    "test:p1-build": "../scripts/cc-bare.sh node --import tsx/esm tests/test-p1-build.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "latest",

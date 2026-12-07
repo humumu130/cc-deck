@@ -3,7 +3,11 @@
 // （018 :424/:654 DoD）、插件版本同步（plugin.json=marketplace.json）、Web 副本 </html>
 // 收尾结构闸、构建幂等（测试内连跑两次构建，第二次前后产物快照零 diff——可重复执行
 // 不漂移）。跑本测试会执行 build-plugin.mjs 刷新产物（产物本就是生成物，刷新即同步）。
-// 直跑：env -u CCR_ORG_DIR node --import tsx/esm tests/test-p1-build.ts
+// 直跑：env -u CCR_ORG_DIR node --import tsx/esm tests/test-p1-build.ts（npm 腿 test:p1-build
+// ＝cc-bare.sh 同命令包装，DEV-259 注册）。
+// DEV-259（matrix 注册前置）：静态面**先构建后断言**——DEV-44 产物出 git 后新检出零
+// 产物，先断言必 ENOENT 红（新 worktree 实证 4/5）；首跑兼作自举，套件冷/热检出自包含，
+// 断言语义不变（产物面=刚构建态）。
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
@@ -47,8 +51,15 @@ async function runBuild(): Promise<void> {
   await execFileP("node", ["scripts/build-plugin.mjs"], { cwd: join(root, "relay") });
 }
 
-// ---- 静态面（构建前先验证在产物已生成态） ----
+// ---- 自举构建（DEV-259：见文件头注——新检出零产物先造出来） ----
 console.log("#018-P1b build-plugin 三产物");
+try {
+  await runBuild();
+} catch (e) {
+  ok(false, "自举构建异常（ABI 闸/构建链）：" + (e as Error).message);
+}
+
+// ---- 静态面（在产物已生成态验证） ----
 try {
   for (const [label, p] of [["插件 bundle", pluginBundle], ["desktop bundle", desktopBundle], ["Web 副本", webCopy]] as const) {
     ok(statSync(p).isFile() && statSync(p).size > 0, `${label}存在且非空（${(statSync(p).size / 1024 / 1024).toFixed(1)}MB）`);
@@ -83,9 +94,8 @@ try {
   ok(false, "静态面读取异常：" + (e as Error).message);
 }
 
-// ---- 幂等面（连跑两次构建，第二次前后快照零 diff） ----
+// ---- 幂等面（再跑一次构建，前后快照零 diff；首跑已作自举，见文件头注） ----
 try {
-  await runBuild(); // 第一跑：把任何 stale 刷新到与源同步
   const before = snapshot();
   await runBuild(); // 第二跑：可重复执行验证
   const after = snapshot();

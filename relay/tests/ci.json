@@ -199,7 +199,8 @@
     "test:board-persist-channel",
     "test:c1-cli",
     "test:c3-cli",
-    "test:dev205-cloud-probe"
+    "test:dev205-cloud-probe",
+    "test:p1-build"
   ],
   "quarantine": {
     "test:retired-live": "时限性·长周期设计态｜依赖 30min 巡检周期的真 relay 观测件（1200s 预算仍心跳等待；矩阵本不含）｜出处 docs/night-audit/red-baseline-verdicts-2026-11-28.md §戊",
@@ -255,6 +256,7 @@
     "test:tauritrust": "本单入层（dev234-bare-register，2026-12-07）｜族：桌面壳可信源/版本守卫｜处置：DEV-226 五件裸件之一——t-8942b92a「Nova 桌面永远连接中」根治三件契约锁（tauri.localhost 三点收口/版本拼盘/halfconn 兜底链），20/0 全绿×3；口 8871 独占（xmsg-e2e 迁随机带后）｜出处 DEV-234 回执",
     "test:relfix-s1": "本单入层（dev234-bare-register，2026-12-07）｜族：派单闸/零产出翻转｜处置：relfix 家族 S1（multica poisoned.go 假成功翻转范式落地件，14/0 全绿×3；与 test:relfix-s2 同族——s2 入层时曾借本件回归绿）；进程内集成件零口绑定（CCR_PORT=8791 仅 env 钉，非 listen）｜出处 DEV-234 回执",
     "test:relfix-s3": "本单入层（dev234-bare-register，2026-12-07）｜族：派单台账世代 CAS/收口回执｜处置：relfix 家族 S3（multica mech2 P3/P4/P7 范式落地件，19/0 全绿×3）；进程内集成件零口绑定（CCR_PORT=8794 仅 env 钉，非 listen）；兄弟 S4 因 8795/8796 与 xmsg-e2e 双口冲突未决暂缓（台账挂账）｜出处 DEV-234 回执",
+    "test:relfix-s4": "本单入层（b2-prereq，2026-12-07）｜族：跨端命令回执三分（multica MUL-4257 语义落地件：明确失败/成功未知不重放/不确定入队待确认＋ws-server LAN 面幂等）｜处置：DEV-234 B2 池件（绿×3）入层前置＝LAN relay 腿 8796 与 test:xmsg-e2e 桥腿同口双绑定（s3 行「兄弟 S4 暂缓」挂账裁决）——本单迁 8796→8846（8790-8899 段无主口，台账 8795/8796 行拆分同步）后注册入 watch；口 8795（桥，不动）＋8846（LAN relay 腿）｜出处 DEV-259 回执（DEV-234 B2 池清偿）",
     "test:subfanout": "本单入层（dev234-bare-register，2026-12-07）｜族：DS 订阅 fan-out/通知直通｜处置：裸件（端口台账 8897 行曾错标 matrix——无 script 实为三层皆无，本单同步纠行）——单元+集成 20/0 全绿×3；口 8897 独占｜出处 DEV-234 回执",
     "test:lanip": "本单入层（dev234-bare-register，2026-12-07）｜族：LAN 发现/网卡探测｜处置：#25 根修面纯单测（detectLanIp 环境敏感分支含公司机形态），零依赖零口全绿×3（node 直跑 .mjs）｜出处 DEV-234 回执",
     "test:scan-contract": "本单入层（dev234-bare-register，2026-12-07）｜族：扫码配对协议契约｜处置：#22 后立契约锁（网页码形态 × App parseScanPayload 真源解析，「8 位配对码被拒」类回归锚），零依赖零口全绿×3（node 直跑 .mjs）｜出处 DEV-234 回执",
