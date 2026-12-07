@@ -35,10 +35,16 @@ const mkDir = (tag: string) => mkdtempSync(join(tmpdir(), `ccr-rulebc-${tag}-`))
 
 // 环境保存/恢复（进程级 env 是全局面，测试尾部统一还原）
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["CCR_ORG_DIR", "CCR_CONFIG_FILE", "CCR_STORAGE_READ_MODE"] as const;
+const ENV_KEYS = ["CCR_ORG_DIR", "CCR_CONFIG_FILE", "CCR_STORAGE_READ_MODE", "CCR_ARTIFACTS_DIR"] as const;
 for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
 const dirs: string[] = [];
 process.env.CCR_STORAGE_READ_MODE = "json";
+// [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）CCR_ARTIFACTS_DIR 第四钉：orgCommand
+// rule-* 咽喉与确认卡 ✓ 收口 appendDispatch(done) 终态归档解析 artifactsDir()（DEV-217
+// 第四口闸）——本机实测漏钉即「确认卡 ✓ 受理」单点红（33/34，本地-only 基线红；钉后
+// 34/34）。test-lib.ts pinSandbox ④ 同口径。
+process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-rulebc-art-"));
+dirs.push(process.env.CCR_ARTIFACTS_DIR);
 
 interface RuleFrame { type: string; seq: number; payload: { entries?: RuleEntry[]; entity_refs?: string[]; delta?: { upserts: RuleEntry[]; removes: string[] } } }
 
@@ -178,6 +184,7 @@ section("\nS5 rules 总开关关：广播照发（面板可视即库真值）");
 process.env.CCR_ORG_DIR = savedEnv.CCR_ORG_DIR;
 process.env.CCR_CONFIG_FILE = savedEnv.CCR_CONFIG_FILE;
 process.env.CCR_STORAGE_READ_MODE = savedEnv.CCR_STORAGE_READ_MODE;
+process.env.CCR_ARTIFACTS_DIR = savedEnv.CCR_ARTIFACTS_DIR;
 for (const d of dirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 清理尽力 */ } }
 console.log(`\nrules-broadcast: ${pass}/${pass + fail}`);
 process.exit(fail > 0 ? 1 : 0);

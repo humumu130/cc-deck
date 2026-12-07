@@ -32,6 +32,7 @@ console.log("== B/C/D relay 面 ==");
 const ORG = mkdtempSync(join(tmpdir(), "ccr-c2-org-"));
 const DATA = mkdtempSync(join(tmpdir(), "ccr-c2-data-"));
 process.env.CCR_ORG_DIR = ORG;
+process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-c2-art-")); // [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）第四钉：appendDispatch 终态归档咽喉解析 artifactsDir()（DEV-217 第四口闸），漏钉=开发机生产 artifacts 有内容即武装拒跑；pinSandbox ④ 同口径
 process.env.CCR_NO_TITLE_GEN = "1";
 process.env.CCR_STORAGE_READ_MODE = "json";
 try {
@@ -78,6 +79,6 @@ try {
   const r2 = (mgr as any).handleTurnReport("sid-c2", "key-a");
   const r3 = (mgr as any).handleTurnReport("sid-c2", "key-b");
   ok(r1 === true && r2 === false && r3 === true, "D④ turn-report 60s 同键去重/新键放行");
-} finally { delete process.env.CCR_ORG_DIR; }
+} finally { delete process.env.CCR_ORG_DIR; delete process.env.CCR_ARTIFACTS_DIR; }
 console.log(`chain2: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

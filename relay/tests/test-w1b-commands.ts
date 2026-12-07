@@ -9,10 +9,20 @@
 // 断言时间全定值（at=1000 等），无两个取时点 Date.now 比对。
 // 直跑入口（relay 目录）：
 //   env -u CCR_ORG_DIR node --import tsx/esm tests/test-w1b-commands.ts
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const WEB_HTML = fileURLToPath(new URL("../../web-console/index.html", import.meta.url));
+
+// [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）CCR_ARTIFACTS_DIR 第四钉：本件今日纯
+// 投影面（锚点段提取 new Function 直跑，不 import relay src），但被测段语义即 org 命令
+// payload 组装——未来若加 relay 侧真链路腿，appendDispatch 终态归档咽喉解析
+// artifactsDir()（DEV-217 第四口闸）即同形转红（本地-only 基线红）；预防性先钉，
+// test-lib.ts pinSandbox ④ 同口径。
+const ART = mkdtempSync(join(tmpdir(), "ccr-w1b-art-"));
+process.env.CCR_ARTIFACTS_DIR = ART;
 
 let pass = 0;
 let fail = 0;
@@ -205,4 +215,6 @@ const notif = (key: string, over: Partial<NotifItem> = {}): NotifItem =>
   check(!segCode.includes("Date.now"), "⑥ W1B 段不取时（时间由调用方注入 at——断言无两个取时点问题）");
 }
 
+rmSync(ART, { recursive: true, force: true });
+delete process.env.CCR_ARTIFACTS_DIR;
 finish();

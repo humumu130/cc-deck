@@ -17,6 +17,12 @@ function assert(cond: boolean, name: string) {
 const BIN = new URL("../../cc-plugins/plugins/cc-deck/bin/leader-dispatch", import.meta.url).pathname;
 
 async function main(): Promise<void> {
+  // [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）CCR_ARTIFACTS_DIR 第四钉：C 段
+  // appendDispatch 台账往返（及 B 段 CLI 子进程 env 继承）终态归档咽喉解析
+  // artifactsDir()（DEV-217 第四口闸），漏钉=开发机生产 ~/.cc-deck/artifacts 有内容即
+  // 武装拒跑（本地-only 基线红）；test-lib.ts pinSandbox ④ 同口径。
+  const ART = mkdtempSync(join(tmpdir(), "revexcl-art-"));
+  process.env.CCR_ARTIFACTS_DIR = ART;
   console.log("A. 入口透传与选席防线（relay 层已建验锚——W-PRREVIEW 期机制+本批白名单确认）");
   {
     const { readFileSync: rf } = await import("node:fs");
@@ -95,6 +101,8 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n========== revexcl 套件：${pass} 通过 / ${fail} 失败 ==========`);
+  rmSync(ART, { recursive: true, force: true });
+  delete process.env.CCR_ARTIFACTS_DIR;
   process.exit(fail > 0 ? 1 : 0);
 }
 void main();

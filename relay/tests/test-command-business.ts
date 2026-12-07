@@ -31,6 +31,11 @@ function finish(): never {
 }
 
 const dataDir = mkdtempSync(join(tmpdir(), "ccr-command-business-"));
+// [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）CCR_ARTIFACTS_DIR 第四钉：create 漏斗/
+// appendDispatch 终态归档咽喉解析 artifactsDir()（DEV-217 第四口闸），漏钉=开发机生产
+// ~/.cc-deck/artifacts 有内容即武装拒跑（本地-only 基线红）；test-lib.ts pinSandbox ④ 同口径。
+const ART = mkdtempSync(join(tmpdir(), "ccr-command-business-art-"));
+process.env.CCR_ARTIFACTS_DIR = ART;
 const errorOf = (result: ReturnType<typeof handleOrgActionCreate>): string => result.ok ? "" : result.error;
 try {
   const validOrg = fixture<OrgActionCreatePayload>("command-org-create-valid.json");
@@ -99,6 +104,8 @@ try {
   check(!preflightEngineProfile(zcodeProfile, { TEST_PROVIDER_KEY: "x", TEST_PROVIDER_BASE_URL: "https://runtime.example.test" }).ok, "ZCode profile preflight is unsupported");
 } finally {
   rmSync(dataDir, { recursive: true, force: true });
+  rmSync(ART, { recursive: true, force: true });
+  delete process.env.CCR_ARTIFACTS_DIR;
 }
 
 finish();

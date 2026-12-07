@@ -36,6 +36,7 @@ const root = mkdtempSync(join(tmpdir(), "cc-deck-b0-parity-"));
 const oldDataDir = process.env.CCR_DATA_DIR;
 const oldOrgDir = process.env.CCR_ORG_DIR;
 const oldTasksDir = process.env.CCR_TASKS_DIR;
+const oldArtifactsDir = process.env.CCR_ARTIFACTS_DIR;
 const oldReadMode = process.env.CCR_STORAGE_READ_MODE;
 const oldCloudUrl = process.env.CCR_CLOUD_URL;
 const oldCloudToken = process.env.CCR_CLOUD_TOKEN;
@@ -102,6 +103,12 @@ try {
   mkdirSync(join(root, "tasks"), { recursive: true });
   process.env.CCR_ORG_DIR = join(root, "org");
   process.env.CCR_TASKS_DIR = join(root, "tasks");
+  // [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）CCR_ARTIFACTS_DIR 第四钉（org/tasks
+  // 同缝）：活 mgr 的 org 命令面 appendDispatch 终态归档咽喉解析 artifactsDir()（DEV-217
+  // 第四口闸），漏钉=开发机生产 ~/.cc-deck/artifacts 有内容即武装拒跑（本地-only 基线
+  // 红）；test-lib.ts pinSandbox ④ 同口径。
+  mkdirSync(join(root, "artifacts"), { recursive: true });
+  process.env.CCR_ARTIFACTS_DIR = join(root, "artifacts");
   process.env.CCR_CLOUD_URL = "";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WATCHDOG_DISABLE = "1";
@@ -402,6 +409,8 @@ try {
   else process.env.CCR_ORG_DIR = oldOrgDir;
   if (oldTasksDir === undefined) delete process.env.CCR_TASKS_DIR;
   else process.env.CCR_TASKS_DIR = oldTasksDir;
+  if (oldArtifactsDir === undefined) delete process.env.CCR_ARTIFACTS_DIR;
+  else process.env.CCR_ARTIFACTS_DIR = oldArtifactsDir;
   if (oldCloudUrl === undefined) delete process.env.CCR_CLOUD_URL;
   else process.env.CCR_CLOUD_URL = oldCloudUrl;
   if (oldCloudToken === undefined) delete process.env.CCR_CLOUD_TOKEN;

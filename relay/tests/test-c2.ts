@@ -7,7 +7,8 @@
 //   §D 降级：json 读档=零 SQLite 参与口径（事务短路纯文件）；SQLite 建库失败=
 //      纯文件账降级（#158 语义）不炸主链
 // 直跑：cd relay && env -u CCR_ORG_DIR -u CCR_DATA_DIR -u CCR_PORT npx tsx tests/test-c2.ts
-import { rmSync, mkdirSync } from "node:fs";
+// npm 腿（DEV-276 注册）：npm run test:c2（同款 env -u 三钉；watch 层本地盯守，晋 matrix 待 PM 复核）
+import { rmSync, mkdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -117,6 +118,17 @@ console.log("§D 降级：");
   const g = gidOf(created as never);
   const act = setGroupStatus(g, "active", undefined, DIR);
   assert2(act.ok, "D1 json 档三口照常纯文件（事务短路，结果 ok）", act.ok ? "" : act.error);
+  // P3-a（night-reviewer DEV-268 审查②建议，nr268-json-probe 形态合流）：json 档零建库
+  // 行为锁——写面不止「ok」，库文件面必须零痕迹（修前 json 档写口推 ck 同族越权面真
+  // 开库＝基线建库 true／修后零建库，见 DEV-268 审查回执）。§T/§S/§N 已在 data 目录
+  // 制库，data2 为本节专用处女目录——断言面=「json 档写面零新建」而非「既有目录清零」。
+  process.env.CCR_DATA_DIR = SB("../data/test-c2-data2/");
+  const createdB = createGroup({ name: "c2-d1b", anchor_dir: "/tmp/c2-d1b", tier: "轻立项" }, DIR);
+  const gb = gidOf(createdB as never);
+  const actB = setGroupStatus(gb, "active", undefined, DIR);
+  assert2(actB.ok && !existsSync(join(process.env.CCR_DATA_DIR, "cc-deck.sqlite3")),
+    "D1b json 档零建库（dataDir 无 cc-deck.sqlite3）——P3-a 行为锁（修前基线建库 true）", actB.ok ? "" : actB.error);
+  process.env.CCR_DATA_DIR = SB("../data/test-c2-data/");
   delete process.env.CCR_STORAGE_READ_MODE;
   // D2 SQLite 建库失败（dataDir 指只读路径）→纯文件账降级不炸主链
   process.env.CCR_DATA_DIR = "/dev/null/no-such-dir/c2";

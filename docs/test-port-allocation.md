@@ -201,26 +201,37 @@ spawn 真 relay，不属登记口径）；npm 腿 `test:p1-build`＋ci.json **ma
 build-plugin.mjs ABI 闸设计态拒绝（`relay/scripts/build-plugin.mjs:181`，期望 ABI 127
 ＝node 22 族，App 内嵌 relay 运行时档），CI node 22 下绿（CI 目击留后续轮核）。
 
-零口形态追加三（2026-12-07 DEV-258 裸件收编批三/B1-4 修红批，清单＝DEV-234 回执 B1 表
+零口形态追加四（2026-12-07 DEV-258 裸件收编批三/B1-4 修红批，清单＝DEV-234 回执 B1 表
 续批六件之二至六）：`test-updated-at-guard.ts`/`test-w2b-artifacts.ts`/`test-w3-domains.ts`/
 `test-stream-delta.ts` 四件纯单测零口（无 startServer/listen/spawn 绑定——纯函数＋源码
 静态锚形态）；p9-killswitch/notify2 两件 cfg 8796 非绑定字面量已并入上行 8796 注记。
 六件均随批注册入 watch（`npm run test:p9-killswitch` 等），运行腿见 ci.json watch 层。
 
-零口形态追加四（2026-12-08 DEV-263 b1-5 修红批）：`test-c3.ts`/`test-retired-causes.ts`/
+零口形态追加五（2026-12-08 DEV-263 b1-5 修红批）：`test-c3.ts`/`test-retired-causes.ts`/
 `test-patrol.ts`/`test-src2.ts`/`test-005-leaderhide-web.ts`/`test-005-clouddead.ts`
 六件零口件——进程内集成/纯静态锚+eval 直跑，无 startServer/listen/spawn 真 relay
 （test-patrol 的 PatrolModule 定时器进程内自起自停；test-c3 的 CCR_PORT 仅 env 剥离
 非绑定）；npm 腿六键＋ci.json watch 层（处置与锚迁移来历见各 watch 行）。同批
 `test-c2.ts` 修锚后仍红 4（T3a/T3b/T3c/N1）＝org 投影刀 A 发散真产品回归（DEV-263
-回执上报，产品修复单另立），**不入 watch**。
+回执上报，产品修复单另立），**不入 watch**——〔已销项 2026-12-08 DEV-276：产品
+修复单＝DEV-268（org-ckpt P0，PR #323 并集重放 dev@`2a12ee84`），修后 dev 基线
+直跑 16/16×2，`test:c2` 随批注册入 watch（watch 127→128，npm 腿
+`env -u CCR_ORG_DIR -u CCR_DATA_DIR -u CCR_PORT tsx`）；同件零口口径同 test-c3
+（进程内集成，CCR_PORT 仅 env 剥离非绑定），night-reviewer P3-a json 档零建库
+行为锁（D1b：json 档建组/切态后断言 dataDir 无 cc-deck.sqlite3）同批合流；
+台账「追加五」段 c2 条目随批收口〕（段号随 DEV-272 理序，原序「追加四」）。
 
-零口形态追加五（2026-12-08 DEV-269 B1 池收官批，清单＝DEV-234 回执 B1 表末两件）：
+零口形态追加六（2026-12-08 DEV-269 B1 池收官批，清单＝DEV-234 回执 B1 表末两件）：
 `test-m-observ.ts` 纯单测零口（归档链真函数直调＋源码静态锚，无 startServer/listen/
 spawn 绑定）；`test-cmode-batch2.ts` 进程内 SessionManager 件（cfg 8797 非绑定 mock
 字面量，resolveEnvScope sandbox 审计类同款——不属登记口径）。两件均随批注册入 watch
 （`npm run test:cmode-batch2`/`npm run test:m-observ`），运行腿见 ci.json watch 层
 （watch 119→121）。
+
+段号理序注记（2026-12-08 DEV-272）：本组段号曾双「追加三」撞号（DEV-259 与 DEV-258，
+2026-12-07 同日批各自追加所致），DEV-263/DEV-269 批沿用撞号后续号——本批理为连续序
+一~六（DEV-258 段起顺位+1）。历史回执/commit message 中的旧段号以批单号（DEV-xxx）
+对勘为准。
 
 ## 留单（改不动/待办）
 
