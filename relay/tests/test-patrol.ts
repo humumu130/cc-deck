@@ -57,11 +57,14 @@ const mod = new PatrolModule(mgr, {
   // 健康 worker：WORKING + updated_at 现在
   const s2 = mgr.ensureExternal("ext-patrol-fresh", "/tmp/patrol", "健康验证", "patrol-fresh-1");
   s2.status = "WORKING";
-  // compacting worker：停滞但压缩期静默合法
+  // compacting worker：停滞但压缩期静默合法。#199 B3（478bc4cb，10-21）起语义收紧：
+  // compacting 豁免仅覆盖 <90min（>90min＝压缩标志挂死，按看门狗状态机卡死上报）——
+  // 原锚钉 90min 整＝判界外（runFull 的 now 晚数毫秒→严格大于→入列误报）。挪 80min
+  // 回合法窗，豁免面断言力度不变；挂死上报腿（>90min）不归本锚（#199 自验面）。
   const s3 = mgr.ensureExternal("ext-patrol-compacting", "/tmp/patrol", "压缩验证", "patrol-cmp-1");
   s3.status = "WORKING";
   s3.compacting = true;
-  s3.updated_at = Date.now() - 90 * 60_000;
+  s3.updated_at = Date.now() - 80 * 60_000;
 }
 mod.runFull();
 await wait(50);

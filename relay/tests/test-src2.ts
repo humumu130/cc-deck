@@ -42,13 +42,19 @@ console.log("-- A. withRelaySource 直跑 --");
 
 // ---- B. 双出口接线静态锚（#117 教训：两出口必须同键） ----
 console.log("-- B. 双出口接线 --");
-ok(ws.includes("sessions: withRelaySource(mgr.snapshot(), opts.relayName?.())"), "B1 ws-server LAN SNAPSHOT 注入（relay_name 同源 opts.relayName）");
-ok(cc.includes("sessions: withRelaySource(this.mgr.snapshot(), this.extra?.relayName?.())"), "B2 cloud-client 云 SNAPSHOT payload 注入（#117 两出口同键）");
-ok((cc.match(/withRelaySource\(this\.mgr\.snapshot\(\), this\.extra\?\.relayName\?\.\(\)\)/g) ?? []).length >= 3, "B3 cloud-client 三处（payload+size probe×2——夹紧探测与实发同形）");
+// B1 锚随 bootfast2（b2f2bc48，11-05）迁移：注入点包进 IIFE（__bootSnapSessions 计数
+// 源）——锚取位置无关子串，语义不变（LAN SNAPSHOT 以同源 opts.relayName 注入）。
+ok(ws.includes("withRelaySource(mgr.snapshot(), opts.relayName?.())"), "B1 ws-server LAN SNAPSHOT 注入（relay_name 同源 opts.relayName）");
+// B2/B3/H1 锚随 DEV-107 B2②（b32e707a，12-01）迁移：原「probe×2+实发各自
+// withRelaySource(mgr.snapshot()) 三遍重算」收敛为单次构建共享引用（snapSessions——
+// 夹紧探测与实发同引用，语义升级非弱化）：phone/wan 两面各一次构建、payload 与
+// clampSnapshotLogs 探测同消费。
+ok(cc.includes("const snapSessions = withRelaySource(this.mgr.snapshot(), this.extra?.relayName?.())"), "B2 cloud-client 云 SNAPSHOT 注入单建（#117 两出口同键——B2② 形）");
+ok((cc.match(/clampSnapshotLogs\(snapSessions,/g) ?? []).length === 2, "B3 cloud-client 夹紧探测同引用（phone/wan 两面各一次构建内探测——B2② 同引用形）");
 {
   const idx = cc.indexOf("payload: {");
   const seg = cc.slice(idx, idx + 400);
-  ok(seg.includes("withRelaySource(this.mgr.snapshot()"), "B4 SNAPSHOT payload 段无漏网裸 snapshot()（首 400 字内注入在场）");
+  ok(seg.includes("sessions: snapSessions"), "B4 SNAPSHOT payload 段无漏网裸 snapshot()（sessions 键消费注入构建）");
 }
 
 // ---- C. web 消费面守卫（relay 下发自动优先，零改兼容的机制锚） ----
@@ -147,10 +153,10 @@ console.log("-- G. 打标块逻辑直跑（W-SRCLABEL） --");
 
 // ---- H. W-SRC2 本批（t-c2109d08 四路收口）：wan resume 面 + web MERGE_KEYS + mobile per-session ----
 console.log("-- H. wan 面注入/web 增量透传/mobile per-session（本批） --");
-ok((cc.match(/withRelaySource\(this\.mgr\.snapshot\(\)/g) ?? []).length === 6, "H1 wan resume 面三处（probe×2+实发）全包 withRelaySource（phone 3+wan 3）");
+ok((cc.match(/withRelaySource\(this\.mgr\.snapshot\(\), this\.extra\?\.relayName\?\.\(\)\)/g) ?? []).length === 2 && (cc.match(/sessions: snapSessions,/g) ?? []).length === 3, "H1 wan resume 面+phone 面全包 withRelaySource（B2② 单建共享形：两面各一建，探测信封+双实发三消费点同引用）");
 ok((cc.match(/\.\.\.\(this\.extra\?\.relayName\?\.\(\) \? \{ relay_name: this\.extra\.relayName\(\) \} : \{\}\)/g) ?? []).length === 2, "H2 relay_name 双面下发（phone 密封面+wan resume 面——#117 键补齐 wan）");
 ok((cc.match(/\.\.\.\(this\.extra\?\.lanHint\?\.\(\) \? \{ lan_hint: this\.extra\.lanHint\(\) \} : \{\}\)/g) ?? []).length === 2, "H3 lan_hint 双面下发（同 H2 口径）");
-ok(sd.includes('"relay_source"]; // W-SRC2 #134（本批①）'), "H4 web MERGE_KEYS 补 relay_source（SESSION_UPDATED 增量面透传/自愈）");
+ok(/"relay_source"[^\n]*W-SRC2 #134（本批①）/.test(sd), "H4 web MERGE_KEYS 补 relay_source（SESSION_UPDATED 增量面透传/自愈——行内位置无关锚：DEV-50 后 relay_source 不再是 MERGE_KEYS 末键）");
 ok(mj.includes("const sourceBadge = (s)") && mj.includes("s.relay_source"), "H5 mobile 源徽章 per-session 化（relay_source 优先，回落本源名）");
 ok((mj.match(/sourceBadge\(s\)/g) ?? []).length >= 3, "H6 mobile 逐卡/详情/任务行三调用点穿参（组织确认卡/引擎分组无会话上下文走回落）");
 

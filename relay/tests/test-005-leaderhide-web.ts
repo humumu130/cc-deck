@@ -54,7 +54,7 @@ console.log("-- A. renderMyList 双口径 + 记账 --");
   ok(!/pm\|/.test(fn.split("/^")[1] || ""), "A4 词表不含 pm（PM 会话卡照常直列，禁猜删口径）");
   ok(/\[\.\.\.S\.sessions\.values\(\)\]\s*\.filter\(\(x\) => !isLeaderSession\(x\)\)/.test(sessionDomain.replace(/\s+/g, " ")), "A5 liveSessions 排除 leader 在场");
   ok(sessionDomain.includes("isLeaderSession(x) || !((pinnedKeep(x)"), "A6 filterHidden 记账含 leader（FB17 防死循环）");
-  ok(/\[\.\.\.liveSessions\]\s*\.filter\(\(x\) => filterDef\.test\(x\) && !slimVisible\(x\)\)/.test(sessionDomain.replace(/\s+/g, " ")), "A7 slimHiddenIds 记账走 liveSessions（leader 不重复入 slim 账）");
+  ok(/\[\.\.\.liveNonRetired\]\s*\.filter\(\(x\) => filterDef\.test\(x\) && !slimVisible\(x\)\)/.test(sessionDomain.replace(/\s+/g, " ")), "A7 slimHiddenIds 记账走 liveNonRetired（leader 不重复入 slim 账——a0202962 retired-sessions 起基座更名 liveSessions→liveNonRetired，语义同）");
   ok(sessionDomain.includes("S.leaderSessionId = typeof p.leader_session_id === \"string\""), "A8 SNAPSHOT.leader_session_id 读取接线在场");
   // ---- B. isLeaderSession 直跑（mock S + slimRoster 闭包自由变量） ----
   console.log("-- B. isLeaderSession 直跑 --");
@@ -91,7 +91,7 @@ console.log("-- D. mobile.js renderInbox 过滤 --");
 {
   const fn = blockFrom("const mobileLeaderIds = () => {", mobileJs);
   ok(fn.length > 0, "D1 mobileLeaderIds 帮手在场");
-  ok(mobileJs.includes("allSessions().filter((s) => !leaderIds.has(s.session_id))"), "D2 renderInbox 主列表过滤调用在场");
+  ok(mobileJs.includes("!leaderIds.has(s.session_id) && !retiredIds.has(s.session_id)"), "D2 renderInbox 主列表过滤调用在场（a0202962 retired-sessions 起过滤面双腿：leader 隐藏+退休隐藏）");
   ok(/leader\|领队/.test(fn), "D3 词表同口径（leader|领队）");
   if (fn.length > 0) {
     const mk = (S: any) => {

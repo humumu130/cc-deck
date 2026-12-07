@@ -207,6 +207,14 @@ build-plugin.mjs ABI 闸设计态拒绝（`relay/scripts/build-plugin.mjs:181`�
 静态锚形态）；p9-killswitch/notify2 两件 cfg 8796 非绑定字面量已并入上行 8796 注记。
 六件均随批注册入 watch（`npm run test:p9-killswitch` 等），运行腿见 ci.json watch 层。
 
+零口形态追加四（2026-12-08 DEV-263 b1-5 修红批）：`test-c3.ts`/`test-retired-causes.ts`/
+`test-patrol.ts`/`test-src2.ts`/`test-005-leaderhide-web.ts`/`test-005-clouddead.ts`
+六件零口件——进程内集成/纯静态锚+eval 直跑，无 startServer/listen/spawn 真 relay
+（test-patrol 的 PatrolModule 定时器进程内自起自停；test-c3 的 CCR_PORT 仅 env 剥离
+非绑定）；npm 腿六键＋ci.json watch 层（处置与锚迁移来历见各 watch 行）。同批
+`test-c2.ts` 修锚后仍红 4（T3a/T3b/T3c/N1）＝org 投影刀 A 发散真产品回归（DEV-263
+回执上报，产品修复单另立），**不入 watch**。
+
 ## 留单（改不动/待办）
 
 - **test-conn-stability spawn 路径断（已销项，2026-12-02 conn-stability-probe-fix）**：
