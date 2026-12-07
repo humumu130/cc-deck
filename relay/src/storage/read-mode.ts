@@ -385,6 +385,46 @@ export function ensureStoreQuiet(dirs: ReadModeDirs): StoragePort {
   return port;
 }
 
+/** orgckpt-P0（DEV-268）：org 源写面重灌待办（orgDir 键）。写口事务内推进 ck 时入列
+ * （importOrg 自持事务，嵌套写口事务=编程错误），commit 后由 resyncOrgDomainsAfterCommit
+ * 消费（org-write-tx withStorageTx 出口）。 */
+const orgWriteResyncPending = new Set<string>();
+
+/** orgckpt-P0（DEV-268）：单 orgDir 强制重灌 org 域（写面行落库补齐——五表唯一写者是导入器，
+ * 写面只写文件+推 ck，行必须经 importOrg forceRescan 落库）。失败=作废三源 ck＋踢一次后台
+ * 全量导入（回落 bootfast3 前「失配→级联重扫」语义=自愈），绝不向上抛（写面已成功，降级安全）。 */
+function resyncOrgDomainNow(dirs: ReadModeDirs, port: StoragePort, srcName: string): void {
+  try {
+    importOrg(port, dirs.orgDir, { forceRescan: true });
+  } catch (err) {
+    console.warn(`[read-mode] org 写面重灌失败（${srcName}，作废三源 ck 回落失配重扫自愈）: ${err instanceof Error ? err.message : String(err)}`);
+    try {
+      const sources = ["org.json", "projects.json", "confirms.json"].map((f) => join(dirs.orgDir, f));
+      port.exec("DELETE FROM import_checkpoint WHERE path IN (?, ?, ?)", sources);
+      shadowSigCache.delete(dirs.dataDir);
+      scheduleShadowImport(port, dirs, shadowSourcesSig(dirs));
+    } catch { /* 兜底再失败：ck 已作废，下次读/重启的 ensureStore 走级联重扫（幂等自愈） */ }
+  }
+}
+
+/** orgckpt-P0（DEV-268）：写口事务 commit 后消费口（org-write-tx 调）。逐 orgDir 强制重灌
+ * （Set 天然同 orgDir 去重）；空集零成本（高频通知写口同经此函数，Set 查空即回）。绝不抛。 */
+export function resyncOrgDomainsAfterCommit(): void {
+  if (orgWriteResyncPending.size === 0) return;
+  for (const orgDir of [...orgWriteResyncPending]) {
+    try {
+      const dirs = resolveDirs({ orgDir });
+      const port = ensureStoreQuiet(dirs);
+      if (port.inTransaction) continue; // 防御位：他路活事务（正常流程 commit 后必 false）——留列下次 commit 重试
+      orgWriteResyncPending.delete(orgDir);
+      resyncOrgDomainNow(dirs, port, basename(orgDir));
+    } catch (err) {
+      orgWriteResyncPending.delete(orgDir);
+      console.warn(`[read-mode] org 写面重灌消费失败（${orgDir}）:`, err instanceof Error ? err.message : String(err));
+    }
+  }
+}
+
 /** bootfast3（t-e23febf2，实产反例：源变更后重启 HTTP 阻塞 1-2.5 分钟）：org 三源写面
  * checkpoint 推进口。
  *
@@ -397,10 +437,19 @@ export function ensureStoreQuiet(dirs: ReadModeDirs): StoragePort {
  * checkpoint（观测口径与 import-org observe 逐字同款）→ 失配窗收窄到「文件写后到推进前
  * 的崩溃窗」（POSIX 上 rename+checkpoint 为两步，窗内崩溃回退现状重扫语义——幂等无恶化）。
  *
+ * orgckpt-P0（DEV-268，bootfast3 刀 A 的越权半边）：org 写路径**从不直写库行**
+ * （withOrgWriteTx 的 port 仅作 BEGIN IMMEDIATE 互斥锁；"group"/org_confirm 五表唯一写者
+ * 是导入器）→ 写面先推 ck=导入器 fast-path 恒命中跳过 → 写面新行（新组/新确认单/状态迁移）
+ * 对 sqlite 投影**永久不可见**（重启不自愈：DB 内 ck 持久匹配；生产实锤 197 条确认单丢投影
+ * 含 2 张活待决卡）。补齐=推进 ck 后强制重灌 org 域（resyncOrgDomainNow）：事务内不能
+ * importOrg（嵌套 begin=编程错误）→ 入列 orgWriteResyncPending 交 commit 后消费口；
+ * 裸写面（无事务，如 writeOrgAnchor）直接同步重灌。
+ *
  * 容错：推进失败只 warn 不抛——checkpoint 停旧=下轮导入按现状重扫（幂等），写面成功
  * 语义不受影响。低频面（org 写=立项/结项/确认卡），ensureStoreQuiet 首建开销可接受。 */
 export function advanceOrgSourceCheckpoint(file: string): void {
   try {
+    if (currentReadMode() === "json") return; // json 档零 SQLite 参与铁律（不建库不推 ck——此前 json 档写面建口推 ck 是同族越权面，随本修收口）
     if (!existsSync(file)) return; // 写面刚写成功必在——防御位（clearOrgAnchor 删文件形不推进）
     const dirs = resolveDirs({ orgDir: dirname(file) });
     const port = ensureStoreQuiet(dirs);
@@ -417,6 +466,9 @@ export function advanceOrgSourceCheckpoint(file: string): void {
       offset: lines.length,
       schemaVersion: ORG_IMPORT_SCHEMA_VERSION,
     });
+    // orgckpt-P0（DEV-268）：行落库补齐（见函数头注「越权半边」）——ck 推进只堵级联窗。
+    if (port.inTransaction) { orgWriteResyncPending.add(dirs.orgDir); return; }
+    resyncOrgDomainNow(dirs, port, basename(file));
   } catch (err) {
     console.warn(`[read-mode] org 源 checkpoint 推进失败（${basename(file)}，下轮导入按重扫幂等处理）: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -1109,6 +1161,7 @@ export function resetReadModeForTest(): void {
   }
   portCache.clear();
   shadowCooldown.clear();
+  orgWriteResyncPending.clear(); // orgckpt-P0（DEV-268）：写面重灌待办随隔离清零
   degradationNotified = false;
   lastDegradation = null; // R-3 台账随隔离清零（生产面降级恒久=进程级事实，不清）
   resetSqliteDriverForTest(); // 清测试注入与驱动缓存（下次按真实环境重载）
