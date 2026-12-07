@@ -213,7 +213,13 @@ build-plugin.mjs ABI 闸设计态拒绝（`relay/scripts/build-plugin.mjs:181`�
 （test-patrol 的 PatrolModule 定时器进程内自起自停；test-c3 的 CCR_PORT 仅 env 剥离
 非绑定）；npm 腿六键＋ci.json watch 层（处置与锚迁移来历见各 watch 行）。同批
 `test-c2.ts` 修锚后仍红 4（T3a/T3b/T3c/N1）＝org 投影刀 A 发散真产品回归（DEV-263
-回执上报，产品修复单另立），**不入 watch**。
+回执上报，产品修复单另立），**不入 watch**——〔已销项 2026-12-08 DEV-276：产品
+修复单＝DEV-268（org-ckpt P0，PR #323 并集重放 dev@`2a12ee84`），修后 dev 基线
+直跑 16/16×2，`test:c2` 随批注册入 watch（watch 127→128，npm 腿
+`env -u CCR_ORG_DIR -u CCR_DATA_DIR -u CCR_PORT tsx`）；同件零口口径同 test-c3
+（进程内集成，CCR_PORT 仅 env 剥离非绑定），night-reviewer P3-a json 档零建库
+行为锁（D1b：json 档建组/切态后断言 dataDir 无 cc-deck.sqlite3）同批合流；
+台账「追加四」段 c2 条目随批收口〕。
 
 零口形态追加五（2026-12-08 DEV-269 B1 池收官批，清单＝DEV-234 回执 B1 表末两件）：
 `test-m-observ.ts` 纯单测零口（归档链真函数直调＋源码静态锚，无 startServer/listen/
