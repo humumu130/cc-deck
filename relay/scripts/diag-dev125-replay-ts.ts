@@ -38,6 +38,7 @@ function seed(): { seededAt: number; t0: number } {
   const tasksDir = join(sandbox, "tasks");
   mkdirSync(dataDir, { recursive: true });
   mkdirSync(orgDir, { recursive: true });
+  mkdirSync(join(sandbox, "artifacts"), { recursive: true }); // DEV-224：artifacts 面沙盒目录（bootRelay env 钉配套）
   mkdirSync(tasksDir, { recursive: true });
   writeFileSync(join(dataDir, "token"), TOKEN, "utf-8");
 
@@ -97,6 +98,7 @@ function bootRelay(): { promise: Promise<BootResult>; child: ReturnType<typeof s
     CCR_DATA_DIR: join(sandbox, "data"),
     CCR_ORG_DIR: join(sandbox, "org"),
     CCR_TASKS_DIR: join(sandbox, "tasks"),
+    CCR_ARTIFACTS_DIR: join(sandbox, "artifacts"), // DEV-224（223 test-cbs 同型补钉）：子进程 argv=src/index.ts 四口闸全静默＋...process.env 带真 HOME——不钉则 artifacts 缺省落生产 ~/.cc-deck/artifacts
     CCR_PORT: String(PORT),
     CCR_BRIDGE_TOKEN: "diagbridge0000",
     CCR_RELAY_ENV_FILE: envFile, // events 组=不存在文件（boot-env existsSync 守卫直接跳过）

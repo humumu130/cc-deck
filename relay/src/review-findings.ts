@@ -20,6 +20,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { orgDir, readDispatchLogFile } from "./org.js";
+import { resolveDataDir } from "./config.js"; // DEV-224：data 面单源收敛（DL-P1-9 第一口闸家族；acceptance.ts 同款底座直取，org.ts 为同闸镜像非直取）
 import { subFanTarget } from "./subfanout.js";
 
 /** fenced block info string（识别键——审查者按此写，解析器按此扫） */
@@ -136,9 +137,10 @@ export interface ReviewReworkTarget {
   via: "pr-url" | "branch";
 }
 
-function dataDirOf(): string {
-  return process.env.CCR_DATA_DIR || join(process.env.HOME ?? "~", ".cc-deck", "data");
-}
+// DEV-224：原私有 dataDirOf() 内联（CCR_DATA_DIR || join(HOME ?? "~", ".cc-deck", "data")）
+// 无闸且非单源（harvest.ts dataDir() 同型残留，同批收敛）——收敛到 config.resolveDataDir()。
+// 语义注记：原 HOME??\"~\" 缺省在 HOME 未设的平台产出字面 \"~/.cc-deck/data\" 死路径（寻址
+// 恒空=静默降级），单源 homedir() 跨平台取真值；生产 bundle 解析不变（~/.cc-deck/data）。
 
 /** 派单账（leader-dispatches.ndjson）branch 寻址——字段缺省宽容（账在写侧演进；
  *  id 键 dispatch_id/id 双形态兼容——harvest.ts 同款不信任处理）。 */
@@ -175,7 +177,7 @@ export function resolveReviewReworkTarget(receiptText: string, dir?: string, dat
     }
   }
   // 键2：分支 token × 派单账 branch
-  for (const did of dispatchIdsByBranch(new Set(branchTokens(receiptText)), dataDir ?? dataDirOf())) candidates.push({ did, via: "branch" });
+  for (const did of dispatchIdsByBranch(new Set(branchTokens(receiptText)), dataDir ?? resolveDataDir())) candidates.push({ did, via: "branch" });
   for (const c of candidates) {
     const fan = subFanTarget(c.did, dir);
     if (fan) return { dispatchId: fan.dispatchId, sessionId: fan.sessionId, via: c.via };

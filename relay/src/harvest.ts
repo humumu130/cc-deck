@@ -10,10 +10,10 @@
 // 恒带 relay_source 供 UI 置灰非本机源。
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { readDispatchLog, orgDir } from "./org.js";
 import { artifactsDir } from "./artifacts.js"; // DEV-223：acceptanceHint 面 artifactsDir 单源收敛（217 第四口闸家族）
+import { resolveDataDir } from "./config.js"; // DEV-224：data 面单源收敛（DL-P1-9 第一口闸家族；acceptance.ts 同款底座取用）
 
 export interface HarvestCheckRow {
   gate: "receipt" | "sections" | "tail" | "commits" | "dirty" | "acceptance";
@@ -46,16 +46,21 @@ interface LeaderDispatchRow {
   [k: string]: unknown;
 }
 
-function dataDir(): string {
-  return process.env.CCR_DATA_DIR || join(homedir(), ".cc-deck", "data");
-}
+// DEV-224：原私有 dataDir() 内联（CCR_DATA_DIR || join(homedir(), ".cc-deck", "data")）
+// 无闸且非单源——收敛到 config.resolveDataDir()（223 收敛 artifacts 读面同款习语）。
+// 语义注记：生产 bundle（CC_DECK_PLUGIN define）解析不变（~/.cc-deck/data）；开发缺省
+// 由「硬编码生产家」改为随 relay 进程同源（cwd/data）——两本账寻址与 relay 自身数据面
+// 对齐；|| 与单源 ?? 的空串语义差=病态 env 态，不构成真实分歧（223 同款注记）。
+// 已知张力（审查 R1 P3-2/R2 P3 备案，非本批引入）：dev 无钉形态下派单账随 cwd/data 走、
+// 台账 readDispatchLog 随 orgDir() 缺省 ~/.cc-deck/org 走（org.ts 既有缺省）——两账异源
+// 时 locateDispatch 派单账腿读空=账外单回落，不炸。
 
 /** 两本账寻址（§1.2）：①派单账 leader-dispatches.ndjson（同 id 末行）②派单台账
  *  dispatch-log.ndjson（readDispatchLog 收敛末行）。派单账优先（worktree/receipt/
  *  base_sha 台账行不带）；两账缺席容忍（账外单走手工指路）。 */
 function locateDispatch(id: string): { ledger: LeaderDispatchRow | null; logEntry: ReturnType<typeof readDispatchLog>[number] | null } {
   let ledger: LeaderDispatchRow | null = null;
-  const lp = join(dataDir(), "leader-dispatches.ndjson");
+  const lp = join(resolveDataDir(), "leader-dispatches.ndjson");
   if (existsSync(lp)) {
     try {
       for (const line of readFileSync(lp, "utf-8").split("\n")) {
@@ -99,7 +104,7 @@ export interface HarvestCheckInput {
 export function harvestCheck(input: HarvestCheckInput, opts: { relaySource?: string } = {}): HarvestCheckResult {
   // relay_source 缺省自读 data/relay-name（#100 自定义名；响应恒带——§1.4 UI 置灰依据）
   if (opts.relaySource === undefined) {
-    try { opts.relaySource = readFileSync(join(dataDir(), "relay-name"), "utf-8").trim() || "本机 relay"; } catch { opts.relaySource = "本机 relay"; }
+    try { opts.relaySource = readFileSync(join(resolveDataDir(), "relay-name"), "utf-8").trim() || "本机 relay"; } catch { opts.relaySource = "本机 relay"; }
   }
   const base_result: HarvestCheckResult = {
     ok: false, dispatch_id: "", title: "", session_id: "", ledger_status: "",

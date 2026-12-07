@@ -24,7 +24,8 @@
 //
 // 直跑：node tests/dev218-r2-realform.mjs <bundle路径>（缺省取 ../relay-dev218.mjs）
 // 沙盒纪律照 R1：随机口 18000-19999；CCR_DATA_DIR/ORG/BIN/TASKS/PROJECTS_ROOT/
-// CLAUDE_CONFIG_DIR 全钉 mkdtemp；CCR_RELAY_ENV_FILE 钉不存在路径防生产灰度键泄入；
+// CLAUDE_CONFIG_DIR/CCR_ARTIFACTS_DIR（DEV-224 补钉）全钉 mkdtemp；
+// CCR_RELAY_ENV_FILE 钉不存在路径防生产灰度键泄入；
 // 伪项目 cwd 落 ~/.cc-deck-dev218-fakeproj（isSandboxCwd 闸拦 /tmp 族）；收尾全清。
 import { spawn } from "node:child_process";
 import { createServer as tcpCreateServer, connect as tcpConnect } from "node:net";
@@ -42,7 +43,7 @@ mkdirSync(EVID, { recursive: true });
 
 const ROOT = mkdtempSync(join(tmpdir(), "ccdeck-dev218-"));
 const DATA = join(ROOT, "data");
-for (const d of [DATA, join(ROOT, "org"), join(ROOT, "bin"), join(ROOT, "tasks"), join(ROOT, "projects"), join(ROOT, "claude-cfg")]) mkdirSync(d, { recursive: true });
+for (const d of [DATA, join(ROOT, "org"), join(ROOT, "bin"), join(ROOT, "tasks"), join(ROOT, "projects"), join(ROOT, "claude-cfg"), join(ROOT, "artifacts")]) mkdirSync(d, { recursive: true });
 const FAKEPROJ = join(homedir(), ".cc-deck-dev218-fakeproj");
 mkdirSync(FAKEPROJ, { recursive: true });
 writeFileSync(join(FAKEPROJ, "DEV218-TEST-SANDBOX.txt"), "DEV-218 测试沙盒伪项目目录，harness 收尾自动删除\n");
@@ -137,6 +138,7 @@ const relayEnv = {
   CCR_PORT: String(RELAY_PORT), CCR_TOKEN: RELAY_TOKEN, CCR_BRIDGE_TOKEN: RELAY_BRIDGE_TOKEN,
   CCR_DATA_DIR: DATA, CCR_ORG_DIR: join(ROOT, "org"), CCR_ORG_BIN_DIR: join(ROOT, "bin"),
   CCR_TASKS_DIR: join(ROOT, "tasks"), CCR_PROJECTS_ROOT: join(ROOT, "projects"), CCR_CWD: FAKEPROJ,
+  CCR_ARTIFACTS_DIR: join(ROOT, "artifacts"), // DEV-224（223 test-cbs 同型补钉，审查 P3-2 漏网）：argv=bundle 非 test-* 四口闸全静默＋HOME 取 homedir() 真家——不钉则 artifacts 缺省落生产 ~/.cc-deck/artifacts（当前云桥重连场景不触 artifacts 写路径，钉为防漂移）
   CLAUDE_CONFIG_DIR: join(ROOT, "claude-cfg"),
   CCR_CLOUD_URL: `ws://127.0.0.1:${EDGE_PORT}/cloud`, CCR_CLOUD_TOKEN: CLOUD_TOKEN,
   CCR_NO_MDNS: "1", CCR_NO_TITLE_GEN: "1", CCR_NO_BRIDGE_MIRROR: "1", CCR_NO_LEADER: "1",

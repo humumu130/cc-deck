@@ -1,5 +1,8 @@
 // #30 插件三组件端到端终版：真 relay 进程 + 真插件 hook 脚本子进程 + USERPROFILE 重定向隔离
 // 验：A qNotify（忙碌插话→USER_NOTE）/ B taskGuard（待办摘要注入 stdout）/ C restorePoint（state.md 落盘）/ D Stop 拦截
+// DEV-224 化石注记：ws import 与 relay cwd 硬编码 D:/dev/cc-watch（旧仓旧机绝对路径），
+// 本仓本机不可跑——钉 CCR_ARTIFACTS_DIR 为复活预置（HOME=fakeHome 替身已兜底缺省面，
+// 本钉兼防 ...process.env 展开携带 stale CCR_ARTIFACTS_DIR 泄入子 relay）。
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +17,7 @@ const data = join(deck, "data"); // relay dataDir 同目录（生产对齐：cli
 mkdirSync(data, { recursive: true });
 writeFileSync(join(deck, "config.json"), JSON.stringify({ taskGuard: true, qNotify: true, restorePoint: true }));
 
-const env = { ...process.env, CCR_DATA_DIR: data, CCR_PORT: PORT, USERPROFILE: fakeHome, HOME: fakeHome };
+const env = { ...process.env, CCR_DATA_DIR: data, CCR_PORT: PORT, USERPROFILE: fakeHome, HOME: fakeHome, CCR_ARTIFACTS_DIR: join(deck, "artifacts") };
 delete env.CCR_CLOUD_URL;
 const relay = spawn("npx", ["tsx", "src/index.ts"], { cwd: "D:/dev/cc-watch/relay", env, stdio: ["ignore", "pipe", "pipe"], shell: true });
 await new Promise((r) => setTimeout(r, 5500));
