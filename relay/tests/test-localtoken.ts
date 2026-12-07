@@ -60,7 +60,7 @@ console.log("A1 重连链探针先行（scheduleReconnect）:");
   const ci = blk.indexOf("connectLan(context)");
   ok(pi >= 0 && ai > pi && ci > ai, "探针→应用→连接 序列（probe→apply→connect 顺序钉死）");
   ok(/context === ctx/.test(blk), "仅本机 ctx 应用探针（云 ctx 防御性判同）");
-  ok(/context\.reconnectDelay = Math\.min\(context\.reconnectDelay \* 2, 30000\)/.test(blk), "退避曲线原样（探针叠加不破坏 #40web 退避）");
+  ok(/context\.reconnectDelay = Math\.min\(context\.reconnectDelay \* 2, 15000\)/.test(blk), "退避曲线封顶 15s（W-LINKQUALITY 提速②web 侧 30→15s 对齐 cloud-client——DEV-246 修锚：探针叠加不破坏退避结构）");
 }
 
 // ---------- A2 applyLocalProbe 刷新面 ----------

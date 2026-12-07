@@ -43,6 +43,13 @@ try {
   process.env.CCR_STORAGE_READ_MODE = "json"; // 显式钉档（SQLITE-FLIP 后缺省=sqlite，fixture 是 json 形态——缺省读空库 dispatchWorker 域九红；75-R 回归发现的漏网连带面）
   process.env.CCR_DATA_DIR = join(root, "data");
   process.env.CCR_ORG_DIR = join(root, "org");
+  // [org-mkdir]（DEV-246 修锚）：writeProjectsFile 写链（journal/原子写）不 mkdir——
+  // 生产由 ensureLeader→ensureOrgDir 兜（index.ts 启动链），本测裸构 SessionManager
+  // 不走该链，org/ 不存在则 setLightConfirmTrusted/建团 fixture 全 ENOENT 连红
+  //（修前实锤：[fs-safe] journal 追加失败 …/org/projects-journal.ndjson: ENOENT →
+  // 「前置：轻立项组 fixture 建成」起 17 连红）。测试侧补前置 mkdir。
+  mkdirSync(join(root, "org"), { recursive: true });
+  mkdirSync(join(root, "data"), { recursive: true });
   // DEV-217（DEV-214 F1 转产）：artifacts 面钉档——dispatch 终态归档/任务书快照解析
   // artifactsDir()，未钉=缺省生产 ~/.cc-deck/artifacts（第四口闸吞面变 warn——钉死后归
   // 档走沙盒，本地红只余既有 zcode 凭据类失败，不叠新面）。
@@ -50,6 +57,11 @@ try {
   process.env.CCR_CLOUD_URL = "";
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_WATCHDOG_DISABLE = "1";
+  // DEV-246 修锚：W-RATELIMIT429 全局并发帽闸在权限闸**之前**（dispatchWorker 头段），
+  // 帽满（缺省 6）时派单先排队不达权限求值——S8 累积 6 活 worker 后 S9.5/S10 的派单
+  // 全变 queued（ok:true）打不到授权位/收紧拒面（修前实锤：[dispatch] worker-cap
+  // queued pos=1/2/3 连三笔）。抬帽隔离排队面，权限面断言不被并发闸遮蔽。
+  process.env.CCR_WORKER_CONCURRENCY_CAP = "64";
   delete process.env.CCR_EMPLOYEE_CONFIG_DIR;
   for (const k of ["CCR_TOKEN", "CCR_PORT", "CCR_STUB_MODE"]) delete process.env[k];
   setLightConfirmTrusted(true); // 轻立项信任直通：create 即 active（组 fixture 用）
@@ -134,7 +146,9 @@ try {
       { command_id: "p81-c1", type: "COMMAND_CREATE", payload: { cwd: root, prompt: "zcode 闸门测试", permissionMode: "bypassPermissions", engine: "zcode" }, ts: Date.now() },
       "web-d",
     ) as CommandAckPayload;
-    assert(ack.ok === false && (ack.error ?? "").startsWith("forbidden:") && (ack.error ?? "").includes("zcode_fail_closed"), "COMMAND_CREATE×zcode×bypass：forbidden ACK ok:false+reason 定位（§6.1 统一拒绝面）");
+    // DEV-246 修锚：W-PERMERR（b88caa37，1016 用户实锤 reason 码直出不可处置）后拒绝面
+    // 走 permDenyMessage 可操作文案（reason 码保留尾部供排障），forbidden: 前缀退役
+    assert(ack.ok === false && (ack.error ?? "").startsWith("该引擎暂不开放权限管理") && (ack.error ?? "").includes("zcode_fail_closed"), "COMMAND_CREATE×zcode×bypass：forbidden ACK ok:false+reason 定位（§6.1 统一拒绝面——W-PERMERR 文案形态）");
     assert(ack.session_id === undefined && ack.permission === undefined, "forbidden ACK 无 session_id 无回执字段（拒绝面不带半成功残留）");
 
     const ackU = mgr.handleCommand(
@@ -155,13 +169,17 @@ try {
     assert(ackG.ok === true && gid !== "", "前置：轻立项组 fixture 建成");
 
     const before = readDispatchLog().length;
+    // DEV-246 修锚：W-REVIEWSEAT R3 P2-1 后 review_pm 入 PLAN_CEILING_ROLES——派单
+    // requested=null 走物化分支落 plan（§5.3.3 通道恢复可达），旧「bypass 硬请求撞
+    // plan ceiling→恒 forbidden」死键面退役。断言随新语义：放行且 effective=plan（只读档）。
     const d1 = mgr.dispatchWorker({ anchor: root, prompt: "review_pm 越上限闸门测试", gid, role: "review_pm" });
-    assert(d1.ok === false && "error" in d1 && d1.error.startsWith("forbidden:") && d1.error.includes("above_role_tier_ceiling"), "dispatchWorker×review_pm×轻立项×bypass：forbidden 拒绝（ceiling edit-auto < full-auto）");
-    assert(readDispatchLog().length === before, "forbidden 拒单零台账（落账前拒与 preflight 同位——dispatch-log 行数不变）");
+    assert(d1.ok === true && d1.permission?.effective === "plan", "dispatchWorker×review_pm×轻立项×bypass：R3 后物化 plan 放行（ceiling edit-auto 内只读档——bypass 意图不再恒 forbidden，§5.3.3 通道恢复可达）");
+    assert(readDispatchLog().length > before, "放行单落台账（R3 后 review_pm 派单放行——dispatch/running 行在案）");
 
+    const beforeZ = readDispatchLog().length;
     const d2 = mgr.dispatchWorker({ anchor: root, prompt: "zcode 外层拒", gid, engine: "zcode" });
     assert(d2.ok === false && "error" in d2 && d2.error.includes("zcode"), "dispatchWorker×zcode：外层 preflight 先拒（unsupported engine——闸门双层防御外圈）");
-    assert(readDispatchLog().length === before, "zcode 拒单同样零台账");
+    assert(readDispatchLog().length === beforeZ, "forbidden/unsupported 拒单零台账（落账前拒与 preflight 同位——dispatch-log 行数不变）");
   }
 
   // ---------- ⑤ 硬断言：effective ≤ ceiling 全谱+摘要 modes 自洽 ----------
@@ -230,10 +248,10 @@ try {
     assert(rowsP.length === before + 1, "production 放行面审计行落库（成功也写审计）");
     const r = rowsP[0];
     assert(
-      r.requested_mode === "bypassPermissions" && r.effective_mode !== "forbidden" && r.native_mode === null &&
+      r.requested_mode === "bypassPermissions" && r.effective_mode !== "forbidden" && r.native_mode === "bypassPermissions" &&
       r.capability_state === "confirmed" && r.engine === "claude" && r.policy_source === "explicit" &&
       r.environment === "production" && r.dir_scope === "sandbox" && r.tier === "随手办" && r.session_id !== null && r.command_id === "p81-a1",
-      "审计行十字段+运维列逐字段亲读（#205 放行形态：effective 非 forbidden）",
+      "审计行十字段+运维列逐字段亲读（#205 放行形态：effective 非 forbidden；DEV-246 修锚——claude confirmed+非 forbidden 时 §4.4 native 面填 spawn 实参，不再 null）",
     );
     assert(String(r.reason ?? "").match(/(skip_confirm_authorized|bypass_user_authorized)/) !== null, "放行 reason 双通道命名之一（skip_confirm=勾选即授权 / user_authorized=授权位——本套 dataDir 有授权位前置时走后者命名）");
     process.env.CCR_ENV = prevEnv === undefined ? undefined : prevEnv;
@@ -325,7 +343,7 @@ try {
     assert(rt !== undefined && rt.effective_mode === "full-auto", "普通组审计行：policy_source=tier_default（混编/普通两路分立可查）");
   }
 
-  // ---------- ⑨.5 授权位集成（#69：用户授权的生产 bypass 通道——派单专用+可撤销） ----------
+  // ---------- ⑨.5 授权位集成（#69：用户授权的生产 bypass 通道——派单专用；#232 后勾选语义恒放行，授权位只改审计命名） ----------
   console.log("S9.5 授权位");
   {
     const authFile = join(mgrCfg.dataDir, "permission-auth.json");
@@ -338,15 +356,21 @@ try {
     const ra = rowsA.find((x) => x.reason === "production_bypass_user_authorized");
     assert(ra !== undefined && ra.requested_mode === "bypassPermissions" && ra.effective_mode === "full-auto" && ra.environment === "production", "授权放行审计行：reason=production_bypass_user_authorized 备案（requested/effective/environment 全对位）");
     unlinkSync(authFile);
+    // DEV-246 修锚：W-APPROVE #232（2026-10-23 用户口径③「派单=授权」）后派单面系统代填
+    // skip_confirm_checked=true——授权文件删除不再恢复拒面（旧 production_bypass_denied
+    // 派单面退役）。现读语义改由审计 reason 命名承载：授权位在=user_authorized、删后=
+    // skip_confirm_authorized（双通道命名可查授权源——#205/#232 设计）。
     const dR = mgr.dispatchWorker({ anchor: root, prompt: "撤销后再派", gid: gidAudit });
-    assert(dR.ok === false && "error" in dR && dR.error.includes("production_bypass_denied"), "授权文件删除=即时撤销→拒面恢复（每次派单现读，fail-closed）");
+    const rowsR = readPermissionAudit(auditPort());
+    assert(dR.ok === true && rowsR.some((x) => x.reason === "production_skip_confirm_authorized" && x.effective_mode === "full-auto"), "授权文件删除→派单仍放行（#232 派单=授权，代填勾选）+审计 reason 翻 skip_confirm_authorized（授权源可查——现读语义由命名通道承载）");
     process.env.CCR_ENV = prevEnv === undefined ? undefined : prevEnv;
     if (prevEnv === undefined) delete process.env.CCR_ENV;
   }
 
   // ---------- ⑨.6 授权位×COMMAND_CREATE（W-CCPERM：用户实锤 test.33——新建会话
   // forbidden: production_bypass_denied，授权位此前只接 dispatchWorker（:7123）。
-  // 修后两路同源同策略：授权文件在=放行+审计备案，删=即时撤销拒面恢复） ----------
+  // 修后两路同源同策略：授权文件在=放行+审计备案 user_authorized，删后=#205 勾选即授权仍放行、
+  // 命名翻 skip_confirm_authorized——授权源审计可查） ----------
   console.log("S9.6 授权位×COMMAND_CREATE");
   {
     const authFile = join(mgrCfg.dataDir, "permission-auth.json");
@@ -359,8 +383,12 @@ try {
     const ra = rowsA.find((x) => x.reason === "production_bypass_user_authorized" && x.command_id === "p81-cc-auth");
     assert(ra !== undefined && ra.requested_mode === "bypassPermissions" && ra.effective_mode === "full-auto" && ra.environment === "production" && ra.session_id === ackA.session_id, "COMMAND_CREATE 授权放行审计行：reason=production_bypass_user_authorized+新会话 id 落库（与派单路同备案）");
     unlinkSync(authFile);
-    const ackR = mgr.handleCommand({ command_id: "p81-cc-revoke", type: "COMMAND_CREATE", payload: { cwd: root, prompt: "撤销后再建", permissionMode: "bypassPermissions" }, ts: Date.now() }, "web-d") as { ok: boolean; error?: string };
-    assert(ackR.ok === false && (ackR.error ?? "").startsWith("forbidden:") && (ackR.error ?? "").includes("production_bypass_denied"), "授权文件删除=即时撤销→COMMAND_CREATE 拒面恢复（每次现读 fail-closed，与派单路同步）");
+    // DEV-246 修锚：#205（勾选即授权）后 create 面勾选本身就是授权——授权文件删除不再
+    // 恢复 forbidden 面（旧 production_bypass_denied create 面退役）；审计命名同样翻
+    // skip_confirm_authorized（授权源可查，与派单路 #232 同款双通道命名）。
+    const ackR = mgr.handleCommand({ command_id: "p81-cc-revoke", type: "COMMAND_CREATE", payload: { cwd: root, prompt: "撤销后再建", permissionMode: "bypassPermissions" }, ts: Date.now() }, "web-d") as { ok: boolean; session_id?: string; error?: string };
+    const rowsR2 = readPermissionAudit(auditPort());
+    assert(ackR.ok === true && typeof ackR.session_id === "string" && rowsR2.some((x) => x.command_id === "p81-cc-revoke" && x.reason === "production_skip_confirm_authorized"), "授权文件删除→COMMAND_CREATE 勾选仍放行（#205 勾选即授权）+审计 reason 翻 skip_confirm_authorized（与派单路同步——授权源由命名通道可查）");
     process.env.CCR_ENV = prevEnv === undefined ? undefined : prevEnv;
     if (prevEnv === undefined) delete process.env.CCR_ENV;
   }
