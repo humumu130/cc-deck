@@ -66,6 +66,7 @@ function readAudit(DATA: string, word: string): number {
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-cmode2-"));
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-cmode2-"));
+  const ART = mkdtempSync(join(tmpdir(), "ccr-art-cmode2-")); // 族一钉（fb14/delivercb 同根，b1-6）：dispatch 链解析 artifactsDir() 落生产被 DEV-217 第四口闸拒单
   // wtpin-sweep：WT 根钉扎（收口清锁/GC 扫描隔离机器全局 /private/tmp 兜底，不触兄弟 worktree）
   const WT_ROOT = mkdtempSync(join(tmpdir(), "ccr-wt-cmode2-"));
   const prev = { ...process.env };
@@ -75,6 +76,7 @@ async function main() {
   process.env.CCR_ORG_DIR = ORG;
   process.env.CCR_NO_TITLE_GEN = "1";
   process.env.CCR_DATA_DIR = DATA;
+  process.env.CCR_ARTIFACTS_DIR = ART;
   process.env.CCR_WT_ROOT = WT_ROOT;
   delete process.env.CCR_CWD;
   try {

@@ -330,7 +330,9 @@
     "test:updated-at-guard": "../scripts/cc-bare.sh tsx tests/test-updated-at-guard.ts",
     "test:w2b-artifacts": "../scripts/cc-bare.sh tsx tests/test-w2b-artifacts.ts",
     "test:w3-domains": "../scripts/cc-bare.sh tsx tests/test-w3-domains.ts",
-    "test:stream-delta": "../scripts/cc-bare.sh tsx tests/test-stream-delta.ts"  },
+    "test:stream-delta": "../scripts/cc-bare.sh tsx tests/test-stream-delta.ts",
+    "test:cmode-batch2": "../scripts/cc-bare.sh tsx tests/test-cmode-batch2.ts",
+    "test:m-observ": "../scripts/cc-bare.sh tsx tests/test-m-observ.ts"  },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "latest",
     "better-sqlite3": "^11.10.0",
