@@ -272,6 +272,7 @@
     "test:boardfresh": "../scripts/cc-bare.sh tsx tests/test-boardfresh.ts",
     "test:bootfast3": "../scripts/cc-bare.sh tsx tests/test-bootfast3.ts",
     "test:c1-cli": "../scripts/cc-bare.sh tsx tests/test-c1-cli.ts",
+    "test:c2": "env -u CCR_ORG_DIR -u CCR_DATA_DIR -u CCR_PORT tsx tests/test-c2.ts",
     "test:c2-report": "../scripts/cc-bare.sh tsx tests/test-c2-report.ts",
     "test:c3-cli": "../scripts/cc-bare.sh tsx tests/test-c3-cli.ts",
     "test:c3": "../scripts/cc-bare.sh tsx tests/test-c3.ts",
