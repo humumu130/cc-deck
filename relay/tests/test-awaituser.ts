@@ -160,6 +160,7 @@ async function eChild(): Promise<number> {
   const DATA = mkdtempSync(join(tmpdir(), "ccr-data-auchild-"));
   process.env.CCR_ORG_DIR = mkdtempSync(join(tmpdir(), "ccr-org-auchild-"));
   process.env.CCR_DATA_DIR = DATA;
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-auchild-")); // [b1-7] 第四钉同款（B 段口径：DEV-217 第四口闸防未来挂点漂移漏沙盒——子进程自建 SessionManager+startServer 与父同构）
   process.env.CCR_ACCEPTANCE_DIR = join(DATA, "acceptances");
   process.env.CCR_STORAGE_READ_MODE = "json";
   process.env.CCR_NO_TITLE_GEN = "1";
@@ -235,6 +236,13 @@ async function integrationTests(): Promise<void> {
   const prev = { ...process.env };
   process.env.CCR_ORG_DIR = mkdtempSync(join(tmpdir(), "ccr-org-await-"));
   process.env.CCR_DATA_DIR = DATA;
+  // [b1-7]（DEV-270）CCR_ARTIFACTS_DIR 第四钉：B⑤ create → orgCommand 咽喉
+  // auditOrgCommand → appendDispatch(done) → org.ts 终态归档咽喉 artifactsDir()
+  //（DEV-217 第四口闸）。本测试钉了 DATA/ORG 却漏第四钉——开发机生产
+  // ~/.cc-deck/artifacts 有真实内容即武装硬闸，create 整单拒跑（ok:false 带闸错），
+  // B⑤/B⑥ 双红（cfId=undefined）；CI 冷 HOME 闸静默故矩阵恒绿=本地-only 基线红。
+  // 与 test-lib.ts pinSandbox ④ 同口径（夹具先于一切 env 读取，直接钉死）。
+  process.env.CCR_ARTIFACTS_DIR = mkdtempSync(join(tmpdir(), "ccr-art-await-"));
   process.env.CCR_ACCEPTANCE_DIR = join(DATA, "acceptances");
   process.env.CCR_STORAGE_READ_MODE = "json"; // observe3 套件同款：json 直读绕 sqlite 锁窗
   process.env.CCR_NO_TITLE_GEN = "1";
