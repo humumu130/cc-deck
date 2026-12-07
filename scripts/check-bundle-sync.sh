@@ -180,9 +180,15 @@ if [ -f cc-plugins/plugins/cc-deck/scripts/relay.mjs ]; then
   # 示语义），一并隔离一切 homedir() 泄漏源。CCR_ENGINE_SCAN_MS=10min 再把后续
   # tick 推出窗（双保险：定时器外构造器 :509 尚有首扫直调，靠 ⑧ 封住）。org/云桥/
   # 镜像/mdns/tasks/engine-scan/HOME 全部钉死
+  # ⑨artifacts 第四钉（DEV-282，DEV-272 回执新发现转产）：artifactsDir()
+  #（relay/src/artifacts.ts:35 =CCR_ARTIFACTS_DIR || homedir()/.cc-deck/artifacts）
+  # 此前未钉——隔离全靠 ⑧HOME 巧合兜底，HOME 被脚本重构/环境注入改变即解析进
+  # 生产家，且冒烟 argv 非 test-* 前缀第四口闸静默不拦；显式钉沙盒与 DATA/ORG/
+  # TASKS 三目录键同处成组（DEV-217/224/270 同族口径）
   CCR_PORT="$SMOKE_PORT" CCR_DATA_DIR="$SMOKE_DIR" CCR_ORG_DIR="$SMOKE_DIR/org" \
     CCR_CLOUD_URL="" CCR_NO_BRIDGE_MIRROR=1 CCR_NO_MDNS=1 CC_DECK_PLUGIN=1 \
-    CCR_TASKS_DIR="$SMOKE_DIR/tasks" CCR_ENGINE_SCAN_MS=600000 \
+    CCR_TASKS_DIR="$SMOKE_DIR/tasks" CCR_ARTIFACTS_DIR="$SMOKE_DIR/artifacts" \
+    CCR_ENGINE_SCAN_MS=600000 \
     HOME="$SMOKE_DIR/home" \
     node cc-plugins/plugins/cc-deck/scripts/relay.mjs >"$SMOKE_LOG" 2>&1 &
   SMOKE_PID=$!
