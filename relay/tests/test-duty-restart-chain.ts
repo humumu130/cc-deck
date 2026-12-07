@@ -82,6 +82,7 @@ const prevDuty = process.env.CCR_PM_DUTY;
 const prevOrg = process.env.CCR_ORG_DIR;
 const prevTitleGen = process.env.CCR_NO_TITLE_GEN;
 const prevCfgFile = process.env.CCR_CONFIG_FILE;
+const prevArtifacts = process.env.CCR_ARTIFACTS_DIR;
 delete process.env.CCR_PM_DUTY; // 全程缺省态（= launchd 冷启 relay env）——R2 段再局部布置
 process.env.CCR_STORAGE_READ_MODE = "json";
 process.env.CCR_NO_TITLE_GEN = "1";
@@ -89,7 +90,12 @@ process.env.CCR_NO_TITLE_GEN = "1";
 const DATA = mkdtempSync(join(tmpdir(), "ccr-data-dutychain-"));
 const ORG = mkdtempSync(join(tmpdir(), "ccr-org-dutychain-"));
 const anchor = mkdtempSync(join(tmpdir(), "ccr-anchor-dutychain-"));
+// [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）CCR_ARTIFACTS_DIR 第四钉：orgAction create
+// 咽喉 appendDispatch(done) 终态归档解析 artifactsDir()（DEV-217 第四口闸），漏钉=开发机
+// 生产 ~/.cc-deck/artifacts 有内容即武装拒跑（本地-only 基线红）；pinSandbox ④ 同口径。
+const ART = mkdtempSync(join(tmpdir(), "ccr-art-dutychain-"));
 process.env.CCR_ORG_DIR = ORG;
+process.env.CCR_ARTIFACTS_DIR = ART;
 try {
   setLightConfirmTrusted(true);
   const mkGroupWithTodo = (mgr: SessionManager, name: string): string => {
@@ -221,6 +227,9 @@ try {
   rmSync(DATA, { recursive: true, force: true });
   rmSync(ORG, { recursive: true, force: true });
   rmSync(anchor, { recursive: true, force: true });
+  rmSync(ART, { recursive: true, force: true });
+  if (prevArtifacts === undefined) delete process.env.CCR_ARTIFACTS_DIR;
+  else process.env.CCR_ARTIFACTS_DIR = prevArtifacts;
 }
 
 console.log(`\n${fail === 0 ? "PASS" : "FAIL"}: ${pass} passed, ${fail} failed`);

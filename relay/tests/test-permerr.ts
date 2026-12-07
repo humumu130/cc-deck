@@ -32,7 +32,12 @@ function assert(cond: boolean, name: string) {
 function section(name: string) { console.log(name); }
 
 const SAVED_ENV: Record<string, string | undefined> = {};
-for (const k of ["CCR_ENV", "CCR_PERMISSION_POLICY", "CCR_TOKEN", "CCR_ORG_DIR", "CCR_DATA_DIR", "CCR_PORT", "CCR_STUB_MODE"]) { SAVED_ENV[k] = process.env[k]; delete process.env[k]; }
+for (const k of ["CCR_ENV", "CCR_PERMISSION_POLICY", "CCR_TOKEN", "CCR_ORG_DIR", "CCR_DATA_DIR", "CCR_PORT", "CCR_STUB_MODE", "CCR_ARTIFACTS_DIR"]) { SAVED_ENV[k] = process.env[k]; delete process.env[k]; }
+// [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）CCR_ARTIFACTS_DIR 第四钉：orgCommand
+// 咽喉（auth-bypass 审计腿）appendDispatch(done) 归档解析 artifactsDir()（DEV-217 第四口
+// 闸），漏钉=开发机生产 ~/.cc-deck/artifacts 有内容即武装拒跑；pinSandbox ④ 同口径。
+const ART = mkdtempSync(join(tmpdir(), "ccr-permerr-art-"));
+process.env.CCR_ARTIFACTS_DIR = ART;
 const restore = () => { for (const [k, v] of Object.entries(SAVED_ENV)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
 
 try {
@@ -113,6 +118,7 @@ try {
 
   rmSync(DATA, { recursive: true, force: true });
   rmSync(CWD, { recursive: true, force: true });
+  rmSync(ART, { recursive: true, force: true });
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail > 0 ? 1 : 0);
 } finally {

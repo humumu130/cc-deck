@@ -10,6 +10,12 @@ import { appendDispatch, readDispatchLog } from "../src/org.js";
 import { createGroup, upsertBoardEntry, moveEntryByDispatch, loadBoard, setLightConfirmTrusted } from "../src/projects.js";
 
 process.env.CCR_STORAGE_READ_MODE = "json";
+// [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）CCR_ARTIFACTS_DIR 第四钉：本件直调
+// appendDispatch（当前行均 running 不触终态，防未来加终态/审计腿即同形转红）——终态
+// 归档咽喉解析 artifactsDir()（DEV-217 第四口闸），漏钉=开发机生产 ~/.cc-deck/artifacts
+// 有内容即武装拒跑；test-lib.ts pinSandbox ④ 同口径。
+const ART = mkdtempSync(join(tmpdir(), "cc-deck-t0b-art-"));
+process.env.CCR_ARTIFACTS_DIR = ART;
 
 let pass = 0, fail = 0;
 const assert = (cond: boolean, name: string) => { if (cond) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.error(`  ✗ ${name}`); } };
@@ -66,5 +72,7 @@ const board = loadBoard(gid, dir);
 assert((board?.entries.length ?? 0) === 1, "卡已落板");
 
 rmSync(dir, { recursive: true, force: true });
+rmSync(ART, { recursive: true, force: true });
+delete process.env.CCR_ARTIFACTS_DIR;
 console.log(`\n== T0b: ${pass} passed, ${fail} failed ==`);
 process.exit(fail ? 1 : 0);

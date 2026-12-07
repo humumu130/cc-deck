@@ -21,13 +21,17 @@ function assert(cond: unknown, name: string) {
 function section(t: string) { console.log(t); }
 
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["CCR_ORG_DIR", "CCR_CONFIG_FILE", "CCR_STORAGE_READ_MODE"] as const;
+const ENV_KEYS = ["CCR_ORG_DIR", "CCR_CONFIG_FILE", "CCR_STORAGE_READ_MODE", "CCR_ARTIFACTS_DIR"] as const;
 for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
 const dirs: string[] = [];
 process.env.CCR_STORAGE_READ_MODE = "json";
 process.env.CCR_NO_LEADER = "1"; // 本测试不测 ensureLeader 链（防意外 spawn 真 CLI）
 
 const mkDir = (tag: string) => { const d = mkdtempSync(join(tmpdir(), `ccr-cmode-${tag}-`)); dirs.push(d); return d; };
+// [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）CCR_ARTIFACTS_DIR 第四钉：orgAction 咽喉
+// appendDispatch(done) 终态归档解析 artifactsDir()（DEV-217 第四口闸），漏钉=开发机生产
+// ~/.cc-deck/artifacts 有内容即武装拒跑（本地-only 基线红）；test-lib.ts pinSandbox ④ 同口径。
+process.env.CCR_ARTIFACTS_DIR = mkDir("art");
 
 interface ModeFrame { type: string; seq: number; payload: Record<string, unknown> }
 
@@ -164,6 +168,7 @@ section("\nS5 跨实例读回（relay 重启 = 文件即真相）");
 process.env.CCR_ORG_DIR = savedEnv.CCR_ORG_DIR;
 process.env.CCR_CONFIG_FILE = savedEnv.CCR_CONFIG_FILE;
 process.env.CCR_STORAGE_READ_MODE = savedEnv.CCR_STORAGE_READ_MODE;
+process.env.CCR_ARTIFACTS_DIR = savedEnv.CCR_ARTIFACTS_DIR;
 delete process.env.CCR_NO_LEADER;
 for (const d of dirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* 清理尽力 */ } }
 console.log(`\ncollab-mode: ${pass}/${pass + fail}`);
