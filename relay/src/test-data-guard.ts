@@ -4,8 +4,20 @@
 // 「fail-fast 硬闸」未落——本件就是那道闸。
 //
 // 判定（四条件同时成立即抛错拒跑）：
-//   ① 测试语境：主入口脚本名匹配 test-*（relay/tests/test-*.ts 直跑、tsx/CI 同判）
-//      ——生产 relay 入口是 src/index.ts，永不匹配；
+//   ① 测试语境（双通道，DEV-272＝DEV-269 审查转产）：
+//      a) 文件名制：主入口脚本名匹配 test-*（relay/tests/test-*.ts 直跑、tsx/CI 同判）
+//         ——生产 relay 入口是 src/index.ts，永不匹配；
+//      b) 沙盒钉制：CCR_DATA_DIR/CCR_ORG_DIR/CCR_ARTIFACTS_DIR/CCR_TASKS_DIR 四键任一
+//         值≠生产缺省（resolve 归一比较——isDataDirIsolated config.ts 同款约定）＝
+//         进程声明了沙盒意图，即测试语境。动机（DEV-269 live 实证）：worker 取证探针
+//         probe-dev269.ts（非 test-* 前缀）钉了 data/org 沙盒但漏钉 artifacts——
+//         dispatch 归档链解析缺省 ~/.cc-deck/artifacts 直写生产，01:13-01:14 落了
+//         9 个 dispatch-runs 目录（事后清理＋如实申报）。b 通道使这类「钉了部分沙盒
+//         的非 test-* 脚本」的漏钉面在解析单点即拒跑，而非静默写生产。
+//         刻意取「值≠缺省」而非「键在场」：生产内嵌 relay 显式 set
+//         CCR_DATA_DIR=生产缺省同值（desktop relay_spawn_env/launchd plist 实形态，
+//         config.ts:69 注释存证）——「键在场即武装」会武装生产进程＝生产事故；
+//         「值等缺省＝无沙盒声明」与 isDataDirIsolated 的隔离判定完全同构。
 //   ② 真实生产数据在场（P1-1 返修根修，2026-11-28）：生产家内存在**数据承载物**——
 //      data/cc-deck.sqlite3、data/events.ndjson、org 记账文件（dispatch-log.ndjson/
 //      org.json/projects.json/boards/等）。裸「目录存在」不行：CI runner 上被测代码会在
@@ -22,8 +34,9 @@
 //      产物（持久 HOME 上前次未钉套件所写）在后续进程首判时在场=武装；
 //   ③ 解析结果落在生产家：dataDir/orgDir 解析值位于 ~/.cc-deck 之下（CCR_DATA_DIR
 //      显式指向生产、或 orgDir 无隔离时的缺省 ~/.cc-deck/org、或插件 bundle 缺省）；
-//   ④ 未显式豁免：CCR_TEST_PROD_DATA_OK=1（只读诊断/迁移工具的声明门——bench-*/
-//      probe-* 命名不匹配 ①，本就不需要豁免）。
+//   ④ 未显式豁免：CCR_TEST_PROD_DATA_OK=1（只读诊断/迁移工具的声明门——裸跑的
+//      bench-*/probe-*（cc-bare.sh 剥 CCR_* 或本就无钉）不匹配 ① 任一通道，本就
+//      不需要豁免；带非缺省钉却确需读生产的诊断走 ④ 豁免门声明）。
 //
 // 沙盒缺省（resolveDataDir 的 cwd/data、mkdtemp 夹具）不在 ~/.cc-deck 下——零波及：
 // 既有钉档测试全部照常。设计取舍：闸放在解析单点（config.resolveDataDir/org.orgDir/
@@ -33,12 +46,33 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-/** 测试语境判定：主入口脚本名形如 test-*.ts|tsx|mjs|cjs|js（CI/本地直跑同判）。
- * 纯函数导出供测试直测。 */
+/** 测试语境判定·通道 a（文件名制）：主入口脚本名形如 test-*.ts|tsx|mjs|cjs|js
+ * （CI/本地直跑同判）。纯函数导出供测试直测。 */
 export function looksLikeTestRunner(): boolean {
   const entry = process.argv[1] ?? "";
   const base = entry.replace(/\\/g, "/").split("/").pop() ?? "";
   return /^test-[^/]+\.(ts|tsx|mjs|cjs|js)$/i.test(base);
+}
+
+/** 沙盒钉面四键 → 生产缺省（与各解析单点缺省同源：config.resolveDataDir/org.orgDir/
+ * artifacts.artifactsDir/read-mode resolveDirs）。 */
+const SANDBOX_PIN_FACES: Array<{ key: string; def: () => string }> = [
+  { key: "CCR_DATA_DIR", def: () => join(homedir(), ".cc-deck", "data") },
+  { key: "CCR_ORG_DIR", def: () => join(homedir(), ".cc-deck", "org") },
+  { key: "CCR_ARTIFACTS_DIR", def: () => join(homedir(), ".cc-deck", "artifacts") },
+  { key: "CCR_TASKS_DIR", def: () => join(homedir(), ".claude", "tasks") },
+];
+
+/** 测试语境判定·通道 b（沙盒钉制，DEV-272）：四键任一**值≠生产缺省**（resolve 归一
+ * 比较，isDataDirIsolated 同款约定）＝进程声明沙盒意图。部分钉同判（DEV-269 探针
+ * 原形＝data+org 钉、artifacts 漏）；值等缺省不算（生产内嵌 relay 显式 set 同值形
+ * 态不得武装）。纯函数导出供测试直测。 */
+export function sandboxIntentDeclared(): boolean {
+  for (const { key, def } of SANDBOX_PIN_FACES) {
+    const v = process.env[key];
+    if (v !== undefined && resolve(v) !== resolve(def())) return true;
+  }
+  return false;
 }
 
 /** 生产家边界：~/.cc-deck（数据面+org 面共用根）。 */
@@ -120,18 +154,19 @@ function insideProduction(dir: string): boolean {
   return (norm(dir) + "/").startsWith(home + "/") || norm(dir) === home;
 }
 
-/** 硬闸本体：测试语境 × 真实生产数据在场 × 路径落生产家 × 未豁免 → 抛错（fail-fast，
- * 不带任何写动作）。what/resolved 仅用于报错定位（"dataDir"/"orgDir" + 解析值）。
+/** 硬闸本体：测试语境（①双通道） × 真实生产数据在场 × 路径落生产家 × 未豁免 → 抛错
+ * （fail-fast，不带任何写动作）。what/resolved 仅用于报错定位（"dataDir"/"orgDir" + 解析值）。
  * 「真实生产数据在场」条件（productionDataPresent）：开发机有生产安装——闸生效，
  * 未钉档即拒跑；CI 自建空壳家——闸静默（P1-1 返修：原裸 existsSync 误杀 boardv2）。 */
 export function assertTestNotTouchingProd(what: string, resolved: string): void {
   if (process.env.CCR_TEST_PROD_DATA_OK === "1") return;
-  if (!looksLikeTestRunner()) return;
+  if (!looksLikeTestRunner() && !sandboxIntentDeclared()) return;
   if (!productionDataPresent()) return;
   if (!insideProduction(resolved)) return;
   throw new Error(
     `[test-data-guard] 测试进程解析${what}到生产数据面：${resolved}——1122 生产库污染事故的复发通道，拒跑。` +
-      `测试请钉 CCR_DATA_DIR/CCR_ORG_DIR/CCR_ARTIFACTS_DIR 到沙盒（mkdtemp 或 tests/test-lib.ts 的 pinSandbox）；确需读生产数据的诊断工具请改名非 test-* 前缀或显式 CCR_TEST_PROD_DATA_OK=1。`,
+      `触发通道：${looksLikeTestRunner() ? "test-* 文件名" : "非缺省沙盒钉（CCR_* 值≠生产缺省）"}。` +
+      `测试请钉 CCR_DATA_DIR/CCR_ORG_DIR/CCR_ARTIFACTS_DIR/CCR_TASKS_DIR 四键到沙盒（mkdtemp 或 tests/test-lib.ts 的 pinSandbox）；确需读生产数据的诊断工具请 scripts/cc-bare.sh 裸跑（剥 CCR_*）或显式 CCR_TEST_PROD_DATA_OK=1。`,
   );
 }
 
@@ -145,18 +180,19 @@ function insideUserClaude(dir: string): boolean {
   return (norm(dir) + "/").startsWith(root + "/") || norm(dir) === root;
 }
 
-/** 用户家配置面硬闸：assertTestNotTouchingProd 同款四条件语义镜像（①test-* runner
+/** 用户家配置面硬闸：assertTestNotTouchingProd 同款四条件语义镜像（①双通道测试语境
  * × ②生产数据在场 × ③落 ~/.claude × ④未豁免 → 抛）。②沿用 productionDataPresent
  *（~/.cc-deck 数据标记）：有真生产安装的机器=真用户在用 Claude Code（~/.claude 是
  * 真配置面）；CI 空壳家静默——P1-1 同款防误杀（agent-teams on 写口自身会在 CI 首跑
  * 物化 ~/.claude/settings.json，裸「文件存在」判定会二次跑误杀）。 */
 export function assertTestNotTouchingUserClaude(what: string, resolved: string): void {
   if (process.env.CCR_TEST_PROD_DATA_OK === "1") return;
-  if (!looksLikeTestRunner()) return;
+  if (!looksLikeTestRunner() && !sandboxIntentDeclared()) return;
   if (!productionDataPresent()) return;
   if (!insideUserClaude(resolved)) return;
   throw new Error(
     `[test-data-guard] 测试进程解析${what}到用户家配置面：${resolved}——测试语境写真用户 ~/.claude（agent-teams on 写口，DEV-201 P3-新①），拒写。` +
-      `测试请钉 CCR_ORG_DIR 到沙盒（写口自动落 org 目录镜像）；确需写真用户家的诊断工具请改名非 test-* 前缀或显式 CCR_TEST_PROD_DATA_OK=1。`,
+      `触发通道：${looksLikeTestRunner() ? "test-* 文件名" : "非缺省沙盒钉（CCR_* 值≠生产缺省）"}。` +
+      `测试请钉 CCR_ORG_DIR 到沙盒（写口自动落 org 目录镜像）；确需写真用户家的诊断工具请 scripts/cc-bare.sh 裸跑（剥 CCR_*）或显式 CCR_TEST_PROD_DATA_OK=1。`,
   );
 }

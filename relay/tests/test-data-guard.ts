@@ -1,7 +1,8 @@
 // DL-P1-9 测试隔离硬闸专项（2026-11-27 夜间缺陷台账）：1122 夜生产库
 // ~/.cc-deck/data/cc-deck.sqlite3 被多进程轮流重灌（约 200 套件没钉读档、60+ 构造
 // SessionManager/写 org 台账）——事故承诺的 fail-fast 硬闸本件落地并断言。
-// 判定要素：①test-* 主入口 ②生产家 ~/.cc-deck 在场 ③解析值落生产家 ④未豁免。
+// 判定要素：①测试语境（双通道：test-* 主入口 **或** 非缺省沙盒钉——DEV-272/⑨段）
+// ②生产家 ~/.cc-deck 在场 ③解析值落生产家 ④未豁免。
 // 本机（开发机，有生产安装）跑即真闸；CI（无生产安装）自动静默——断言用注入的
 // 假 homedir 边界（guard 的 productionHome 只进 assert 的字符串比对，测试里直调
 // 纯函数+临时 argv/豁免变量构造四条件，不真写生产）。
@@ -9,7 +10,7 @@ import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync } from "node:
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { looksLikeTestRunner, productionHome, productionDataPresent, assertTestNotTouchingProd } from "../src/test-data-guard.js";
+import { looksLikeTestRunner, sandboxIntentDeclared, productionHome, productionDataPresent, assertTestNotTouchingProd } from "../src/test-data-guard.js";
 import { pinSandbox } from "./test-lib.js";
 
 let pass = 0, fail = 0;
@@ -197,6 +198,65 @@ const ROOT = pinSandbox("data-guard");
     assert(!throws(() => artifactsDir()) && artifactsDir() === join(productionHome(), "artifacts"), "⑧ CI 形态（无生产数据）缺省解析静默返回——不误伤");
   }
   if (savedArt === undefined) delete process.env.CCR_ARTIFACTS_DIR; else process.env.CCR_ARTIFACTS_DIR = savedArt;
+}
+
+// ---------- ⑨ 双通道·env 面（DEV-272＝DEV-269 审查转产）：非 test-* 前缀 × 沙盒钉 ----------
+{
+  // 通道 b 纯函数面：四键任一「值≠生产缺省」（resolve 归一比较，isDataDirIsolated 同款
+  // 约定）＝沙盒意图声明。非 test-* 前缀脚本（探针/诊断）从此不再因文件名免武装——
+  // DEV-269 probe-dev269.ts（data+org 钉、artifacts 漏）写 9 个 dispatch-runs 目录进
+  // 生产 ~/.cc-deck/artifacts 的事故通道即本面封口。
+  const PIN_KEYS = ["CCR_DATA_DIR", "CCR_ORG_DIR", "CCR_TASKS_DIR", "CCR_ARTIFACTS_DIR"] as const;
+  const savedPins = PIN_KEYS.map((k) => [k, process.env[k]] as const);
+  const savedOk = process.env.CCR_TEST_PROD_DATA_OK;
+  const realArgv1 = process.argv[1];
+  const clearPins = () => { for (const k of PIN_KEYS) delete process.env[k]; };
+  const restorePins = () => {
+    for (const [k, v] of savedPins) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  };
+  process.argv[1] = "/tmp/probe-dev269.ts"; // 事故原形命名：非 test-* 前缀
+  clearPins();
+  const prodData = join(productionHome(), "data");
+  const prodArt = join(productionHome(), "artifacts");
+  // ⑨⓪ 零钉裸跑（cc-bare.sh 剥 CCR_* 形态）＝无沙盒声明，生产行为零改动
+  assert(sandboxIntentDeclared() === false, "⑨⓪ 零钉＝无沙盒声明（裸跑诊断不受扰）");
+  assert(!throws(() => assertTestNotTouchingProd("dataDir", prodData)), "⑨⓪ 非 test-* × 零钉 × 生产路径 → 静默（读生产诊断现状不变）");
+  // ⑨① 钉满沙盒（验收场景原文）：四键全钉非缺省 → 测试语境
+  process.env.CCR_DATA_DIR = join(ROOT, "data");
+  process.env.CCR_ORG_DIR = join(ROOT, "org");
+  process.env.CCR_TASKS_DIR = join(ROOT, "tasks");
+  process.env.CCR_ARTIFACTS_DIR = join(ROOT, "artifacts");
+  assert(sandboxIntentDeclared() === true, "⑨① 非 test-* 前缀 × 钉满沙盒 → 判定为测试语境（双通道 b）");
+  if (productionDataPresent()) {
+    assert(throws(() => assertTestNotTouchingProd("dataDir", prodData)), "⑨① 钉满 × 解析生产家 → 抛错拒跑（钉错位置形态）");
+    const err = (() => { try { assertTestNotTouchingProd("artifactsDir", prodArt); return null; } catch (e) { return e as Error; } })();
+    assert(!!err && err.message.includes("非缺省沙盒钉") && err.message.includes("cc-bare.sh"), "⑨① 报错带 env 通道溯源＋裸跑整改指引（可排障不猜谜）");
+  } else {
+    console.log("  ok - ⑨① CI 形态（无生产数据）闸静默——通道判定由纯函数断言覆盖");
+  }
+  // ⑨② 部分钉（DEV-269 事故原形）：data+org 钉、artifacts 漏 → 仍武装，漏钉面拒跑
+  clearPins();
+  process.env.CCR_DATA_DIR = join(ROOT, "data");
+  process.env.CCR_ORG_DIR = join(ROOT, "org");
+  assert(sandboxIntentDeclared() === true, "⑨② 部分钉（data+org，artifacts 漏）仍判测试语境——probe-dev269 原形");
+  if (productionDataPresent()) {
+    assert(throws(() => assertTestNotTouchingProd("artifactsDir", prodArt)), "⑨② 漏钉面解析缺省生产 artifacts → 抛错（9 个 dispatch-runs 目录事故通道封死）");
+  } else {
+    console.log("  ok - ⑨② CI 形态静默（同上纯函数面覆盖）");
+  }
+  // ⑨③ 缺省同值钉＝不算沙盒声明（生产内嵌 relay 显式 set 形态——武装即生产事故）
+  clearPins();
+  process.env.CCR_DATA_DIR = join(homedir(), ".cc-deck", "data");
+  assert(sandboxIntentDeclared() === false, "⑨③ 值等生产缺省的钉不算沙盒声明（isDataDirIsolated 同款约定）");
+  assert(!throws(() => assertTestNotTouchingProd("dataDir", prodData)), "⑨③ 非 test-* × 同值钉 × 生产路径 → 静默（生产 relay 行为零改动）");
+  // ⑨④ 豁免门对 env 通道同样有效
+  process.env.CCR_DATA_DIR = join(ROOT, "data");
+  process.env.CCR_TEST_PROD_DATA_OK = "1";
+  assert(!throws(() => assertTestNotTouchingProd("artifactsDir", prodArt)), "⑨④ CCR_TEST_PROD_DATA_OK=1 对双通道同样豁免（只读诊断声明门）");
+  delete process.env.CCR_TEST_PROD_DATA_OK;
+  if (savedOk === undefined) delete process.env.CCR_TEST_PROD_DATA_OK; else process.env.CCR_TEST_PROD_DATA_OK = savedOk;
+  process.argv[1] = realArgv1;
+  restorePins();
 }
 
 rmSync(ROOT, { recursive: true, force: true });
