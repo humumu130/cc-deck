@@ -35,6 +35,8 @@ import {
   stripLeadingSystemBlocks,
 } from "./summarizer.js";
 import { deriveTitle } from "./history.js";
+import { classifyClientHint, classifyClientByCwd, shouldCollectExternalSession } from "./client-source.js"; // DEV-254 收纳来源闸
+import { readPluginConfig } from "./plugin-config.js"; // DEV-254 三采集口闸取开关态
 import { readTaskStoreTodos } from "./task-store.js";
 import { resolveSessionTitleFile, scanTitleText, titleFromLine } from "./session-title.js"; // #212 W-SESSLABEL
 import { saveUploadImages, saveUploadFiles, imageRefsOf, type UploadBlob } from "./uploads.js";
@@ -600,6 +602,7 @@ export class Bridge {
     for (const profile of profiles) {
       const id = `ext-${spec.engine}-${profile.sessionId}`;
       const existing = this.mgr.getExternal(id);
+      let engineClientSource: string | undefined; // DEV-254：首次发现的 cwd 分类（建卡时随 opts 定终身；existing 不改判）
       if (!existing && this.mgr.ownsCliSession(profile.sessionId)) continue;
       if (this.mgr.isDeletedExt(id)) continue;
       // #275R 首次发现收编闸：老转录/沙盒转录不再无条件建卡（判据单点在
@@ -612,6 +615,12 @@ export class Bridge {
       //（最强持久意图信号，且置顶补挂路径正为此场景设计），陈年拒收会让置顶卡随
       // 压缩永久消失。沙盒护栏不豁免（.tmp- 置顶无意义）。
       if (!existing) {
+        // DEV-254 收纳来源闸③（引擎档案口）：cwd 启发只认 multica 确定性前缀（R1：
+        // orca 无确定性 cwd 特征不做，盲区二期进程亲代链增强备案）；CLI 且
+        // collectCliSessions=false 同拒。只拦首次发现（建卡前判）——已建卡照常
+        // 更新（隐藏集在下发面盖住，R2 内部面零扰动）
+        const src = classifyClientByCwd(profile.cwd);
+        if (!shouldCollectExternalSession(src, readPluginConfig())) continue;
         const preMatch = processes ? matchEngineProcess(profile, processes) : undefined;
         const verdict = shouldAdoptEngineProfile(profile, { hasLiveProcess: !!preMatch, now });
         if (!verdict.adopt) {
@@ -625,6 +634,7 @@ export class Bridge {
             continue;
           }
         }
+        engineClientSource = src;
       }
       const title = profile.prompt ? profile.title : undefined;
       const state = existing ?? this.mgr.ensureExternal(
@@ -635,7 +645,7 @@ export class Bridge {
         profile.startedAt,
         // #271：新卡带转录真实最后活动——缺省 Date.now() 会把 boot 收编的久休会话洗成
         // 启动时刻（1026「全员 14:25」/「6+ 空 Codex 复活」的建卡半边）
-        { engine: spec.engine, model: profile.model, provider: profile.provider, updatedAt: profile.updatedAt },
+        { engine: spec.engine, model: profile.model, provider: profile.provider, updatedAt: profile.updatedAt, client_source: engineClientSource },
       );
       if (existing) {
         this.mgr.updateExternalProfile(id, {
@@ -870,6 +880,11 @@ export class Bridge {
           // .tmp- 前缀泛化：.tmp-test 沙盒 + .tmp-titlegen 起标题子会话（#283）；
           // #275S 扩系统临时目录+TMPDIR 前缀（isSandboxCwd 单点，ccr- 实锤收编口在此）
           if (isSandboxCwd(cwd)) continue;
+          // DEV-254 收纳来源闸②（孤儿扫描口）：cwd 启发只认 multica 确定性前缀
+          //（~/multica_workspaces/、/private/tmp/multica-task-*——R1 orca 无确定性
+          // 特征不做，宁可漏）；CLI 且 collectCliSessions=false 同拒。建卡前判：
+          // 已注册 ext 的补挂分支（transcriptPaths）在闸前，存量卡续跑不受影响
+          if (!shouldCollectExternalSession(classifyClientByCwd(cwd), readPluginConfig())) continue;
           // 单发探针/一次性 print 模式 CLI（单回合无追问）不值得监控：user<2 且
           // 无工具调用时观察一轮文件增长再定（见 scanOrphanActivity 注释）；
           // 仍在增长 → 穿透收养，否则记探针等下一轮。
@@ -896,7 +911,7 @@ export class Bridge {
           // 与 #271 引擎扫描洗活同族的孤儿路径漏网点）
           let orphanAt = Date.now();
           try { orphanAt = statSync(p).mtimeMs; } catch {}
-          this.mgr.ensureExternal(id, cwd, "", sid, transcriptFirstTs(p), { updatedAt: orphanAt });
+          this.mgr.ensureExternal(id, cwd, "", sid, transcriptFirstTs(p), { updatedAt: orphanAt, client_source: classifyClientByCwd(cwd) });
           this.transcriptPaths.set(id, p);
           this.mgr.setExternalStatus(id, "DONE", "扫描接入（只读）", undefined, orphanAt);
           this.mgr.pushExternalLog(
@@ -1263,6 +1278,16 @@ export class Bridge {
     // 全局 hook 把事件发给生产 relay，不拦就以真实会话身份混进手机列表（#269；
     // 孤儿收养侧 adoptOrphans 另有同款护栏，两路都堵才断根）
     if (isSandboxCwd(ev.cwd)) return { decision: "pass" }; // #275S 判定收口 isSandboxCwd（+TMPDIR/临时目录族）
+    // DEV-254 收纳来源闸①（hook 桥接口）：按 client_hint 分类（R1：未知/无签号一律
+    // 归 CLI，宁漏关不误伤）——第三方且 collectClientSessions=false / CLI 且
+    // collectCliSessions=false → 整会话不建卡不记事件（连 PreToolUse 审批请求也不进：
+    // orca/multica 自有审批面）。入口早退与沙盒护栏同款形态：不进 noHookIds/lastHookAt
+    // 等任何台账，events.ndjson 零行（IO/噪音节省即设计动机）；开关翻开后续事件
+    // 照常进（ensureExternal 存在分支恢复，存量卡无感续跑）
+    {
+      const src = classifyClientHint(ev.client_hint);
+      if (!shouldCollectExternalSession(src, readPluginConfig())) return { decision: "pass" };
+    }
     // hook 事件到达即证明该会话有 hook：从无 hook 疑似名单除名（回合首条转录写入
     // 早于 UserPromptSubmit POST 到达的竞态窗口里可能被 5s tick 误登记，长工具
     // 静默期会被 sweepNoHookIdle 误判回合结束）
@@ -2902,7 +2927,7 @@ export class Bridge {
     const rawPrompt = ev.prompt ?? "";
     const machine = isMachineUserText(rawPrompt);
     const prompt = machine ? "" : rawPrompt;
-    const state = this.mgr.ensureExternal(id, ev.cwd, prompt, ev.session_id);
+    const state = this.mgr.ensureExternal(id, ev.cwd, prompt, ev.session_id, 0, { client_source: classifyClientHint(ev.client_hint) });
     // 会话由 PreToolUse 先创建（无 prompt）：首个 prompt 到达时把文件夹名标题升级为 prompt 摘要
     //（已取到 CC 会话名的保留会话名，只补记 initial_prompt）
     if (state.external && !state.initial_prompt && prompt) {
@@ -3791,7 +3816,7 @@ export class Bridge {
 
   private async onPreToolUse(ev: BridgeEvent): Promise<BridgeDecision> {
     const id = this.extId(ev);
-    this.mgr.ensureExternal(id, ev.cwd, "", ev.session_id);
+    this.mgr.ensureExternal(id, ev.cwd, "", ev.session_id, 0, { client_source: classifyClientHint(ev.client_hint) });
     const input = (ev.tool_input ?? {}) as Record<string, unknown>;
     // 子 Agent 派生追踪（Agent/Task 双名防御别名）：Pre 到达即建 running 条目
     if (ev.tool_name === "Agent" || ev.tool_name === "Task") this.trackSubagentStart(id, ev);

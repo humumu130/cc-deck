@@ -139,7 +139,7 @@ console.log("§A 静态锚：");
   ok(/#271 收紧：缺载回落\*\*既有值\*\*/.test(storeSrc) && /touchUpdatedAt\(s, \(msg\.payload as \{ updated_at\?: number \}\)\.updated_at\);/.test(storeSrc), "A2 expo UPDATED 缺载保旧值（不再 msg.ts 伪造；DEV-40 补律②起守卫口收编——同值/回拨不洗）");
   ok(/setExternalStatus\(id: string, status: SessionState\["status"\], summary: string, turnStartedAt\?: number, at\?: number\)/.test(smSrc) && /this\.touchIfChanged\(s\.state, at, true\);[\s\S]{0,500}updated_at: s\.state\.updated_at,/.test(smSrc), "A3 setExternalStatus at 参+载荷恒带（1123/DEV-31 起同值守卫过单点——force=at 权威时刻可回拨校正）");
   ok(/updatedAt\?: number/.test(smSrc) && /updated_at: opts\?\.updatedAt \|\| Date\.now\(\)/.test(smSrc), "A4 ensureExternal updatedAt 透传");
-  ok(/provider: profile\.provider, updatedAt: profile\.updatedAt \},/.test(bridgeSrc) && /setExternalStatus\(id, desiredStatus, summary, desiredStatus === "WORKING" \? profile\.startedAt : undefined, profile\.updatedAt\);/.test(bridgeSrc), "A5 引擎收编两路（新卡+校正）都传转录真实活动");
+  ok(/provider: profile\.provider, updatedAt: profile\.updatedAt, client_source: engineClientSource \},/.test(bridgeSrc) && /setExternalStatus\(id, desiredStatus, summary, desiredStatus === "WORKING" \? profile\.startedAt : undefined, profile\.updatedAt\);/.test(bridgeSrc), "A5 引擎收编两路（新卡+校正）都传转录真实活动（新卡 opts 锚随 DEV-254 增 client_source 定终身位）");
   ok(/#271：定位补水≠会话活动[\s\S]{0,120}updated_at: s\.state\.updated_at,/.test(smSrc), "A6 pid 补水帧带既有时刻");
   ok(smSrc.includes("updated_at: s.state.updated_at, // #271：帧完整性（缺载帧重放/客户端 fallback 双洗面）"), "A7 compacting 帧带时刻");
   // 载荷完整性抽样（改名/pin 徽标帧）
