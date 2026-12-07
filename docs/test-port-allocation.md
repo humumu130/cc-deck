@@ -215,6 +215,13 @@ build-plugin.mjs ABI 闸设计态拒绝（`relay/scripts/build-plugin.mjs:181`�
 `test-c2.ts` 修锚后仍红 4（T3a/T3b/T3c/N1）＝org 投影刀 A 发散真产品回归（DEV-263
 回执上报，产品修复单另立），**不入 watch**。
 
+零口形态追加五（2026-12-08 DEV-269 B1 池收官批，清单＝DEV-234 回执 B1 表末两件）：
+`test-m-observ.ts` 纯单测零口（归档链真函数直调＋源码静态锚，无 startServer/listen/
+spawn 绑定）；`test-cmode-batch2.ts` 进程内 SessionManager 件（cfg 8797 非绑定 mock
+字面量，resolveEnvScope sandbox 审计类同款——不属登记口径）。两件均随批注册入 watch
+（`npm run test:cmode-batch2`/`npm run test:m-observ`），运行腿见 ci.json watch 层
+（watch 119→121）。
+
 ## 留单（改不动/待办）
 
 - **test-conn-stability spawn 路径断（已销项，2026-12-02 conn-stability-probe-fix）**：

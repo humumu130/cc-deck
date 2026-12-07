@@ -108,8 +108,12 @@ appendDispatch({ ts: Date.now(), id: "dp-q-1", tier: "随手办", target: "cap-q
 ok(!existsSync(join(artDir, "dispatch-runs", "dp-q-1")), "A5 queued-only 段不归档（无 run 语义）");
 
 // ---------- A6 sqlite v7 列 + 导入/回读链 ----------
-const { ensureStoreQuiet, dispatchEntriesFromDb, resolveDirs } = await import("../src/storage/read-mode.js");
-const port = ensureStoreQuiet(resolveDirs());
+const { ensureStore, dispatchEntriesFromDb, resolveDirs, flushShadowImportForTest } = await import("../src/storage/read-mode.js");
+// bootfast3（7be60235）首建导入改后台 chunked——「ensureStore 返回即已灌」旧同步语义退役，
+// ensureStoreQuiet 更是刻意零导入（写口事务端口）；A6 是「写→读→直查库」链，须先走读
+// 路径触发导入、再栅栏收尾后才可断言（test-c4/test-bootfast3 同款范式，b1-6 补栅栏）
+const port = ensureStore(resolveDirs());
+await flushShadowImportForTest(dataD);
 const dbRow = port.query<{ run_ref: string | null; status: string }>("SELECT status, run_ref FROM dispatch WHERE id = ?", [DID]);
 ok(dbRow.length === 1 && dbRow[0]?.run_ref === dispatchRunRef(DID), `A6 sqlite v7 列落值（实得 ${dbRow[0]?.run_ref ?? "无"}）`);
 const fromDb = dispatchEntriesFromDb(port).find((r) => r.id === DID);
