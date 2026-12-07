@@ -163,6 +163,7 @@ const sessionLogText = (id: string) =>
     hasClients: () => false,
     dataDir: DATA,
   });
+  b2.runBootScan(); // bootfast2（#21）：扫描族迁出构造器→boot 锚改显式调（原构造器隐式跑）
   assert(!s.historical, "① boot 自愈：活 pid 的 historical 卡翻案清标记");
   assert(s.idle_archived === undefined, "① 翻案卡不带 idle 归档标记");
 
@@ -264,6 +265,7 @@ const sessionLogText = (id: string) =>
     JSON.stringify({ [idRestore]: [{ text: "重启前的排队消息", ts: Date.now() }] }),
   );
   const bNew = new Bridge(bus, mgr, { gateTools: new Set(["Bash"]), hasClients: () => false, dataDir: DATA });
+  bNew.runBootScan(); // bootfast2（#21）：回种+自愈联动锚改显式调
   void bNew;
   await waitLog(() => (fakeLog().length ?? 0) > 0, 6000);
   assert(fakeLog().some((a) => a.some((x) => String(x).includes("重启前的排队消息"))), "⑤ 回种消息经自愈翻案自动补投到注入器");
@@ -412,6 +414,7 @@ const sessionLogText = (id: string) =>
     const cBoot = sleepChild(sidBoot);
     await wait(500); // 等子进程进 ps 快照
     const bGate = new Bridge(bus, mgr, { gateTools: new Set(["Bash"]), hasClients: () => false, dataDir: DATA });
+    bGate.runBootScan(); // bootfast2（#21）：进程扫描补定位锚改显式调
     assert(sb.cli_pid === cBoot.pid, `⑪a 注册空窗即时回读：boot 进程扫描定位活恢复进程（cli_pid=${sb.cli_pid} child=${cBoot.pid}）`);
     assert(!sb.historical, "⑪a 活定位连带翻案 historical（重启误标自愈）");
     assert(sessionLogText(idBoot).includes("进程扫描恢复定位"), "⑪a 补定位留痕落人话日志");
@@ -499,7 +502,15 @@ const sessionLogText = (id: string) =>
       ((bridge as unknown as { transcriptPaths: Map<string, string> }).transcriptPaths).set(idLab, f);
       // 轮询定时器是惰性启动（首个 hook 事件/孤儿收养才点）：测试直挂路径后手动点闸
       ((bridge as unknown as { ensureQueuePoll: () => void }).ensureQueuePoll)();
-      await wait(3600); // 首见 = firstRead（只记偏移不触发）
+      await wait(3600); // 首见 = firstRead（只记偏移）＋#276 水合穿孔接管帧（3s 首轮 tick 内）
+      // #276（3fce39f9）：firstRead 帧（offset 丢失＝重建水合）以「进程活」为证据翻活
+      // ——活定位卡在此帧即 WORKING「重启接管」，增量帧的标签分支（要求 DONE/ERROR）
+      // 不再进。生产序＝接管后回合正常收尾（Stop 权威收尾回 DONE）再观测增量增长；
+      // 测试按生产序复位状态后投增量，#276 接管与 #257 误标校准两语义各自归位
+      if (wantAlive) {
+        assert(/重启接管/.test(String(stl.action_summary ?? "")), `⑪d 前置：firstRead 水合帧 #276 重启接管先翻活（实测 ${stl.action_summary}）`);
+      }
+      stl.status = "DONE";
       appendFileSync(f, JSON.stringify({ type: "assistant", message: { content: "增长" }, timestamp: new Date().toISOString() }) + "\n");
       await waitLog(() => /转录活跃/.test(String(stl.action_summary ?? "")), 9000);
       if (wantAlive) {
