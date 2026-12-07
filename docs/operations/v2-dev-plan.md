@@ -89,7 +89,7 @@
 | M13-5 | Desktop 壳与连接投影 | `desktop-tauri/src-tauri/src/main.rs:461-520,1160-1180`、内置 webview bridge | 验证内置 relay spawn 与数据目录/端口契约；断开/重启/旧 relay 三态均给可见状态（非静默白屏）+不新增端口；spawn 契约以现有 `main.rs` 常量核对。**评估裁定（10-06）**：壳 webview `frontendDist` 直指 `../../web-console`+resources 显式打包 index.html（tauri.conf.json :7/:46）——delta 消费随 M13-3 单源自动继承，无独立实施面；本行验证项并入 M13-7 bundle 一致性+M13-8 装机联调，不派独立单 | M13-1 | 常规/Tauri 熟手 |
 | M13-6 | 全局通知/产物/验收入口 | `web-console/index.html`、`expo-app/src/screens/DetailScreen.tsx`、`relay/src/artifact-view.ts` | 打开存在产物；unknown 禁预览/下载；通知动作不清零 resolved；验收链接回原 task/group | M12-7,M13-3,M13-4 | 前端强/跨端核对；Web/Expo 锁（随 M13-3/4 后） |
 | M13-7 | bundle 统一生成 | `relay/scripts/build-plugin.mjs`、插件 web 副本、两份 `relay.mjs` 产物 | 构建一次生成三端所需副本；产物 hash/版本一致；沙盒运行不写生产目录 | M13-3,M13-4,M13-5 | 熟手/构建强 |
-| M13-8 | 发布闸门矩阵 | `relay/scripts/test-snapshot-parity.ts`、`test-cloud.ts`、`test-005-parity.ts`、发布清单 | 通过类型检查、测试套件、真链路、LAN/cloud/WAN、2h 代理判据、断连重连 fixture ≥3 轮、长测挂后台交接条款；单以部署+代理判据绿收口，24h 结果回填 #36 装机验收；回填 #36 装机验收单全 ✓（T3 移交承接）；将 V1 验收项并入本矩阵逐条通过；失败可回到 M1-2 只读模式 | M13-6,M13-7 | Leader/发布验收强 |
+| M13-8 | 发布闸门矩阵 | `relay/scripts/test-snapshot-parity.ts`、`test-cloud.ts`、`test-005-parity.ts`（**退役注记 2026-12-07**：已随 DEV-240/#308 F 批化石删件删除——删前实在 `relay/tests/`，非本格所记 scripts/ 路径；静态锚覆盖未迁移）、发布清单 | 通过类型检查、测试套件、真链路、LAN/cloud/WAN、2h 代理判据、断连重连 fixture ≥3 轮、长测挂后台交接条款；单以部署+代理判据绿收口，24h 结果回填 #36 装机验收；回填 #36 装机验收单全 ✓（T3 移交承接）；将 V1 验收项并入本矩阵逐条通过；失败可回到 M1-2 只读模式 | M13-6,M13-7 | Leader/发布验收强 |
 
 ## 4. 并行线待排期池
 

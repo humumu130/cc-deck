@@ -27,10 +27,12 @@
      r2 返修补登 18731-33，互审 B P2-①/A·B 双路 P1）：随机带非真空——**真绑定者 23**
      （绑定形态口径见约定 4；r2 时点 20，2026-12-02 xmsg-nonce-followup 增 xmsg-e2e 三口
      →23，聚合分解的时点口径见文末级联补算注记；逐条 file:line 复核于 2026-12-02/r2）：
-     ①固定口 8：18787（test-m-graceful，本表登记）/18899（test-retired-live）/
+     ①固定口 8：18787（test-m-graceful，本表登记）/18899（test-retired-live，
+       本表登记——2026-12-07 DEV-250 补行）/
        18901（test-board-persist-channel，本表登记——2026-12-07 DEV-240 补行）/
-       18923（scripts/diag-blank-webkit.mjs）/
-       18925（relay/scripts/diag-dev125-replay-ts.ts）/18731/18732/18733
+       18923（scripts/diag-blank-webkit.mjs，本表登记——2026-12-07 DEV-250 补行）/
+       18925（relay/scripts/diag-dev125-replay-ts.ts，本表登记——2026-12-07 DEV-250
+       补行）/18731/18732/18733
        （scripts/test-patrol-standalone.sh:65/:100/:117 三腿 stub-bridge——:62
        `http.server.HTTPServer(("127.0.0.1", argv[1]))` 真绑定，同 diag 类手动脚本；
        9ebc25f2〔2026-11-28 #171〕入仓早于 sweep；r2 补登〔互审 A/B 双路 P1〕）；
@@ -161,6 +163,9 @@
 | 8942 | test-tauritrust | watch | 非绑定（约定 4）实证落定——原「是否绑定待修 conn-stability 时一并核」挂起项销项（2026-12-02 conn-stability-probe-fix 复核与 r2 亲核〔互审 A P2〕一致）：全文件唯一「8942」命中＝:1 单号注释 `t-8942b92a`（非口值），实际钉口 CCR_PORT=8871（:41 startServer）——行保留为表成员计数锚；层随 8871 行 DEV-234 收编同步标 watch |
 | 18901 | test-board-persist-channel | matrix | 固定口落在随机带内（带内注记①同步列名）；原为带内注记挂名无表行——2026-12-07 DEV-240 C 批收编时补行（重件晋 matrix，登记表以绑定者为准补全）；`CCR_PORT` 缺省 18901（:17），startServer 真绑定 |
 | 18787 | test-m-graceful | matrix | 原行「无脚本直跑」过时——已注册且在 matrix 层（DEV-234 盘点纠行）；固定口落在随机带内（port-band-88xx-sweep 互审A P3-2 登记起；行号互审A P3-1 修正）；真绑定=:137 `net.createServer().listen(18787)`（CLI 探活依赖），:76 为 mock 参数值 |
+| 18899 | test-retired-live | quarantine | W-RETIRED 验收活 relay（常驻 fixture：沙盒造账＋`startServer` 真绑定，手动跑/CDP 驱动，跑法 `cd relay && env CCR_PORT=18899 npm run test:retired-live`——`test-retired-live.ts:34` CCR_PORT 缺省钉 18899）；npm 腿 test:retired-live（relay/package.json:111），ci.json quarantine 层（时限性·长周期设计态，矩阵本不含）；固定口落在随机带内（带内注记①同步列名）；原为带内注记①挂名无表行——2026-12-07 DEV-250 对账补行 |
+| 18923 | diag-blank-webkit（手动诊断） | diag | W-BLK3B（#145）设置页空白·真 WebKit 复现诊断；绑定仅 `--http` 可选腿——spawn `python3 -m http.server 18923` 真绑定（`diag-blank-webkit.mjs:27`），缺省 file:// 形态零绑定；非套件无注册，登记备查（同 8819 bench 例）；固定口落在随机带内（带内注记①同步列名）；原为带内注记①挂名无表行——2026-12-07 DEV-250 对账补行 |
+| 18925 | diag-dev125-replay-ts（手动诊断） | diag | DEV-125 诊断 harness（night-arch 只读诊断件）：沙盒种子＋spawn 子进程拉起 `src/index.ts` 真 boot 链（`diag-dev125-replay-ts.ts:28` `const PORT = 18925`、:102 注入 `CCR_PORT`）；`scripts/relay-sentinel.sh:26` 之 18925 为注释内历史哨兵口径非绑定；非套件无注册，登记备查；固定口落在随机带内（带内注记①同步列名）；原为带内注记①挂名无表行——2026-12-07 DEV-250 对账补行 |
 
 表尾注记（零口形态，2026-12-03 stuck-window-branch）：`relay/tests/test-bridge-stuckwindow.ts`
 为**零口**件——不 startServer/spawn 真 relay/无任何 listen（约定 4 之外的第三形态：纯
