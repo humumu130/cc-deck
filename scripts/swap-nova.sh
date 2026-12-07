@@ -20,7 +20,8 @@
 #   scripts/swap-nova.sh <产物路径>            # .dmg 或解包后的 .app 目录
 #   scripts/swap-nova.sh <产物路径> --no-open  # 换装后不自动拉起（人工接管窗口）
 #   scripts/swap-nova.sh <产物路径> --dry-run  # 只打印计划不执行
-# 环境CCR_PORT（缺省读 ~/.cc-deck/data/bridge.json 的 port，再缺省 8787）。
+# 环境CCR_PORT（缺省 8787，relay 权威缺省口——DEV-237 起不读 bridge.json：那是
+#  hook 桥接配置且「最后启动者赢」，当 relay 口读会漂到死口）。
 # 退出码：0=换装+复活全绿；3=换装成功但 health 未在窗内转绿；4=换装阶段失败；
 #   2=参数/前置检查失败。调用方（PM 会话）按码决定是否人工跟进，不许吞。
 
@@ -49,7 +50,9 @@ done
 [ -n "$SRC" ] || die 2 "用法: swap-nova.sh <dmg|app路径> [--no-open] [--dry-run]"
 [ -e "$SRC" ] || die 2 "产物不存在: $SRC"
 
-PORT="${CCR_PORT:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("port",8787))' "$DATA_DIR/bridge.json" 2>/dev/null || echo 8787)}"
+# 探活口权威链：CCR_PORT → 8787（与 relay 自身 src/config.ts 解析同链；绝不读
+# bridge.json——hook 桥接配置，「最后启动者赢」会被 diag/并行实例覆写，DEV-237）
+PORT="${CCR_PORT:-8787}"
 
 # ── 前置快照（换装前抓：版本/指纹/活进程——审计与 kill 目标都以这个为准）──
 cur_ver() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null || echo '?'; }

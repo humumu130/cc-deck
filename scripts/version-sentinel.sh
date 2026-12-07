@@ -16,7 +16,9 @@
 #
 # 用法：version-sentinel.sh [--dry]（--dry 只打印不发通知——测试用）
 # 环境：CCR_DATA_DIR（缺省 ~/.cc-deck/data）/CCR_TOKEN（缺省读 $CCR_DATA_DIR/token）
-#  /CCR_PORT（缺省 bridge.json port）；SENTINEL_SKIP_PS=1 跳过 ps 快照（调试）。
+#  /CCR_PORT（缺省 8787，relay 权威缺省口——DEV-237 起不读 bridge.json：那是 hook
+#  桥接配置且「最后启动者赢」，当 relay 口读会漂到死口）；SENTINEL_SKIP_PS=1 跳过
+#  ps 快照（调试）。
 # 幂等：无变化零写零通知；首次跑只建快照基线不告警。
 set -uo pipefail
 
@@ -25,6 +27,8 @@ PLIST="$APP/Contents/Info.plist"
 DATA="${CCR_DATA_DIR:-$HOME/.cc-deck/data}"
 STATE="$DATA/version-sentinel.json"
 LEDGER="$DATA/version-revert-log.ndjson"
+# 通知口权威链：CCR_PORT → 8787（与 relay src/config.ts 同链；DEV-237 纠偏）
+PORT="${CCR_PORT:-8787}"
 DRY=0; [ "${1:-}" = "--dry" ] && DRY=1
 
 now_ms() { python3 -c 'import time;print(int(time.time()*1000))'; }
@@ -36,9 +40,8 @@ if [ ! -f "$PLIST" ]; then
   mkdir -p "$DATA"
   echo "{\"ts\":$(now_ms),\"kind\":\"app-missing\",\"note\":\"$APP 不存在（WatchPaths/RunAtLoad 触发）\"}" >> "$LEDGER"
   token="${CCR_TOKEN:-$(cat "$DATA/token" 2>/dev/null || true)}"
-  port="${CCR_PORT:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["port"])' "$DATA/bridge.json" 2>/dev/null || echo 8787)}"
   if [ -n "$token" ] && [ "${1:-}" != "--dry" ]; then
-    curl -sSf --max-time 5 -X POST "http://127.0.0.1:${port}/api/notify?token=${token}" \
+    curl -sSf --max-time 5 -X POST "http://127.0.0.1:${PORT}/api/notify?token=${token}" \
       -H 'content-type: application/json' \
       -d "$(python3 -c 'import json,sys;print(json.dumps({"mode":"confirm","text":sys.argv[1][:200]},ensure_ascii=False))' "⚠️ 版本哨[app-missing]：CC Deck Nova.app 不存在——App 被删/被移动？人工核")" \
       >/dev/null 2>&1 || true
@@ -122,10 +125,9 @@ fi
 
 # /api/notify 黄框推手机（mode=confirm=需用户处置语义；token 同 leader-dispatch 三段口径）
 token="${CCR_TOKEN:-$(cat "$DATA/token" 2>/dev/null || true)}"
-port="${CCR_PORT:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["port"])' "$DATA/bridge.json" 2>/dev/null || echo 8787)}"
 text="⚠️ 版本哨[$kind]：CC Deck Nova $pver → $ver（fp $pfp→$fp）｜plist_mtime=$(date -r "$plist_m" '+%m-%d %H:%M:%S' 2>/dev/null)｜现场 ps 已入账 version-revert-log.ndjson"
 if [ -n "$token" ]; then
-  curl -sSf --max-time 5 -X POST "http://127.0.0.1:${port}/api/notify?token=${token}" \
+  curl -sSf --max-time 5 -X POST "http://127.0.0.1:${PORT}/api/notify?token=${token}" \
     -H 'content-type: application/json' \
     -d "$(python3 -c 'import json,sys;print(json.dumps({"mode":"confirm","text":sys.argv[1][:200]},ensure_ascii=False))' "$text")" \
     >/dev/null 2>&1 || echo "version-sentinel: /api/notify 发送失败（relay 离线？告警账已落）" >&2

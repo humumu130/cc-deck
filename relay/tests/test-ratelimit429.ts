@@ -135,9 +135,17 @@ const fix = spawned[0];
     appendFileSync(join(DATA, "events.ndjson"), JSON.stringify({ seq: 0, session_id: sid, ts: Date.now(), type: "SESSION_UPDATED", payload: { status: "WORKING" } }) + "\n");
   }
   ok(mgr.activeManagedCount() >= 6, `B1 前置：≥6 活 worker 占满帽（实测 ${mgr.activeManagedCount()}，含 A 组残留）`);
-  // B2/B3：超帽单 → 排队不拒收
+  // B2/B3：超帽单 → 排队不拒收。两排队单各用独立锚（relfix-gateorder 2026-12-04 闸序
+  // 修复后 S2 目录锁先于并发帽对 queued 单生效：同锚第二单被目录锁拒收 ok:false 非
+  // queued——旧「同锚双排队」断言编码的正是被该修复关闭的「帽满撞锚单永不到达锁」
+  // 病灶（0927 坏包事故族复活向量），锚随新闸序漂移）。
+  const B3_ANCHOR = mkdtempSync(join(tmpdir(), "rl-b3-"));
   const r7 = mgr.dispatchWorker({ anchor: DATA, prompt: "B 第 7 单应排队", title: "rl-q7" });
-  const r8 = mgr.dispatchWorker({ anchor: DATA, prompt: "B 第 8 单应排队", title: "rl-q8" });
+  const r8 = mgr.dispatchWorker({ anchor: B3_ANCHOR, prompt: "B 第 8 单应排队", title: "rl-q8" });
+  // 新语义正锁：DATA 锚已有 queued 单，同锚再派 → 目录锁拒（与 test-relfix-s2 T6「帽满
+  // 分支拒」同判据，此处行为面复锁一线——闸序回退即红）
+  const r8dup = mgr.dispatchWorker({ anchor: DATA, prompt: "B 同锚第三单应被目录锁拒", title: "rl-q8d" });
+  ok((r8dup as { ok?: boolean }).ok === false && String((r8dup as { error?: string }).error ?? "").includes("目录锁"), "B2b 同锚排队中再派＝目录锁拒（relfix-gateorder 闸序正锁）");
   ok((r7 as { queued?: boolean }).queued === true && (r8 as { queued?: boolean }).queued === true, "B2 超帽单 queued:true（排队不拒收）");
   ok(mgr.dispatchQueueSize() === 2, `B3 队列长度 2（实测 ${mgr.dispatchQueueSize()}）`);
   const log = readDispatchLog(ORG);

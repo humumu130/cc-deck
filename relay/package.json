@@ -236,6 +236,7 @@
     "test:cloud-parkping": "tsx tests/test-cloud-parkping.ts",
     "test:data-guard": "tsx tests/test-data-guard.ts",
     "test:swapguard": "node tests/test-swapguard.mjs",
+    "test:sentinelport": "node tests/test-sentinelport.mjs",
     "test:dev39": "tsx tests/test-dev39.ts",
     "check:ci-layers": "node scripts/check-ci-layers.mjs",
     "sweep:watch": "node scripts/sweep-watch.mjs",
@@ -311,7 +312,12 @@
     "test:w4-artifacts-entry": "../scripts/cc-bare.sh tsx tests/test-w4-artifacts-entry.ts",
     "test:wechat-rows": "../scripts/cc-bare.sh tsx tests/test-wechat-rows.ts",
     "test:worker-done": "../scripts/cc-bare.sh tsx tests/test-worker-done.ts",
-    "test:zai": "../scripts/cc-bare.sh tsx tests/test-zai.ts"
+    "test:zai": "../scripts/cc-bare.sh tsx tests/test-zai.ts",
+    "test:fb14": "../scripts/cc-bare.sh tsx tests/test-fb14.ts",
+    "test:artifacts": "../scripts/cc-bare.sh tsx tests/test-artifacts.ts",
+    "test:pmwake-target": "../scripts/cc-bare.sh tsx tests/test-pmwake-target.ts",
+    "test:ratelimit429": "../scripts/cc-bare.sh tsx tests/test-ratelimit429.ts",
+    "test:adoptgate": "../scripts/cc-bare.sh tsx tests/test-adoptgate.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "latest",
