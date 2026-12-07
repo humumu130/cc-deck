@@ -122,6 +122,14 @@ process.env.CCR_NO_LEADER = "1";
 const TORG = fileURLToPath(new URL("../data/test-orgdir/", import.meta.url));
 rmSync(TORG, { recursive: true, force: true });
 process.env.CCR_ORG_DIR = TORG;
+// artifacts 目录隔离（DEV-225 实勘补面）：189 段看门狗接管流 recoverFromStall →
+// appendDispatch → artifactsDir() 在装有生产 cc-deck 的开发机上解析到 ~/.cc-deck/
+// artifacts，被 test-data-guard 第四口闸拒跑（测试语境×真生产数据在场×落生产家），
+// 套件整跑在 189f 必挂——与 CCR_ORG_DIR 同款补第三键钉档（data-guard 报错文案与
+// tests/test-lib.ts pinSandbox 皆此口径）；CI 自建空壳家无生产数据不触发，纯开发机面
+const TART = fileURLToPath(new URL("../data/test-artifactsdir/", import.meta.url));
+rmSync(TART, { recursive: true, force: true });
+process.env.CCR_ARTIFACTS_DIR = TART;
 // 用户配置隔离：onReady 的任务工具兜底会写 settings.json——指到测试目录，
 // 防止套件碰真实 ~/.claude（外部用户机器上跑同一保护，这里防测试污染本机）
 const CCFG = fileURLToPath(new URL("../data/test-claude-cfg/", import.meta.url));
@@ -311,13 +319,15 @@ assert(pendOf(extId("cli-1")).some((p) => p.text === "忙时直发A"), "busy inj
   b.cliStatusAt.set(extId("cli-1"), Date.now());
   b.termLine.set(extId("cli-1"), "x");
   b.titleScanned.add(extId("cli-1"));
+  b.submitEnterRearms.set(extId("cli-1"), 5); // DEV-225：重挂封顶账随 forget 清
   bridge.forget(extId("cli-1"));
   assert(
     !b.nameMisses.has(extId("cli-1")) && !b.lastHookAt.has(extId("cli-1"))
     && !b.extUsage.has(extId("cli-1")) && !b.recentUserMsgs.has(extId("cli-1"))
     && !b.cliStatusAt.has(extId("cli-1")) && !b.termLine.has(extId("cli-1"))
     && !b.titleScanned.has(extId("cli-1")) && !b.pending.has(extId("cli-1"))
-    && !b.inputQueue.has(extId("cli-1")) && !b.stuckWatch.has(extId("cli-1")),
+    && !b.inputQueue.has(extId("cli-1")) && !b.stuckWatch.has(extId("cli-1"))
+    && !b.submitEnterRearms.has(extId("cli-1")),
     "forget 统一回收（零 delete 键位+常规键位全清）",
   );
 }
@@ -2228,6 +2238,88 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   delete process.env.CCR_FAKE_PEEK_FILE;
   rm111(T, { force: true });
   rm111(PEEK, { force: true });
+}
+
+// 111b. DEV-225（DEV-210 审查 P3-1）：scheduleSubmitEnter 两处重挂环封顶——
+//       guarding-conflict（守门在途 250ms 重走）与 aborted-defer（flushing/队列在途型
+//       abort 等瞬态）均以未递增 round 自挂，异常挂死（守门永在途/abort 条件永真）下
+//       无限自旋。修法对齐 probe 先例（injectProbeRearms 20 次封顶交回看门狗）。
+//       白盒直调 scheduleSubmitEnter（45g fireStuckEnter 直调同款手法）钉四面：
+//       ① 守门永在途 → 恰 20 次重挂后封顶停手（log 一笔 rearm cap，环静止）；
+//       ② aborted 永真（flushing 常驻）与 ① 消耗同一本共享账（预植 18 → 2 次即顶）；
+//       ③ 晋升（resetStuckWatch）清账——账本是「一次滞留 episode」的预算非终身配额；
+//       ④ 会话清场（forget）回收键位（16b 零 delete 泄漏纪律）。
+//       skip-absent 二捕（round 0→1 一次性收口）不经账本——本段不触发该路径。
+{
+  const T = fileURLToPath(new URL("../data/test-transcript.jsonl", import.meta.url));
+  writeFileSync(T, JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "基线111b" }] } }) + "\n");
+  const sidA = extId("cli-25");
+  const PID_A = 999025;
+  const MSG_A = "封顶重挂甲";
+  await hook({ event: "UserPromptSubmit", prompt: "封顶回合111b", session_id: "cli-25", cli_pid: PID_A, transcript_path: T });
+  mgr.setExternalStatus(sidA, "WORKING", "跑");
+  mgr.setExternalPending(sidA, [{ text: MSG_A, ts: Date.now() }]);
+  const b111b = bridge as unknown as {
+    stuckGuarding: Set<string>;
+    flushing: Set<string>;
+    submitEnterTimers: Map<string, ReturnType<typeof setTimeout>>;
+    submitEnterRearms: Map<string, number>;
+    scheduleSubmitEnter(id: string, pid: number, text: string, sentAt: number, round?: number): void;
+  };
+  // [submit] 运维日志不入会话流（W-INJECT P0 口径），行为断言走本地 console 计数
+  const spyCounts = new Map<string, number>();
+  const origLog = console.log.bind(console);
+  const countLog = (kw: string) => spyCounts.get(kw) ?? 0;
+  const KW = ["guarding-conflict, re-arm", "aborted-defer, re-arm", "rearm cap hit"];
+  console.log = (...a: unknown[]) => {
+    const s = a.map(String).join(" ");
+    for (const kw of KW) if (s.includes(kw)) spyCounts.set(kw, countLog(kw) + 1);
+    origLog(...a);
+  };
+  try {
+    // ① 守门永在途（挂死形态：stuckGuarding 常驻无人清；看门狗 sweep :4522 同位让路）
+    b111b.stuckGuarding.add(sidA);
+    b111b.scheduleSubmitEnter(sidA, PID_A, MSG_A, Date.now());
+    await waitLog(() => countLog("guarding-conflict, re-arm") >= 20, 20_000);
+    await waitLog(() => countLog("rearm cap hit") >= 1, 4000);
+    assert(countLog("guarding-conflict, re-arm") === 20 && countLog("rearm cap hit") === 1,
+      `111b guarding-conflict caps at 20 re-arms then hands to watchdog (rearms=${countLog("guarding-conflict, re-arm")}, cap=${countLog("rearm cap hit")})`);
+    assert(b111b.submitEnterRearms.get(sidA) === 20, "111b ledger holds the cap value (20)");
+    assert(!b111b.submitEnterTimers.has(sidA), "111b timer chain stops after cap (no orphan timer)");
+    const settleA = countLog("guarding-conflict, re-arm");
+    await wait(1200); // >3 个重挂节拍：封顶后必须静止（无封顶则此处持续增长）
+    assert(countLog("guarding-conflict, re-arm") === settleA, "111b no further re-arm after cap (spin bounded)");
+    // ③ 晋升清账：封顶是 episode 预算非终身配额——下一条消息重新享受完整预算
+    await hook({ event: "UserPromptSubmit", prompt: MSG_A, session_id: "cli-25", transcript_path: T });
+    assert(!(mgr.getExternal(sidA)?.pending_inputs ?? []).some((p) => p.text === MSG_A), "111b stuck msg promoted");
+    assert(!b111b.submitEnterRearms.has(sidA), "111b promotion clears rearm ledger (resetStuckWatch)");
+    b111b.stuckGuarding.delete(sidA); // 拆挂死前提
+    // ② aborted 永真（flushing 常驻）：与 ① 共享同一本账——预植 18，2 次重挂即顶。
+    //    断言容忍偶发被看门狗 sweep 插队借走一拍（guarding-conflict 分支同账消耗），
+    //    只钉总数封顶；纯 aborted-defer 路径单独 ≥1 证路径本身在走
+    const sidB = extId("cli-26");
+    const PID_B = 999026;
+    const MSG_B = "封顶重挂乙";
+    await hook({ event: "UserPromptSubmit", prompt: "封顶回合111c", session_id: "cli-26", cli_pid: PID_B, transcript_path: T });
+    mgr.setExternalStatus(sidB, "WORKING", "跑");
+    mgr.setExternalPending(sidB, [{ text: MSG_B, ts: Date.now() }]);
+    b111b.submitEnterRearms.set(sidB, 18); // 预植：aborted-defer 消耗的必须是同一本共享账
+    b111b.flushing.add(sidB);
+    b111b.scheduleSubmitEnter(sidB, PID_B, MSG_B, Date.now());
+    await waitLog(() => b111b.submitEnterRearms.get(sidB) === 20 && countLog("rearm cap hit") >= 2, 15_000);
+    assert(b111b.submitEnterRearms.get(sidB) === 20 && !b111b.submitEnterTimers.has(sidB),
+      `111b aborted-defer shares the ledger (preseeded 18 → caps at 20, aborted re-arms=${countLog("aborted-defer, re-arm")})`);
+    assert(countLog("aborted-defer, re-arm") >= 1, "111b aborted-defer path itself exercised");
+    b111b.flushing.delete(sidB); // 拆挂死前提
+    // ④ 会话清场回收键位（16b 纪律）
+    b111b.submitEnterRearms.set(sidA, 3);
+    await hook({ event: "SessionEnd", session_id: "cli-25", reason: "clear" });
+    assert(!b111b.submitEnterRearms.has(sidA), "111b session teardown reclaims rearm ledger");
+    await hook({ event: "SessionEnd", session_id: "cli-26", reason: "clear" });
+  } finally {
+    console.log = origLog;
+    rmSync(T, { force: true });
+  }
 }
 
 // 46. 状态收口（Mac 接管）：异常断开 → 卡片保留可恢复（进程存活硬信号，不受
