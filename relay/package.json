@@ -236,6 +236,7 @@
     "test:cloud-parkping": "tsx tests/test-cloud-parkping.ts",
     "test:data-guard": "tsx tests/test-data-guard.ts",
     "test:swapguard": "node tests/test-swapguard.mjs",
+    "test:sentinelport": "node tests/test-sentinelport.mjs",
     "test:dev39": "tsx tests/test-dev39.ts",
     "check:ci-layers": "node scripts/check-ci-layers.mjs",
     "sweep:watch": "node scripts/sweep-watch.mjs",
