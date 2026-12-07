@@ -50,6 +50,11 @@ export const PERMISSION_AUDIT_TABLES = ["permission_audit"] as const;
  * device_trust 一表」；pubkey 钉扎/租户域/首联确认/吊销四态，与 org 实体表族隔离单独列）。 */
 export const DEVICE_TRUST_TABLES = ["device_trust", "device_admin_state"] as const; // CONNV4C1：+管理态表（冷却/忽略——与互信表同库同域清单）
 
+/** v14 org 重灌 intent 台账表名清单（org_resync_pending，DEV-277 orgckpt-P2）：跨重启持久
+ * intent 载体——写口推 ck 前同事务落标、boot 冷路径见标补刀后清标。非冻结件 15 表实体面，
+ * intent 台账族，单独列（勿入 STORAGE_TABLES：v1 切片不建此表，15 表等值断言会红）。 */
+export const ORG_RESYNC_TABLES = ["org_resync_pending"] as const;
+
 // v1 基线 DDL——与冻结件 §2 逐字对齐（含引号写法 "group"）。
 const BASELINE_15_TABLES_DDL = `
 CREATE TABLE project (
@@ -395,5 +400,16 @@ CREATE TABLE dispatch_v13 (
       p.exec("DROP TABLE dispatch_m13");
       p.exec("CREATE INDEX idx_dispatch_open ON dispatch(group_id,status)");
     },
+  },
+  {
+    // orgckpt-P2（DEV-277，night-reviewer DEV-268 审查 P2）：org 写面崩溃窗持久 intent 表。
+    // 病面：in-tx 路径 ck 随事务 commit 落库后、消费口（resyncOrgDomainsAfterCommit）同步
+    // 重灌前，进程被硬杀（SIGKILL/断电——同一 JS turn 两条同步语句间的毫秒级窗）→
+    // ck 已匹配＋行未落库 → P0 形态残留，重启不自愈（DB 内 ck 持久匹配，快进口恒命中），
+    // 直到下一次任意 org 写口成功或源变更。修=写口推 ck 的同一事务内落本标（原子），
+    // boot 冷路径（importAllForShadow org 步）见标即 forceRescan 补刀，成功清标。
+    version: 14,
+    name: "orgckpt-p2 org_resync_pending（commit→重灌崩溃窗持久 intent：见标即 forceRescan 补刀）",
+    up: (p) => p.exec("CREATE TABLE IF NOT EXISTS org_resync_pending (org_dir TEXT PRIMARY KEY, marked_at INTEGER NOT NULL)"),
   },
 ];
