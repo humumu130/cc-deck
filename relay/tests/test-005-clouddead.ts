@@ -81,8 +81,8 @@ console.log("-- A. 静态锚：settings-domain.js / main.rs / tauri.conf.json --
   ok(wd.includes("cloudSetConn(\"offline\"") || wd.includes('cloudSetConn("offline"'), "A4 看门狗 → UI 离线归因");
   const oct = blockFrom("function onCloudTextRaw(ctx, text) {");
   ok(oct.includes("ctx._lastFrameAt = Date.now();") && oct.includes("stopChannelWatchdog(ctx);"), "A4 任何可解析帧到达即退役看门狗");
-  const disc = blockFrom("function cloudDisconnect() {");
-  ok(disc.includes("stopChannelWatchdog(cloudCtx);"), "A4 cloudDisconnect 掐看门狗（定时器清单）");
+  const disc = blockFrom("function cloudDisconnect(c) {"); // CONNV4B c2a1a911 起参数化（旧无参签名 needle 随迁）
+  ok(disc.includes("c = c || cloudCtx") && disc.includes("stopChannelWatchdog(c);"), "A4 cloudDisconnect 掐看门狗（定时器清单——CONNV4B c2a1a911 起参数化 c，缺省回落 cloudCtx）");
   const inner = blockFrom("function connectCloudForInner(ctx, manual) {");
   ok(inner.includes("stopChannelWatchdog(ctx);"), "A4 每轮连接先清旧看门狗（hello 点重挂）");
 }
@@ -201,15 +201,19 @@ console.log("-- C. 通道启动包裹直跑：Inner 同步异常 → offline+重
 {
   const wrapper = blockFrom("function connectCloudFor(ctx, manual) {");
   // eslint-disable-next-line no-new-func
-  const mk = new Function("connectCloudForInner", "cloudSetConn", "scheduleCloudReconnect", "console",
+  // 包裹体依赖面随后续批演进（通道诊断账 cloudDiagNote 调用于 catch 链先行）——
+  // eval 注入面同步补齐，否则 ReferenceError 崩（非靶面废死）。
+  const mk = new Function("connectCloudForInner", "cloudSetConn", "scheduleCloudReconnect", "cloudDiagNote", "console",
     `"use strict";\n${wrapper}\n;return connectCloudFor;`);
   const calls: Array<{ status: string; text: string; kind: string }> = [];
   const retries: unknown[] = [];
+  const diagNotes: Array<{ kind: string; detail: string }> = [];
   const cloudSetConn = (status: string, text: string, kind: string) => { calls.push({ status, text, kind }); };
   const scheduleCloudReconnect = (ctx: unknown) => { retries.push(ctx); };
+  const cloudDiagNote = (kind: string, detail: string) => { diagNotes.push({ kind, detail }); };
   const inner = (): never => { throw new Error("WebSocket constructor boom"); };
   const ctx = { transport: "ws", cfg: { name: "云桥" } };
-  const fn = mk(inner, cloudSetConn, scheduleCloudReconnect, console) as (c: unknown, m: boolean) => void;
+  const fn = mk(inner, cloudSetConn, scheduleCloudReconnect, cloudDiagNote, console) as (c: unknown, m: boolean) => void;
   fn(ctx, false);
   ok(calls.length === 1 && calls[0].status === "offline" && calls[0].kind === "transport", "C1 同步异常 → cloudSetConn(offline, transport)");
   ok(calls[0].text.includes("通道启动失败") && calls[0].text.includes("WebSocket constructor boom"), "C1 报错文案携带病因（诊断显形）");

@@ -102,8 +102,11 @@ console.log("C2 idle-trim 通路（trimHeadcounts 执行 → cause=idle-trim + �
   const g = mkGroup("sc-trim", "/tmp/anchor-sc2");
   addMember(g.id, "sess-T1", "worker");
   recordRoutingResult(g.id, "sess-T1", "done", "干活");
-  // 手动面（无 auto）直接执行：不设闸
-  const r = mgr.trimHeadcounts({ onlyGid: g.id, keepIdleMs: 0 }); // keepIdleMs:0=确定性过期（now-last<0 恒假 → 近期活动保留判不命中）
+  // 手动面（无 auto）直接执行：不设闸。16f24d17（#33 P2-2，11-01）起 onlyGid 直裁改判
+  // via=capacity（派单触顶容量应急语义，不进首裁「已裁过」集）——manual 腿的正典调用形
+  // 是全扫无 onlyGid（orgAction headcount-trim 生产同款）；本锚随之改全扫，via=manual
+  // 断言原力度保持（此刻沙盒仅本组 active 带成员，全扫=只裁本组）。
+  const r = mgr.trimHeadcounts({ keepIdleMs: 0 }); // keepIdleMs:0=确定性过期（now-last<0 恒假 → 近期活动保留判不命中）
   ok(r.ok && r.data.totalTrimmed >= 1, "手动 trim 执行裁剪（不经首裁闸）");
   const e = entryOf("sess-T1");
   ok(!!e && e.cause === "idle-trim", "entries cause=idle-trim（末笔覆盖 C1 场景同构）");

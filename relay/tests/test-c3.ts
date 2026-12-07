@@ -33,6 +33,20 @@ function assert3(cond: boolean, name: string, extra = ""): void {
   else { fail++; console.error(`  ✗ ${name}${extra ? "｜" + extra : ""}`); }
 }
 
+// bootfast3 栅栏（#27，11-05）：冷路径/源变更导入后台 chunked——「返回 port 即已灌」
+// 旧同步语义退役（read-mode.ts 头注：依赖该语义的同步断言统一补 flushShadowImportForTest
+// 栅栏，本件 10-30 锚漏网、test-c4 等 8 件已先行采用）。直查断言用**双轮** ensureStore+flush
+// 排空（单轮有合并丢唤醒窗：inflight 完成的 finally 无条件清 dirty，同窗新排队追赶被并掉、
+// sig 缓存停旧值——第二轮以新鲜 sig 失配重排，最终文件态必入投影；栅栏不降断言力度：
+// 追赶链未排时双轮皆空转，行缺仍红）。
+async function drainShadow(): Promise<void> {
+  const { ensureStore, resolveDirs, flushShadowImportForTest } = await import("../src/storage/read-mode.js");
+  for (let i = 0; i < 2; i++) {
+    ensureStore(resolveDirs());
+    await flushShadowImportForTest(process.env.CCR_DATA_DIR);
+  }
+}
+
 console.log("§E experience/rules 单点包：");
 {
   const exp = await import("../src/experience.js");
@@ -74,9 +88,10 @@ console.log("§N notifications（含计时）：");
   }
   console.log(`  [计时] 首写 ${dt}ms / 5 写最大 ${maxDt}ms（阈值 50ms）`);
   assert3(maxDt <= 50, `N2 单写耗时 ≤50ms（实 ${maxDt}ms）——同步追赶成立，无需异步化`);
-  // 库立即可见（追赶生效）
+  // 库立即可见（追赶生效）——bootfast3 后台导入栅栏（drainShadow 头注）
   const { ensureStore, resolveDirs } = await import("../src/storage/read-mode.js");
   const port = ensureStore(resolveDirs());
+  await drainShadow();
   // 表列（schema 实测）：id/level/category/payload_json——通知 key 在 id（importer 派生）
   const row = port.query<{ payload_json: string }>("SELECT payload_json FROM notification WHERE payload_json LIKE ?", ["%批3 通知%"]);
   assert3(row.length > 0, "N3 通知写后库立即可见（payload_json 含标题，追赶生效）");
@@ -96,6 +111,7 @@ console.log("§V deliverables：");
   assert3(rawV.some((x) => x.sid === "c3-sess"), "V1 交付登记事务透传（deliverables.json）");
   const { ensureStore, resolveDirs } = await import("../src/storage/read-mode.js");
   const port = ensureStore(resolveDirs());
+  await drainShadow(); // bootfast3 后台导入栅栏（drainShadow 头注）
   const row = port.query<{ normalized_path: string }>("SELECT normalized_path FROM artifact WHERE normalized_path LIKE ?", ["%c3-out.md%"]);
   assert3(row.length > 0, "V2 交付写后 artifact 表可见（追赶生效）");
 }
@@ -159,7 +175,9 @@ console.log("§D 降级：");
   const bus4 = new EventBus({ persistPath: join(process.env.CCR_DATA_DIR!, "events.ndjson") });
   const sm4 = new SessionManager(bus4, cfg4);
   sm4.upsertNotificationForTest("system", "c3-defer", "r1", { title: "defer 窗口", body: "异步追赶", severity: "info", group: "activity", actionable: false, domain: "session", returnPath: "sessions" });
-  await new Promise<void>((r) => setImmediate(() => r()));
+  // 原「单 setImmediate tick 排空」只覆盖 deferred 调度；bootfast3（#27）后导入本体转
+  // 后台 chunked，tick 排空不再够——改 drainShadow 栅栏（排空调度+导入）。
+  await drainShadow();
   const { ensureStore, resolveDirs } = await import("../src/storage/read-mode.js");
   const port4 = ensureStore(resolveDirs());
   const row4 = port4.query<{ payload_json: string }>("SELECT payload_json FROM notification WHERE payload_json LIKE ?", ["%defer 窗口%"]);

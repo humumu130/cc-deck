@@ -34,9 +34,23 @@ function assert2(cond: boolean, name: string, extra = ""): void {
 }
 
 const { createGroup, setGroupStatus, upsertBoardEntry, loadBoard, listGroups } = await import("../src/projects.js");
-const { ensureStore, resolveDirs } = await import("../src/storage/read-mode.js");
+const { ensureStore, resolveDirs, flushShadowImportForTest } = await import("../src/storage/read-mode.js");
 
 const DIR = process.env.CCR_ORG_DIR;
+// bootfast3 栅栏（#27，11-05）：冷路径导入后台 chunked——「返回 port 即已灌」旧同步语义
+// 退役（read-mode.ts 头注：依赖该语义的同步断言统一补 flushShadowImportForTest 栅栏，
+// 本件 10-30 锚漏网、test-c4 等 8 件已先行采用）。直查断言须**双轮** ensureStore+flush：
+// 后台单飞导入有合并丢唤醒窗（inflight 完成的 finally 无条件清 dirty——同窗新排队的
+// 追赶被并掉、sig 缓存停旧值），单轮 flush 可能在最新文件态未入投影时提前放行；第二轮
+// ensureStore 以新鲜 sig 失配重排，最终文件态必入投影。生产读面 viaReadMode 每读自带
+// ensureStore=自愈，此窗仅直查面可见（栅栏不降断言力度：写口追赶链未排时双轮皆空转，
+// 行缺仍红）。
+async function drainShadow(): Promise<void> {
+  for (let i = 0; i < 2; i++) {
+    ensureStore(resolveDirs());
+    await flushShadowImportForTest(process.env.CCR_DATA_DIR);
+  }
+}
 const gidOf = (r: { ok: true; group: { id: string } } | { ok: false; error: string }) =>
   r.ok ? (r as { group: { id: string } }).group.id : "";
 
@@ -49,8 +63,9 @@ let gid = "";
   gid = gidOf(created as never);
   const act = setGroupStatus(gid, "active", undefined, DIR);
   assert2(act.ok, "T1b setGroupStatus active 事务透传", act.ok ? "" : act.error);
-  // 写后库立即可见：直接查库（投影同源表）
+  // 写后库立即可见：直接查库（投影同源表）——栅栏口径见 drainShadow 头注
   const port = ensureStore(resolveDirs());
+  await drainShadow();
   const row = port.query<{ status: string }>(`SELECT status FROM "group" WHERE id = ?`, [gid]);
   assert2(row[0]?.status === "active", `T1c 写后库立即可见 active（实 ${row[0]?.status}）——commit 后导入追赶生效`);
   // 读面投影（viaReadMode sqlite 的 listGroups）一致
@@ -68,6 +83,7 @@ let gid = "";
   const created = createGroup({ name: "c2-t3", anchor_dir: "/tmp/c2-t3", tier: "正经立项" }, DIR);
   const g3 = gidOf(created as never);
   const port = ensureStore(resolveDirs());
+  await drainShadow(); // bootfast3 后台导入栅栏（同上 drainShadow 注）
   const c0 = port.query<{ id: string; status: string }>("SELECT id, status FROM org_confirm WHERE group_id = ? AND status = 'pending'", [g3]);
   assert2(c0.length === 1, `T3a 正经立项生成 pending 确认单（库见 ${c0.length}）`);
   const { decideConfirm } = await import("../src/projects.js");
@@ -77,7 +93,9 @@ let gid = "";
   // 可见」（文件账先成=降级安全；同步冻结 98.8s 的代价换最终一致，读者走读前触发
   // 自带追赶同款窗口）。json 档（KEEP_READ_MODE 专跑）=零 SQLite 参与铁律：决议真
   // 相在文件面断言（confirms.json），库断言跳过（json 档库是旁路残留不承诺投影）。
-  await new Promise((r) => setImmediate(() => setImmediate(r)));
+  // 原「双 setImmediate tick 排空」只覆盖 C-C1 的 deferred 调度；bootfast3（#27）后导入
+  // 本体转后台 chunked，tick 排空不再够——改 flushShadowImportForTest 栅栏（排空调度+导入）。
+  await drainShadow();
   if (process.env.CCR_STORAGE_READ_MODE === "json") {
     const { readFileSync: rfC2 } = await import("node:fs");
     const cf = JSON.parse(rfC2(join(DIR, "confirms.json"), "utf-8")) as { confirms: { id: string; status: string }[] };
@@ -85,7 +103,7 @@ let gid = "";
     assert2(inFile === "approved", `T3c-json 决议后文件面 approved（json 档零库参与，实 ${inFile}）`);
   } else {
     const c1 = port.query<{ status: string }>("SELECT status FROM org_confirm WHERE id = ?", [c0[0]?.id ?? ""]);
-    assert2(c1[0]?.status === "approved", `T3c 决议后库可见 approved（deferred 排空后，实 ${c1[0]?.status}）`);
+    assert2(c1[0]?.status === "approved", `T3c 决议后库可见 approved（导入排空后，实 ${c1[0]?.status}）`);
   }
 }
 
@@ -145,6 +163,7 @@ console.log("§S 串行化（test-brm S0/S1 时序重放 50 轮）：");
     utimesSync(pf, new Date(fixMs), new Date(fixMs));
     const act3 = setGroupStatus(gn, "active", undefined, DIR);
     const portN = ensureStore(resolveDirs());
+    await drainShadow(); // 假 checkpoint 拦掉重灌时栅栏空转，库停碰撞前态=红
     const rowN = portN.query<{ status: string }>('SELECT status FROM "group" WHERE id = ?', [gn]);
     // ns 腿生效=追赶重灌不被假 checkpoint 拦 → 库见最终态（active）；ns 缺位旧行为=库停在碰撞前态
     assert2(rowN[0]?.status === "active", `N1 同毫秒碰撞（utimesSync 钉回）后 ns 腿保证投影见最终态（实 ${rowN[0]?.status}）——B 路探针行为锁`);
