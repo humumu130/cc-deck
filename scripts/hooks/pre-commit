@@ -1,15 +1,98 @@
 #!/bin/sh
-# 版本一致性强制校验：任一落点与 VERSION 不一致即拒绝提交（#394）
-# node 缺席兜底（DEV-21 增补）：无 node 的环境（multica worktree 形态）下裸 node
-# 报 command not found，会被下方文案误读成「版本号不同步」——明示真实原因并放行。
-if ! command -v node >/dev/null 2>&1; then
-  echo ">>> node 不在 PATH——版本一致性校验跳过（放行）。本提交未经 version.mjs 校验。"
+# 版本一致性强制校验：任一落点与 VERSION 不一致即拒绝提交（#394）。
+#
+# node 解析加固（DEV-297）：非交互 shell（multica daemon/平台 worktree）PATH 里
+# 常没有 node——本机实测 daemon 与 agent shell 的 PATH 均为 /usr/bin:/bin:…，而
+# node 装在 /usr/local/bin 等处。旧逻辑此时无条件放行＝代码提交静默绕过版本闸
+#（DEV-294 回执新发现）。现行为三段式：
+#   0) CC_HOOK_SKIP=1 显式豁免：stderr 留痕横幅后放行（豁免不得无声）；
+#   1) 解析 node：PATH → 常见安装位回退链（/opt/homebrew/bin、/usr/local/bin、
+#      ~/.nvm/versions/node 取最新；CC_HOOK_NODE_CANDIDATES 可覆盖候选目录，
+#      空格分隔绝对路径，置空＝全禁回退——只能收紧不能放宽闸），命中即照常跑
+#      version.mjs --check，与 node 在 PATH 的环境行为完全一致；
+#   2) 仍不可得 → 按暂存触碰面分流：空提交（平台 baseline 标记等无暂存变更）与
+#      docs 件（*.md / docs/ / artifacts/）放行＋stderr 醒目横幅（不得无声跳过）；
+#      触碰代码文件则硬拦并给指路——代码件不得静默绕过版本闸。
+# 平台 recorder 兼容性（不得影响 chore(agent) baseline 提交，任务单铁律）：
+# multica 二进制的快照提交走 commit-tree / --no-verify（strings 实证，pre-commit
+# 不参与）；且仓库历史 baseline 提交全部为空提交或纯 artifacts/*.md（60d17db4），
+# 即便假想钩子参与也落在放行分支——双保险零影响。
+
+warn_banner() {
+  echo "" >&2
+  echo "==================================================================" >&2
+  echo "⚠️  $*" >&2
+  echo "==================================================================" >&2
+  echo "" >&2
+}
+
+# --- 0) 显式豁免通道（留痕放行，不得无声） ---
+if [ "${CC_HOOK_SKIP:-}" = "1" ]; then
+  warn_banner "CC_HOOK_SKIP=1 显式豁免——本提交跳过版本一致性校验（豁免留痕）"
   exit 0
 fi
-node scripts/version.mjs --check || {
-  echo ""
-  echo ">>> 提交被拦截：版本号不同步。修复方式："
-  echo ">>>   1) 发版改版本：改 VERSION 文件后运行 node scripts/version.mjs --write"
-  echo ">>>   2) 误改了某处：把该处改回 VERSION 的值"
-  exit 1
-}
+
+# --- 1) 解析 node：PATH 优先，常见安装位回退链兜底 ---
+NODE_BIN=""
+if command -v node >/dev/null 2>&1; then
+  NODE_BIN="node"
+else
+  for cand in ${CC_HOOK_NODE_CANDIDATES-/opt/homebrew/bin /usr/local/bin}; do
+    if [ -x "$cand/node" ]; then
+      NODE_BIN="$cand/node"
+      break
+    fi
+  done
+  if [ -z "$NODE_BIN" ] && [ -d "${HOME:-}/.nvm/versions/node" ]; then
+    latest="$(ls -1 "$HOME/.nvm/versions/node" 2>/dev/null | sed 's/^v//' | sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1)"
+    if [ -n "$latest" ] && [ -x "$HOME/.nvm/versions/node/v$latest/bin/node" ]; then
+      NODE_BIN="$HOME/.nvm/versions/node/v$latest/bin/node"
+    fi
+  fi
+fi
+
+if [ -n "$NODE_BIN" ]; then
+  if [ "$NODE_BIN" != "node" ]; then
+    echo ">>> node 不在 PATH，pre-commit 回退解析：$NODE_BIN（DEV-297）" >&2
+  fi
+  "$NODE_BIN" scripts/version.mjs --check || {
+    echo "" >&2
+    echo ">>> 提交被拦截：版本号不同步。修复方式：" >&2
+    echo ">>>   1) 发版改版本：改 VERSION 文件后运行 node scripts/version.mjs --write" >&2
+    echo ">>>   2) 误改了某处：把该处改回 VERSION 的值" >&2
+    exit 1
+  }
+  exit 0
+fi
+
+# --- 2) node 不可得：按暂存触碰面分流 ---
+# core.quotePath=false：非 ASCII 路径不转义，docs/ 下的中文文件名才能落进 docs 分支
+staged="$(git -c core.quotePath=false diff --cached --name-only 2>/dev/null)"
+if [ -z "$staged" ]; then
+  warn_banner "node 不可得＋空提交（无暂存变更）——版本一致性校验跳过（留痕放行）"
+  exit 0
+fi
+
+code_touched=0
+while IFS= read -r p; do
+  case "$p" in
+    "") ;;
+    *.md|*.markdown|docs/*|artifacts/*) ;;
+    *) code_touched=1; break ;;
+  esac
+done <<EOF
+$staged
+EOF
+
+if [ "$code_touched" = "0" ]; then
+  warn_banner "node 不可得——docs-only 提交放行；未经 version.mjs 版本一致性校验（留痕）"
+  exit 0
+fi
+
+echo "" >&2
+echo ">>> 提交被拦截：环境解析不到 node，且本提交触碰代码文件。" >&2
+echo ">>> 代码提交不得静默绕过版本一致性闸（DEV-297）。修复方式（任选其一）：" >&2
+echo ">>>   1) 让钩子找得到 node：PATH 补上 node 安装位，或确认回退链候选" >&2
+echo ">>>      （/opt/homebrew/bin、/usr/local/bin、~/.nvm 最新；CC_HOOK_NODE_CANDIDATES 可覆盖）" >&2
+echo ">>>   2) 确知无需校验时显式豁免：CC_HOOK_SKIP=1 git commit …（豁免在提交输出留痕）" >&2
+exit 1
