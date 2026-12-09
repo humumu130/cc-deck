@@ -762,6 +762,14 @@ await wait(150);
   await drive();
   let e1 = mgr.getExternal(sid)?.subagents?.find((x) => x.id === "call_bg183");
   assert(e1 !== undefined && e1.ended_at === undefined, "28d bg tool_use without run_in_background bootstraps (gate removed)");
+  // DEV-302 墙钟 flake 定点修（仅本条目）：observeAgentUse 建 entry 时 started_at 取
+  // 转录行时刻——本段夹具行时刻恒在过去 60s，而场景无子 Agent 转录（subagentAlive
+  // 无记录）→ sweepSubagents 回落 started_at 判 TTL，59s 恒超 RUN_TTL(3s)。3s 巡检
+  // tick 一旦落进「②行 append→:769 断言」窗口即把 running 条目当僵尸清掉 →
+  // e1 undefined 假红（相控探针 2/42 实证，形态 e1=undefined(swept)）。种子活性
+  // 账本＝「异步启动回执已到、子 Agent 在跑」的缺位事实补位（28c aliveMap 同款
+  // 惯例），清扫改按活性放行——bg 纠偏仍走 ② 的 applyAgentResult 真链路，断言不弱化
+  (bridge as unknown as { subagentAlive: Map<string, number> }).subagentAlive.set(`${sid}:call_bg183`, Date.now());
   // ② 异步启动回执跨批次到达：bg 纠偏为 true，且回执不是结束信号——仍在跑
   appendFileSync(T, ln({ type: "user", timestamp: ts(2000), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "call_bg183", content: [{ type: "text", text: "Async agent launched successfully. (This tool result is internal metadata and not shown to the user.)" }] }] } }));
   await drive();
