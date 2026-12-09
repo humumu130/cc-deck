@@ -626,11 +626,16 @@ export class RouterDO extends DurableObject {
         // Content-Length 预检 + 限流都先于读 body：超大请求也要耗令牌，
         // 且 8MB body 进内存再 parse/stringify 放大 3 倍，几并发即打爆 DO
         const cl = Number(req.headers.get("content-length") ?? "0");
-        if (cl > 8 << 20) return new Response("too large", { status: 413 });
-        if (!this.rateOk(ip)) return new Response("rate limited", { status: 429 });
-        if (!this.ensurePoll(dev, sid, acct)) return new Response("dev busy via websocket", { status: 409 });
+        if (cl > 8 << 20) { void req.body?.cancel().catch(() => undefined); return new Response("too large", { status: 413 }); }
+        if (!this.rateOk(ip)) { void req.body?.cancel().catch(() => undefined); return new Response("rate limited", { status: 429 }); }
+        // 读 body 必须先于 409 座位检查（#395）：wrangler dev（workerd）不替未读的
+        // 请求 body 清管道，早退响应后残字节留在 keep-alive 连接上，同源复用该连接
+        // 的下一请求（undici fetch 池）即错位 → 500 Network connection lost（生产边缘
+        // 统一收口 body 无此症，纯本地 dev server 形态）。先把 body 读完再判座位，
+        // 管道零残留；限流闸仍在读之前，DoS 姿态不变
         const body = await req.text();
         if (body.length > 8 << 20) return new Response("too large", { status: 413 });
+        if (!this.ensurePoll(dev, sid, acct)) return new Response("dev busy via websocket", { status: 409 });
         this.router.handleFrame("poll:" + sid, body);
         return Response.json({ ok: true });
       }

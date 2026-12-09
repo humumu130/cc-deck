@@ -1,7 +1,7 @@
 // Cloudflare 形态冒烟：起 `wrangler dev`（workerd 本地运行，不需要账号），
 // 等健康检查就绪后跑与 Node 形态相同的 bridgeSmoke 协议断言。
 import { spawn, execSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { bridgeSmoke, tenantSmoke } from "../../cloud-bridge/scripts/smoke.js";
@@ -18,7 +18,11 @@ function assert(cond: unknown, msg: string): asserts cond {
 }
 
 const PORT = 8793; // 8791 常被他会在跑的 wrangler dev 占（本机多 worktree 并行）
-const TOKEN = "changeme-cloudtoken"; // 与 wrangler.toml [vars] 保持一致
+// 桥 token 经 --var 注入（#395）：wrangler.toml 无 [vars]，token 平时走 secret/
+// .dev.vars（gitignored 机器本地文件）——新 clone/worktree 无 .dev.vars 时
+// env.CLOUD_TOKEN 恒 undefined、全员 401。CLI --var 优先级高于 .dev.vars，测试
+// 自带 token=任意环境可重入（值取 wrangler.toml 注释的本地开发约定值）
+const TOKEN = "changeme-cloudtoken";
 const root = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 
 // 残留的 wrangler dev / workerd 会占住端口或内部服务端口，导致新实例
@@ -49,10 +53,24 @@ clearStale();
 
 // T1a：--var 注入 ADMIN_KEY（wrangler dev 本地形态；生产走 wrangler secret put）
 const ADMIN_KEY = "cf-dev-admin-key-0123456789abcdef";
-const WRANGLER_BIN = "/Users/xdd/.npm/_npx/32026684e21afda6/node_modules/.bin/wrangler";
-const proc = spawn(WRANGLER_BIN, ["dev", "--port", String(PORT), "--var", `ADMIN_KEY:${ADMIN_KEY}`], {
+// wrangler 解析（#395 参数化，三级回落——不再硬编码作者机器路径）：
+// ①WRANGLER_BIN 环境变量显式钉（指 .bin 壳等平台形态物，走 shell）；
+// ②本包 node_modules 的 wrangler JS 入口，process.execPath 直拉——零壳零 PATH，
+//    Windows 上绕开 .bin 只有 .cmd/.ps1 壳、无扩展名 sh 壳伸不进 cmd.exe 的坑
+//    （本测试本就依赖本包 node_modules——tsx/ws 同源，npm ci 后恒在，主路径）；
+// ③npx wrangler 兜底（拉 PATH/网络，仅前两级全失时走到）。
+interface WranglerLaunch { cmd: string; preArgs: string[]; shell: boolean }
+function resolveWrangler(): WranglerLaunch {
+  const envBin = process.env.WRANGLER_BIN?.trim();
+  if (envBin) return { cmd: envBin, preArgs: [], shell: true };
+  const local = join(root, "node_modules", "wrangler", "bin", "wrangler.js");
+  if (existsSync(local)) return { cmd: process.execPath, preArgs: [local], shell: false };
+  return { cmd: "npx", preArgs: ["wrangler"], shell: true };
+}
+const wrangler = resolveWrangler();
+const proc = spawn(wrangler.cmd, [...wrangler.preArgs, "dev", "--port", String(PORT), "--var", `ADMIN_KEY:${ADMIN_KEY}`, "--var", `CLOUD_TOKEN:${TOKEN}`], {
   cwd: root,
-  shell: true,
+  shell: wrangler.shell,
   stdio: ["ignore", "pipe", "pipe"],
   env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
 });

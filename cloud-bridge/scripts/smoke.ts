@@ -307,7 +307,10 @@ const waitFrame = async (c: TestClient, pred: (f: any) => boolean, ms = 6000) =>
   assert(seenA.includes(RLB) && seenA.includes(RLD), "M3 甲设备 RELAYS 见同租户+迁移窗 null（G6 消费面）");
   assert(!seenA.includes(RLC), "M3 甲设备不见乙租户 relay（硬隔离）");
   const seenD = await relaysOf(d);
-  assert(seenD.includes(RLA) && seenD.includes(RLB) && seenD.includes(RLC) && seenD.includes(RLD), "M3 null 设备见全员（现状不变——迁移连续性）");
+  // W-ACCOUNT：RELAYS 问者自身出列（router 同名滤——relay 问 relay 自见自=acctRelays
+  // 幽灵行）。null 视角的双租户全员可见（迁移连续性）不变，唯独自己不在列。
+  // 旧断言要求 seenD 含 RLD（问者本人）——W-ACCOUNT 前语义，#395 修死。
+  assert(seenD.includes(RLA) && seenD.includes(RLB) && seenD.includes(RLC) && !seenD.includes(RLD), "M3 null 设备见全员除自身（W-ACCOUNT 问者出列——迁移连续性）");
   const seenC = await relaysOf(c);
   assert(!seenC.includes(RLA) && !seenC.includes(RLB), "M3 乙设备不见甲 relay（对称硬隔离）");
 
