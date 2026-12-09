@@ -1,0 +1,397 @@
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-arch/dev-46
+OK   agent/deck-arch/dev-46
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-arch/dev-58
+OK   agent/deck-arch/dev-58
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-1/dev-21
+OK   agent/deck-fixer-1/dev-21
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-1/dev-49
+OK   agent/deck-fixer-1/dev-49
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-1/dev-supply
+OK   agent/deck-fixer-1/dev-supply
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-1/s2a3-selfheal
+OK   agent/deck-fixer-1/s2a3-selfheal
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-1/w21-usage
+OK   agent/deck-fixer-1/w21-usage
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-1/w26-review-struct
+OK   agent/deck-fixer-1/w26-review-struct
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-2/dev-30
+OK   agent/deck-fixer-2/dev-30
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-2/dev-38
+OK   agent/deck-fixer-2/dev-38
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-2/dev-52
+OK   agent/deck-fixer-2/dev-52
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-2/p21-followup
+OK   agent/deck-fixer-2/p21-followup
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-2/s2a1-netevent
+OK   agent/deck-fixer-2/s2a1-netevent
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-2/s2b-bridgewatch
+OK   agent/deck-fixer-2/s2b-bridgewatch
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-2/w2-batch-a
+OK   agent/deck-fixer-2/w2-batch-a
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-2/w22-lightcal
+OK   agent/deck-fixer-2/w22-lightcal
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-3/dev-31
+OK   agent/deck-fixer-3/dev-31
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-3/dev-62
+OK   agent/deck-fixer-3/dev-62
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-3/outbound-fix
+OK   agent/deck-fixer-3/outbound-fix
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-fixer-3/s2-a2-service
+OK   agent/deck-fixer-3/s2-a2-service
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-pm/dev-60
+OK   agent/deck-pm/dev-60
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-research/borrow-wave2
+OK   agent/deck-research/borrow-wave2
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/deck-research/dev-59
+OK   agent/deck-research/dev-59
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-arch/m4-draft
+OK   agent/night-arch/m4-draft
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-arch/replay-ts-diag
+OK   agent/night-arch/replay-ts-diag
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-arch/s3-r1-harness
+OK   agent/night-arch/s3-r1-harness
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-1/dev-210
+OK   agent/night-fixer-1/dev-210
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-1/dev-224
+OK   agent/night-fixer-1/dev-224
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-1/dev-292
+OK   agent/night-fixer-1/dev-292
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-1/f8-doctor
+OK   agent/night-fixer-1/f8-doctor
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-1/pq-causal
+OK   agent/night-fixer-1/pq-causal
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-1/replay-id-converge
+OK   agent/night-fixer-1/replay-id-converge
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-1/serve-range
+OK   agent/night-fixer-1/serve-range
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-1/t10-l4c-flake
+OK   agent/night-fixer-1/t10-l4c-flake
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-2/dev-225
+OK   agent/night-fixer-2/dev-225
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-2/diag-bootexit
+OK   agent/night-fixer-2/diag-bootexit
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-2/testcloud-flake
+OK   agent/night-fixer-2/testcloud-flake
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-3/anchor-fromedge
+OK   agent/night-fixer-3/anchor-fromedge
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-3/dev-131
+OK   agent/night-fixer-3/dev-131
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-3/dev-227
+OK   agent/night-fixer-3/dev-227
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-3/dev-246
+OK   agent/night-fixer-3/dev-246
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-3/dev-258
+OK   agent/night-fixer-3/dev-258
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-3/dev71-p3
+OK   agent/night-fixer-3/dev71-p3
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-3/f6-firstboot
+OK   agent/night-fixer-3/f6-firstboot
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-3/org-pin-sweep
+OK   agent/night-fixer-3/org-pin-sweep
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           agent/night-fixer-3/plan-zombie
+OK   agent/night-fixer-3/plan-zombie
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           base-awaituser-b7979176
+OK   base-awaituser-b7979176
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           base-halfconn-0927565f
+OK   base-halfconn-0927565f
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           base-planlane-47bf7911
+OK   base-planlane-47bf7911
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           chore/bump-0.7.1-test.39
+OK   chore/bump-0.7.1-test.39
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           deck-arch/dev-74-reconnect
+OK   deck-arch/dev-74-reconnect
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/aggred
+OK   feat/aggred
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/aggred-r1
+OK   feat/aggred-r1
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/alivelamp
+OK   feat/alivelamp
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/cardlifer2
+OK   feat/cardlifer2
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/connv4a
+OK   feat/connv4a
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/copyaudit
+OK   feat/copyaudit
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/ctxclamp
+OK   feat/ctxclamp
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/dens-domains
+OK   feat/dens-domains
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/dens-notify
+OK   feat/dens-notify
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/detailbug
+OK   feat/detailbug
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/drainfix
+OK   feat/drainfix
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/engcodexfix
+OK   feat/engcodexfix
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/engdista
+OK   feat/engdista
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/enginefix-qwen-auth-type
+OK   feat/enginefix-qwen-auth-type
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/engrestfix
+OK   feat/engrestfix
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/engsec
+OK   feat/engsec
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/engsec-r1
+OK   feat/engsec-r1
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/engtraeup
+OK   feat/engtraeup
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/fzone-b1
+OK   feat/fzone-b1
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/fzone-b2
+OK   feat/fzone-b2
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/fzone-r5
+OK   feat/fzone-r5
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/gateprobe
+OK   feat/gateprobe
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/inboxv1
+OK   feat/inboxv1
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/linkquality
+OK   feat/linkquality
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/navbar-p2
+OK   feat/navbar-p2
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/p2tail
+OK   feat/p2tail
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/pairloop
+OK   feat/pairloop
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/prbackflow
+OK   feat/prbackflow
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/prchip
+OK   feat/prchip
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/revexcl
+OK   feat/revexcl
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/review-enginefix-a-pr-15
+OK   feat/review-enginefix-a-pr-15
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/standbykill
+OK   feat/standbykill
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/uiclean2
+OK   feat/uiclean2
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           feat/v8-m3-s4-wakefreeze
+OK   feat/v8-m3-s4-wakefreeze
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/acctmulti
+OK   fix/acctmulti
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/animfast
+OK   fix/animfast
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/boardrecon
+OK   fix/boardrecon
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/conn-ux-p0
+OK   fix/conn-ux-p0
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/connv4b
+OK   fix/connv4b
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/connv4c1
+OK   fix/connv4c1
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/connv4c2
+OK   fix/connv4c2
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/connv4d
+OK   fix/connv4d
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/connv4e
+OK   fix/connv4e
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/connv4f
+OK   fix/connv4f
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/create-by-source
+OK   fix/create-by-source
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/cutover-b2
+OK   fix/cutover-b2
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/cutover-b3
+OK   fix/cutover-b3
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/cutover-b4
+OK   fix/cutover-b4
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/detail-keepalive-remove
+OK   fix/detail-keepalive-remove
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/dispatchfix
+OK   fix/dispatchfix
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/drainfix
+OK   fix/drainfix
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/engine-chip-slim
+OK   fix/engine-chip-slim
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/halfconn
+OK   fix/halfconn
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/halfconnr1
+OK   fix/halfconnr1
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/mobile-settings-plus
+OK   fix/mobile-settings-plus
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/msglayout
+OK   fix/msglayout
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/native-pager
+OK   fix/native-pager
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/navr4
+OK   fix/navr4
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/navr5
+OK   fix/navr5
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/notifydead
+OK   fix/notifydead
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/offline-source-honesty
+OK   fix/offline-source-honesty
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/orphancard
+OK   fix/orphancard
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/orphancard-r1
+OK   fix/orphancard-r1
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/p3sweep
+OK   fix/p3sweep
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/patrolfix
+OK   fix/patrolfix
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/planlaner1
+OK   fix/planlaner1
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/pq-tie-guard
+OK   fix/pq-tie-guard
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/prbackflowr2
+OK   fix/prbackflowr2
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/ratelimit429
+OK   fix/ratelimit429
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/settings-copy-decline
+OK   fix/settings-copy-decline
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/source-name-edit
+OK   fix/source-name-edit
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/source-popover-anchor
+OK   fix/source-popover-anchor
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/targeted-render
+OK   fix/targeted-render
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/team-create-redesign
+OK   fix/team-create-redesign
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/testlock-wording
+OK   fix/testlock-wording
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/treegc
+OK   fix/treegc
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/uip2
+OK   fix/uip2
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/watchdogperm
+OK   fix/watchdogperm
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/wild-session-onboarding
+OK   fix/wild-session-onboarding
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           fix/wsrc2-source-badge
+OK   fix/wsrc2-source-badge
+To https://github.com/humumu130/cc-deck.git
+ - [deleted]           release/test-75
+OK   release/test-75
+SUMMARY ok=132 fail=0
