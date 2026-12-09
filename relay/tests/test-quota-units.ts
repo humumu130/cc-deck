@@ -8,8 +8,9 @@
 //   §B 厂商归一 override＋GLM/DeepSeek 取数矩阵（host 选择 URL 捕获/HTTP 错码/无套餐/
 //      clampPct 越界钳位/非数值容错/unit3 缺席回落 src[0]）
 //   §C cycleOnce 边路：无档案/无额度 API 零采集零帧＋abort→「查询超时」分类
-//   §D start() 档位：CCR_QUOTA_MS=0 现行为锁（注释宣称「0=关」实落缺省 5min——
-//      bug 记档 docs/coverage-gap-2026-12-09.md 批二节，待立单）＋自定义档＋首拍 35s 相位
+//   §D start() 档位：CCR_QUOTA_MS=0 逃生阀期待（#422 修后＝显式 0 停采集零建档；
+//      修前现行为锁已翻转——num() 对 0 回缺省致 ms<=0 死码）＋未设/垃圾/负值缺省
+//      5min 兼容面＋自定义档＋首拍 35s 相位
 //   §E cloudPush 云桥直推腿（DEV-43）：stop 首发一推/onset-only 不重推/warn 与恢复不推
 // 沙盒：mkdtemp＋fetch 桩＋fake mgr（quotaHealth 记录器），零网络零 spawn。
 // 直跑：cd relay && npx tsx tests/test-quota-units.ts
@@ -163,7 +164,7 @@ section("\nC cycleOnce 边路：无档案/无 API 零采集＋abort 分类");
 }
 
 // ---------- §D start() 档位 ----------
-section("\nD start() 档位：CCR_QUOTA_MS 现行为＋首拍相位");
+section("\nD start() 档位：CCR_QUOTA_MS 逃生阀＋缺省兼容面＋首拍相位");
 {
   const bus = new EventBus();
   const mgr = { quotaHealth: () => {} };
@@ -185,7 +186,19 @@ section("\nD start() 档位：CCR_QUOTA_MS 现行为＋首拍相位");
   ok(cap.intervals[0] === 21000 && cap.timeouts[0] === 35_000, "D1 自定义档 21000＋首拍 35s 相位（patrol 0s/pr-comment 20s 之后错峰）");
   process.env.CCR_QUOTA_MS = "0";
   cap = wrap(() => { mod.start(); mod.stop(); });
-  ok(cap.intervals[0] === 300_000, "D2 CCR_QUOTA_MS=0 现行为锁：num() 对 0 回缺省 → 仍建 5min 档（注释宣称「0=关」不达——bug 记档待立单，修复后此断言改期待零建档）");
+  ok(cap.intervals.length === 0 && cap.timeouts.length === 0, "D2 CCR_QUOTA_MS=0 逃生阀可达（#422 修后期待）：显式 0＝停采集档——零 interval＋零首拍相位（修前 num() 对 0 回缺省、ms<=0 成死码，仍建 5min 档）");
+  delete process.env.CCR_QUOTA_MS;
+  cap = wrap(() => { mod.start(); mod.stop(); });
+  ok(cap.intervals[0] === 300_000 && cap.timeouts[0] === 35_000, "D3 未设 → 缺省 5min 档＋35s 相位（兼容面：#422 只修显式 0 语义，缺省行为不变）");
+  process.env.CCR_QUOTA_MS = "abc";
+  cap = wrap(() => { mod.start(); mod.stop(); });
+  ok(cap.intervals[0] === 300_000, "D4 垃圾值 abc → 缺省 5min（非数不采信，兼容面不动）");
+  process.env.CCR_QUOTA_MS = "-5";
+  cap = wrap(() => { mod.start(); mod.stop(); });
+  ok(cap.intervals[0] === 300_000, "D5 负值 -5 → 缺省 5min（逃生阀只认显式 0，负数不采信回落缺省）");
+  process.env.CCR_QUOTA_MS = "";
+  cap = wrap(() => { mod.start(); mod.stop(); });
+  ok(cap.intervals[0] === 300_000, "D6 空串 → 缺省 5min（Number(\"\")===0 的 JS 坑不落入显式 0——空串按未设口径）");
   if (saved !== undefined) process.env.CCR_QUOTA_MS = saved; else delete process.env.CCR_QUOTA_MS;
 }
 
