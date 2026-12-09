@@ -29,7 +29,13 @@ const waitFor = async (f: () => boolean, ms: number) => {
 const T = mkdtempSync(join(tmpdir(), "ccr-t10loop-"));
 // 时间压缩（engine-login ×50 / auth-watch 100ms 基）
 process.env.CCR_LOGIN_TIMESCALE = "50";
-process.env.CCR_LOGIN_FLOW_TIMEOUT_MS = "40000";
+// 流程超时窗 40s→120s（时标后 800ms→2400ms；DEV-83/#380 向量②）：800ms 墙钟要罩住
+// boot 80ms＋trust settle 60ms＋数个轮询周期＋sh spawn 迟滞＋L2/L3 同步段——慢环境
+//（runner 尾延迟/Docker 桌面）累计漂过线即 settleTimeout 抢在探针前收口：ready 帧
+// 永不落，L4a 红＋L4c ready@-1 全流清点连坐红（本机容器 30 跑 1 中，签名 timeout+url
+// 帧尾随）。120s 对齐 test-engine-login.ts 先例值；happy path 时长不变（settle 照旧
+// 首个读到 ready 的探针即收），只有真失败路径多等 1.6s。
+process.env.CCR_LOGIN_FLOW_TIMEOUT_MS = "120000";
 process.env.CCR_AUTH_WATCH_BASE_MS = "100";
 process.env.CCR_AUTH_WATCH_MAX_MS = "400";
 
@@ -161,6 +167,18 @@ try {
   let killed = false;
   try { killed = readFileSync(join(STATE, "kill.log"), "utf8").includes("ccr-login-codebuddy"); } catch { killed = false; }
   assert(killed, "L4b 登录 pane 已收（kill-session 落账）");
+  // L4c 静默窗（DEV-83 / #380）：ready 落帧后不瞬时采样——等流面静默再清点。瞬时
+  // 采样把断言时刻绑在 waitFor 醒来的随机点上：verify 直探与轮验收尾是两条并发
+  // 腿，迟落一拍的 url 帧（DEV-152 前双 settle 的第二帧即此形态）落在 readyIdx
+  // 前还是后纯看调度骰子，CI 快慢直接摇红绿。窗长 600ms ≈ 时标 50 下 25 个轮询
+  // 周期（POLL_MS=24ms），对「在飞腿落帧」是宽裕下界；此处无可等条件（腿完成
+  // 本身不可观测——正确行为是零推送），固定窗即确定性形态。窗后采样＝断言
+  // 「收口态」而非「瞬时态」：窗口内任何迟落/新推 url 帧一并入罪（迟到
+  // pending+url 帧只有这里能抓——L8b 只清点 url 承载的 ready 帧）；语义仍是
+  // 「ready 后零授权 URL 推送」一字未松（DEV-152 幂等闸关的是产码重推窗，本窗
+  // 关的是断言自身的时序窗——双闸互补）。另向：ready 永不落的超时退化形
+  //（ready@-1 → slice(0) 清点全流）不归本窗管，由上方 FLOW_TIMEOUT 预算抬宽封。
+  await sleep(600);
   // ready 帧 URL 面收口（不再推 URL——扫码后不该还有授权链接）
   const readyIdx = frames.findIndex((f) => f.type === "AUTH_REQUIRED" && (f.payload as { state?: string })?.state === "ready");
   const urlAfterReady = frames.slice(readyIdx + 1).filter((f) => typeof (f.payload as { url?: string })?.url === "string");
