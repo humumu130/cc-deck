@@ -28,6 +28,9 @@ const args = process.argv.slice(2);
 let runsWanted = 6;
 const runsIdx = args.indexOf("--runs");
 if (runsIdx !== -1 && args[runsIdx + 1]) runsWanted = Math.max(1, parseInt(args[runsIdx + 1], 10) || 6);
+// --run <id>：只采指定 run（定向核对/补样，如新分片首个 run）
+const runIdIdx = args.indexOf("--run");
+const runIdGiven = runIdIdx !== -1 && args[runIdIdx + 1] ? args[runIdIdx + 1] : null;
 
 // gh api 带重试：GitHub/代理面偶发 502/断连（DNS 污染/网间抖动），指数退避 3 试
 function gh(endpoint) {
@@ -55,6 +58,25 @@ function ghJson(endpoint) {
   return JSON.parse(gh(endpoint));
 }
 
+// logs 端点输出含 ANSI 色码：gh 2.9x 起默认拒绝（exit 非零），必须加
+// --allow-escape-sequences（仅用于纯读的 logs GET，2026-12-09 实测）
+function ghApiAllowEscape(endpoint) {
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return execFileSync("gh", ["api", "--allow-escape-sequences", endpoint], {
+        encoding: "utf8",
+        maxBuffer: 256 * 1024 * 1024,
+        env: process.env,
+      });
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 3) console.log(`gh api logs ${endpoint} 第 ${attempt} 试失败（${(e.message || "").split("\n")[0]}），重试`);
+    }
+  }
+  throw lastErr;
+}
+
 function jobsOfRun(runId) {
   const all = [];
   for (let page = 1; ; page += 1) {
@@ -71,7 +93,10 @@ function stepSeconds(step) {
   return ms >= 0 ? ms / 1000 : null;
 }
 
-const timingLineRe = /^SHARD_KEY (\S+) (ok|FAIL) ([\d.]+)s$/;
+// shard 腿日志行：GH Actions logs API 每行带 `2026-12-09T15:39:12.1948750Z ` 时间戳前缀，
+// 且日志含 ANSI 色码——正则不锚行首（容忍前缀），拉取需 --allow-escape-sequences（gh 2.9x
+// 起默认拒绝含转义序列的输出、退出非零，静默跳过=采样面缩水，实测踩坑 2026-12-09）。
+const timingLineRe = /SHARD_KEY (\S+) (ok|FAIL) ([\d.]+)s\s*$/;
 
 function samplesFromJobs(jobs, samples, warn) {
   for (const job of jobs) {
@@ -85,7 +110,7 @@ function samplesFromJobs(jobs, samples, warn) {
     } else if (entry.startsWith("shard:")) {
       let logs = null;
       try {
-        logs = gh(`repos/${REPO}/actions/jobs/${job.id}/logs`);
+        logs = ghApiAllowEscape(`repos/${REPO}/actions/jobs/${job.id}/logs`);
       } catch (e) {
         warn.push(`${entry}: logs 拉取失败（跳过）——${(e.message || "").split("\n")[0]}`);
         continue;
@@ -106,8 +131,12 @@ function median(arr) {
 
 // ---------- main ----------
 
-const runsList = ghJson(`repos/${REPO}/actions/workflows/relay.yml/runs?status=success&per_page=${runsWanted}`);
-const runs = (runsList.workflow_runs || []).slice(0, runsWanted);
+const runs = runIdGiven
+  ? [ghJson(`repos/${REPO}/actions/runs/${runIdGiven}`)]
+  : (() => {
+      const runsList = ghJson(`repos/${REPO}/actions/workflows/relay.yml/runs?status=success&per_page=${runsWanted}`);
+      return (runsList.workflow_runs || []).slice(0, runsWanted);
+    })();
 if (!runs.length) {
   console.error("ERR: 未取到成功的 relay run——先确认 gh 认证与网络（见文件头用法注释）");
   process.exit(1);
