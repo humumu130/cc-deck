@@ -42,7 +42,13 @@ async function main() {
   const eng = await import("../src/engine-auth.js");
   const { engineCatalogSummary } = await import("../src/engine-catalog.js");
 
-  // 桩脚本：启动即写 marker（证被拉起）；sleep 9s（> 探针 5s 超时——同步形态必冻 5s）
+  // 桩脚本：写 marker（证被拉起）；sleep 9s（> 探针 5s 超时——同步形态必冻 5s）。
+  // FLAKE-MATRIX 12-09 修④：慢桩 touch 前置 3s——A1 engineAuthWarmRead 冷缓存按设计
+  // 异步探针（execFile 派生即触 touch），原「启动即 touch」使 A3 的 marker 缺席断言
+  // 依赖「异步 spawn 的 touch 晚于 A1→A3 两语句间到达」的微秒级胜负，并行负载下
+  // 偶发假红（r3 实证）。touch 后移 3s 给 A3 留出确定性净空（A1→A3 同步语句间隙
+  // 亚毫秒级，3s 余量负载不破）；同步 spawnSync 形态不受影响——A1 elapsed≥3s≫500ms
+  // 仍红，覆盖零弱化。总时长 3+6=9s 维持 >5s 超时桩语义，B 段排空窗 5300ms 不变。
   const stubDir = join(DATA, "stubs");
   mkdirSync(stubDir, { recursive: true });
   const mkStub = (name: string, body: string): string => {
@@ -51,7 +57,7 @@ async function main() {
     return p;
   };
   const marker = join(DATA, "spawned.marker");
-  const slowStub = mkStub("slow-cli", `#!/bin/sh\ntouch "${marker}"\nsleep 9\n`);
+  const slowStub = mkStub("slow-cli", `#!/bin/sh\nsleep 3\ntouch "${marker}"\nsleep 6\n`);
   const needsAuthStub = mkStub("needsauth-cli", `#!/bin/sh\ntouch "${marker}"\necho "Authentication required. Please use /login command to sign in to your account"\n`);
 
   // ---------- A 热路径零同步 spawn ----------
