@@ -44,7 +44,7 @@ function lastLedgerStatus(dir: string, id: string): string {
     const rows = readFileSync(join(dir, "dispatch-log.ndjson"), "utf-8").trim().split("\n")
       .map((l) => { try { return JSON.parse(l) as { id?: string; status?: string }; } catch { return null; } })
       .filter((r) => r && r.id === id);
-    return rows.length ? String(rows[rows.length - 1].status ?? "") : "";
+    return rows.length ? String(rows[rows.length - 1]?.status ?? "") : "";
   } catch { return ""; }
 }
 /** 基线单跨重启存活判据（排水竞态容忍）：文件在队 ∨ 已被 boot 排水消费（running/dispatched/终态行）。 */
