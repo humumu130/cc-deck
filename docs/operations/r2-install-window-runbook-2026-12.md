@@ -96,7 +96,7 @@
 ### P3 relay / console / 桌面换装腿〔agent 执行，主监督〕（Mac，避让用户活跃窗）
 
 **P3-a relay 运行位核验/换装**
-- 前置：`/health` 实读（§2.2）；Mac 工作区干净、无并行会话构建。
+- 前置：`/health` 实读（§2.2）；Mac 工作区干净、无并行会话构建（多会话共用机器时用 `git worktree add` 于 tag 锚独立目录跑构建）；构建机 node 为 22 档（build-plugin 的 abi-gate 缺省档，DEV-222 口径）。
 - 动作：
   - 若 `versions.relay ≥ 0.7.1-test.41`：**只验不换**，跳到 P3-b。
   - 否则换装（权威口径 `deploy/mac-relay-launchd/README.md`）：
@@ -125,9 +125,9 @@
 - 前置：§2.3 全绿；产物已定（§6 裁决项③，缺省建议＝tag run 47552322380 artifact）。
 - 动作：
   ```sh
-  gh run download 47552322380 -n CC-Deck-v0.7.1-test.41-nova -D /tmp/apk41 && unzip -o /tmp/apk41/'*.zip' -d /tmp/apk41
+  gh run download 47552322380 -n CC-Deck-v0.7.1-test.41-nova -D /tmp/apk41   # 自动解包，目录内定位 *.apk
   adb connect <adb mdns services 发现的 ip:port>
-  adb install -r /tmp/apk41/*.apk
+  adb install -r "$(find /tmp/apk41 -name '*.apk' | head -1)"
   ```
 - 验证点：安装成功；手机 设置→关于 显示 `0.7.1-test.41-nova`（与桌面一致才开验——验收单口径）；`adb devices` 复测在列；**D-5 白名单核**（口径在 DEV-129 回执 §6／12-01 底稿，Mac 侧 artifacts，本档不复录——开窗时取原稿对照）。
 - 失败回退：`adb install` 失败先 `adb devices` 重连（端口漂移）再试；包级回退＝ECS test.40 APK 覆盖装（≥A1/A3 仍满足，但两端版本一致性口径让位于可用性——需在窗内说明）。
