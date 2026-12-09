@@ -1,5 +1,7 @@
 // 定位 Claude CLI 可执行文件（SDK query 的 pathToClaudeCodeExecutable）。
-// SDK 默认在其包目录内 require.resolve 平台原生二进制（@anthropic-ai/claude-code-<plat>-<arch>），
+// SDK 默认在其包目录内 require.resolve 平台原生二进制（@anthropic-ai/claude-agent-sdk-<plat>-<arch>，
+// SDK 0.3.241 optionalDependencies 实装族名；旧代码写 claude-code-* 族＝诞生即失配，
+// dev 机器一直静默落 PATH——#426 修正，lock 自 M1 起即 agent-sdk-* 全家）。
 // relay 打成单文件 bundle 后目标机器上没有 node_modules，必然抛
 // "Native CLI binary for <plat>-<arch> not found"（Windows exe 新建会话首报，2026-09-16）。
 // 解析顺序：CC_DECK_CLAUDE_PATH → 包内平台包（dev 模式下等价 SDK 默认行为）→ PATH → 常见安装位置。
@@ -12,6 +14,14 @@ import { homedir } from "node:os";
 
 let cached: string | null | undefined;
 
+// 测试缝（house *ForTests 纪律）：模拟 bundle 部署形态的平台包缺席。开发机 node_modules
+// 实装 SDK 平台包后本分支在链中先于 PATH 命中，test-cli-path 的 PATH/knownLocations
+// 段须先经此缝禁用本分支才可达。仅测试消费，生产零调用方。
+let platformPackageProbeDisabled = false;
+export function setPlatformPackageProbeDisabledForTests(disabled: boolean): void {
+  platformPackageProbeDisabled = disabled;
+}
+
 function usable(p: string): boolean {
   if (!p || !existsSync(p)) return false;
   if (process.platform === "win32") return true; // Windows 下 X_OK 恒过，exists 即可
@@ -23,18 +33,38 @@ function usable(p: string): boolean {
   }
 }
 
-// SDK 同款平台包解析：dev（tsx 直跑/包内 bundle 落在 node_modules 旁）命中即返回；
-// 单文件 bundle 部署到用户机器上时 resolve 抛错 → 静默走后续兜底
-function fromPlatformPackage(): string | null {
-  const exe = process.platform === "win32" ? "claude.exe" : "claude";
-  const pkgs = [`@anthropic-ai/claude-code-${process.platform}-${process.arch}`];
-  if (process.platform === "linux") {
-    // musl 变体优先（SDK kB() 同款顺序）
-    pkgs.unshift(`@anthropic-ai/claude-code-linux-${process.arch}-musl`);
+// linux musl 运行时判定（SDK $Ie() 同款）：process.report 无 glibc 运行时版本＝musl（Alpine/容器）
+function muslRuntime(): boolean {
+  if (process.platform !== "linux") return false;
+  try {
+    // getReport() 类型面是 object（@types/node 不展开报告体），此处按 SDK 同款取 header 键
+    const rep = typeof process.report?.getReport === "function"
+      ? (process.report.getReport() as { header?: { glibcVersionRuntime?: string } } | null)
+      : null;
+    return rep != null && rep.header?.glibcVersionRuntime === undefined;
+  } catch {
+    return false;
   }
-  for (const pkg of pkgs) {
+}
+
+// SDK 同款平台包解析：dev（tsx 直跑/包内 bundle 落在 node_modules 旁）命中即返回；
+// 单文件 bundle 部署到用户机器上时 resolve 抛错 → 静默走后续兜底。
+// 族名单选实装族（与安装版 SDK kB() 逐字对齐，不兼容旧族名——SDK 再改族名时
+// test-cli-path §P 同源推导先红逼同步，见 #426 PR 论证）；linux 变体序随 libc 实况
+// （musl 机 musl 先试，glibc 机 glibc 先试——SDK kB() preferMusl 同款，android 变体
+// 不落：relay 不跑 android 面）
+function fromPlatformPackage(): string | null {
+  if (platformPackageProbeDisabled) return null;
+  const exe = process.platform === "win32" ? "claude.exe" : "claude";
+  const variants =
+    process.platform === "linux"
+      ? muslRuntime()
+        ? [`linux-${process.arch}-musl`, `linux-${process.arch}`]
+        : [`linux-${process.arch}`, `linux-${process.arch}-musl`]
+      : [`${process.platform}-${process.arch}`];
+  for (const v of variants) {
     try {
-      const p = createRequire(import.meta.url).resolve(`${pkg}/${exe}`);
+      const p = createRequire(import.meta.url).resolve(`@anthropic-ai/claude-agent-sdk-${v}/${exe}`);
       if (usable(p)) return p;
     } catch {
       // 包不存在：bundle 部署形态，继续
