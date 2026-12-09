@@ -361,6 +361,7 @@
     "test:chaos-dqfull": "tsx tests/chaos/chaos-dqfull.ts",
     "test:chaos-cloudb": "tsx tests/chaos/chaos-cloudb.ts",
     "test:chaos-heartbeat": "tsx tests/chaos/chaos-heartbeat.ts",
+    "test:chaos-gcap": "tsx tests/chaos/chaos-gcap.ts",
     "test:chaos-all": "bash tests/chaos/chaos-run.sh",
     "test:m-observ": "../scripts/cc-bare.sh tsx tests/test-m-observ.ts"  },
   "dependencies": {

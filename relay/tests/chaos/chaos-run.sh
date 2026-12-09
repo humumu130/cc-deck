@@ -2,15 +2,15 @@
 # chaos-run.sh —— chaos 套件宿主侧驱动（2026-12-09，Orca chaos 线首轮）。
 #
 # 用法（仓库根或 relay/ 下均可）：
-#   bash relay/tests/chaos/chaos-run.sh            # 全四场景
-#   bash relay/tests/chaos/chaos-run.sh kill9 config  # 场景子集（kill9|netcut|diskfull|config）
+#   bash relay/tests/chaos/chaos-run.sh            # 全八场景
+#   bash relay/tests/chaos/chaos-run.sh kill9 config  # 场景子集（kill9|netcut|diskfull|config|dqfull|cloudb|heartbeat|gcap）
 #
 # 做三件事：
 #   1. docker build 镜像 cc-deck-chaos:latest（deps 烤层；lockfile 漂移时 runner 内闸重建）
 #   2. docker run --init --cap-add=NET_ADMIN --tmpfs /chaos-fs:size=16m ——注入能力面：
 #      NET_ADMIN=iptables 断网注入；/chaos-fs=16MB 限额 tmpfs（盘满注入**只写这里**，
 #      宿主盘零风险——红线落地）；--init=僵尸回收（kill -9 语义保真）
-#   3. 报告落 relay/tests/chaos/reports/（gitignored）——四场景 JSON+滚动汇总
+#   3. 报告落 relay/tests/chaos/reports/（gitignored）——全场景 JSON+滚动汇总
 #
 # Windows 口径：Git Bash 下 MSYS_NO_PATHCONV=1 防 -v /tmp 类路径被改写；容器内
 # 脚本先 tr -d '\r' 再执行（防 CRLF checkout 毒 shebang——记忆库既有坑）。
@@ -22,7 +22,7 @@ REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 IMAGE="cc-deck-chaos:latest"
 SCENARIOS=("${@:-}")
 if [ ${#SCENARIOS[@]} -eq 0 ] || [ -z "${SCENARIOS[0]}" ]; then
-  SCENARIOS=(kill9 netcut diskfull config dqfull cloudb heartbeat)
+  SCENARIOS=(kill9 netcut diskfull config dqfull cloudb heartbeat gcap)
 fi
 
 # Windows（Git Bash）面：docker CLI 要 C:/ 型路径——cygpath -m 转 mixed 形；

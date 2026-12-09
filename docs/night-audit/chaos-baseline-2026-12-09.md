@@ -259,5 +259,84 @@ W-RESTARTDESIGN ⑥ 收编为原子写+指数退避（本场景不重复验证�
   同瞬时恒输给 retry timer（注册序）——可做「probe 拍相位错开」微改或接受口径。
 - dispatch-queue 满盘窗的**编制帽排队分支**（enqueueCapDispatch）与全局帽分支
   行为同语义，本轮烧的是全局帽面（同一条 saveDispatchQueue 梯）；组帽面留三轮
-  对象化（需建组+headcount_cap 编排）。
+  对象化（需建组+headcount_cap 编排）——**已落地＝⑧ chaos-gcap（见三轮节）**。
+- 手机端退避表（expo-app）仍留端上线（首轮备案原样）。
+
+---
+
+# chaos 线三轮基线 —— 组帽排队面（2026-12-10 续记）
+
+> Orca chaos 线三轮（任务：二轮遗留的组帽对象化＋「Leader 驻留席恒占 1 帽」边界）。
+> 场景 ⑧ chaos-gcap 入 `relay/tests/chaos/`，沿用 harness 与五段式；GC 段烧组帽
+> （enqueueCapDispatch）受理/释放/超时/盘满写穿四面，LD 段独立低全局帽 relay 烧
+> Leader 驻留席边界。环境同前（容器+--init+NET_ADMIN+16m tmpfs）；红线不变。
+
+## 三轮总览
+
+| # | 注入类 | 三轮判定 | 一句话结论 |
+|---|---|---|---|
+| ⑧ | 组帽排队面 | **恢复 ✓（含 2 修 1 记档）** | 触顶受理（ACK queued＋真态分叉文案＋落盘）＋释放三口（调帽/除名/排水钩）即时接续＋TTL 撤单驱逐＋满盘内存权威/梯内补写（组帽面全链）；Leader 驻留席恒占=cap−1 算术、释放需形态受控（直杀被三重回占链拉回）、换代不受帽闸回占——**cap-set 双面死路（CHAOS-G1，本轮已修）** |
+
+三轮计数：gcap 41 ok/0 red（~75s）；全八场景同跑 GREEN（kill9 28/netcut 18/
+diskfull 16/config 23/dqfull 27/cloudb 24/heartbeat 14 零回归）。
+
+## ⑧ 组帽排队面（chaos-gcap）
+
+- **编排**：真实 WS 建组链（trust_light 种子→轻立项直通 active）＋cap-set 组级
+  headcount_cap=2；两个 stall 真 worker 占席→第三笔 gid 派单过全局帽（缺省 6
+  未触）撞**组帽**（genericWorkerCount≥headcountCapOf）→trim 无过期席→
+  pickIdleRosterWorker 全忙→groupHasLiveWorker→enqueueCapDispatch 排队分支。
+- **行为基线**：
+  - **触顶受理**：ACK queued:true seats-busy active_workers=2；台账 cap-queue
+    queued 行带 W-DISPATCHFIX 真态分叉文案「编制已满（真活 2/2）且无空闲
+    worker——席位忙排队等待空闲名额（不自动扩编）」；健康盘排队即落盘；第二单
+    FIFO 文件序（q1→q2）。
+  - **释放三口**（排队单即时接续，台账同 id 收敛 queued→running）：①cap-set 2→3
+    上调即排水＋承接 worker 入编 3/3；②member-retire 除名即排水＋新 worker 入编
+    回 3/3（退休者出册、队列空）；③LD 段组动作排水钩（cap-set 的 drain 经双桶
+    回退捞无 gid 桶单——drain("gid") 的 `?? find(!gid)` 面）。
+  - **排队超时**（patrol 刀2 TTL，加速口径 CCR_UNCLAIMED_TTL_H=0.005＋
+    CCR_PATROL_FULL_MS=2500＋CCR_DUTY_USER_ACTIVE_MIN=1）：台账 failed「未认领
+    超时撤单」＋evictQueuedDispatch 同步驱逐（cap-queue 重放队列清、台账/队列无
+    矛盾链）＋boardtruth-queue-evict/unclaimed-ttl 审计帧落 DATA 面。
+  - **帽面×ORG 盘满**（组帽路径写穿，衔接 dqfull 同梯）：满盘窗撞组帽 ACK 仍
+    queued:true（内存权威不拒单）＋写穿退避梯第 1 次 warn＋盘上恒旧态＋1s 首拍内
+    释放重试补写（无 x3）；**台账韧性不对称红证**（补写只救队列文件，台账 queued
+    行无人补——CHAOS-Q2 的组帽面证）。附带观察：满盘窗 gid 派单**未触顶**时
+    spawn→addMember「索引写入失败」响亮拒（编制写面无吞——与排队路径的内存权威
+    分层清晰）。
+  - **Leader 驻留席边界**（LD 段，独立 relay：CCR_WORKER_CONCURRENCY_CAP=3 无组，
+    CCR_PM_DUTY=0＋CCR_PM_KEEPALIVE=0 隔离回占链）：
+    - 恒占红证：boot 后 workers_running=1（空 prompt parked=WORKING+agent 计帽）；
+      散单派到 queued 的 spawned=**cap−1=2**（有效 worker 帽算术）；
+    - 释放需形态受控：kill 前把 orgDir fake 形态翻 normal→SESSION_ERROR 翻态＋
+      「未回显消息重放链」复活回合 normal 收口落 DONE＝workers_running 稳定 2
+      （**直杀不翻形态＝复活即回占**，6s 观察窗 running 不回落——驻留席恒占是
+      三重机制：stall 在回合＋pmKeepalive 3s 拉回＋回执/重放复活）；
+    - 释放后排队单不醒（Leader 无在途单→closeOpenDispatches 空队早退→零排水
+      事件）；释放席被**新到者**直吃（非 FIFO 排队者）；
+    - 换代回占：消息唤醒 Leader→新 cli pid（两代不重叠）→resume 不受帽闸
+      （workers_running 4>cap 3）→新单再排队（释放是暂态，恒占回归）。
+- **锚点**：`src/session-manager.ts:13149-13193`（enqueueCapDispatch）、
+  `:11636-11662`（组帽闸）、`:10577`（cap-set case）、`:13236-13288`（drain 双桶）、
+  `:11301-11345`（全局帽分支——对照面）、`patrol.ts:442-483`（刀2 TTL）、
+  `:4836-4871`＋`lifecycle/revive.ts:449`（pmKeepalive）、`:7106-7118`（failed
+  回执注入）、`duty-feed.ts:90-126`（duty 活跃窗判据）。
+- **分层注记**：组帽核心语义在单测 `tests/test-headcount.ts`（agentFactory 进程内
+  缝，H1-H11）已厚覆盖（且 ci.json 记其排队接续 2 断言行为红）；本场景的增量面=
+  真子进程/真派单链/真 patrol 周期的 harness 层＋Leader 驻留席边界（ensureLeader
+  真链单测无覆盖）＋chaos 注入面（TTL 撤单/盘满写穿）。
+
+## findings 清单（三轮产出）
+
+| id | 级 | 内容 | 建议落点 |
+|---|---|---|---|
+| CHAOS-G1 | **P2（已修——本批随场景两面放行）** | **cap-set 组帽上调在 WS 咽喉与 HTTP 白名单双双不放行**（orgAction case 自 #125 就在，外部全收 `unsupported org action: cap-set`——源码自嘲的 #212 坑第 N+2 犯）：生产全部「先调 headcount_cap」指引文案（addMember 触顶拒语/队列满 200 拒语）实际无路可走，唯 CCR_ORG_HEADCOUNT_CAP env 重启。红绿证=GC1.3/GC3.1（修前 unsupported→修后受理＋调帽排水）。headcount-trim 同族（boot/定时有覆盖）本批未动 | 已修：session-manager WS 直通清单＋ws-server ORG_HTTP_ACTIONS 各加一行（member-add 同信任级——可逆执行动作＋case 内自带排水） |
+| CHAOS-G2 | P2 | **失败回执注入被当「真实用户话语」**：`[派单失败回执]` 注入 Leader 落 kind=user_message，W-DUTYBACKOFF 刀1 据此判「PM-用户对话活跃」→**每条失败回执把 patrol runFull 整轮静音 10min**（缺省窗）——失败风暴=巡检全暗（刀2 TTL 撤单等治理链全部延迟）。场景内以 CCR_DUTY_USER_ACTIVE_MIN=1＋计时窗烧穿取证（GC5.2 诊断直方图：leader_um×1 且文本=失败回执） | `duty-feed.ts:115` 排除表扩「[派单*回执]」前缀族（与「[值守喂活]」同款——系统注入非用户话语） |
+| CHAOS-G3 | P3（记录性） | **紧帽（cap=席位数）下的排水竞速**：收口边的 drain 微任务与「failed 回执注入→resumeAgent 复活 Leader」同边（注入在 closeOpenDispatches 内、drain 在其后微任务），复活者同步置 WORKING 先占帽口→单发排水恒错过；sweep 关（测试态 CCR_NO_DISPATCH_SWEEP=1）时排队单无事件出口，生产 5min 周期 sweep 兜底（W-DRAINFIX 双触发语义实证）。附带：kill 边排水同为单发早火（当口帽未真释放即错过）——净事件边=回合收口 | 接受口径（sweep 兜底在）；如要治=排水延迟一拍重试或回执注入异步化 |
+
+## 三轮遗留（四轮候选）
+
+- CHAOS-G2/G3 修复面（上表建议落点）——非阻塞，四轮对象化。
+- headcount-trim 外部面死路同族（CHAOS-G1 邻面，boot/定时有覆盖故低急）。
 - 手机端退避表（expo-app）仍留端上线（首轮备案原样）。

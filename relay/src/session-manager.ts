@@ -8690,6 +8690,17 @@ ${lines.join("\n")}
       const r = this.orgAction(action, payload);
       return r.ok ? { ok: true, data: r.data } : { ok: false, error: r.error };
     }
+    // [CHAOS-G1 修]（chaos 三轮 chaos-gcap 实锤，#212 坑第 N+2 犯）：cap-set 的 case 在
+    // orgAction switch（:10577 区，#125 立项起就在），WS 咽喉与 HTTP 白名单（ws-server
+    // ORG_HTTP_ACTIONS）双双不放行——生产「先调 headcount_cap」的全部指引文案（addMember
+    // 触顶拒语/队列满 200 拒语）实际无路可走（唯 CCR_ORG_HEADCOUNT_CAP env 重启）。
+    // 组级帽上调=编制面执行动作（可逆：cap 可再调回；上调即排水排队单——case 内自带
+    // drain），信任级同 member-add，两面放行。headcount-trim 同族（boot/定时已有覆盖）
+    // 本批不带动，记档基线 findings。
+    if (action === "cap-set") {
+      const r = this.orgAction(action, payload);
+      return r.ok ? { ok: true, data: r.data } : { ok: false, error: r.error };
+    }
     // W-PERMERR：auth-bypass 咽喉放行（#212 同款坑自查：case 在 orgAction switch 内，
     // 此处不放行则 org CLI 恒收 unsupported）。写/撤授权文件，非决议类
     if (action === "auth-bypass") {
