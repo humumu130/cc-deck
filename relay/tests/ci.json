@@ -227,7 +227,8 @@
     "test:chaos-all": "chaos 线宿主驱动：docker build（deps 烤层）+ run 全场景（首轮四＋二轮三）——依赖 Docker/NET_ADMIN/16m tmpfs，本地与 chaos.yml 可选档共用入口",
     "test:chaos-dqfull": "chaos 二轮（2026-12-10 立）·派单队列盘满注入——编制触顶编排（stall worker×2＋CCR_WORKER_CONCURRENCY_CAP）打在 org/dispatch-queue.json 写穿面，需 CHAOS_FULL_DIR 指向 size 限额 tmpfs（容器 runner --tmpfs /chaos-fs:size=16m）；红线缺位即整套红跳过，不进 CI 矩阵（chaos.yml 可选档）",
     "test:chaos-cloudb": "chaos 二轮（2026-12-10 立）·本地假云桥全链注入——进程内 stub 桥（可控延迟/ROUTE_MISS/黑洞/断连）替代真桥跑 relay↔桥↔手机 E2E 链，跑法 bash relay/tests/chaos/chaos-run.sh cloudb 容器档（裸 Linux 亦可直跑）；不进 CI 矩阵（chaos.yml 可选档）",
-    "test:chaos-heartbeat": "chaos 二轮（2026-12-10 立）·10min 心跳容忍窗全程烧穿——加速时钟口径（CCR_WS_HEARTBEAT_MS=400 压 tick、LIMIT=20 不动）＋真节律锚 65s 墙钟腿，跑法 bash relay/tests/chaos/chaos-run.sh heartbeat；不进 CI 矩阵（chaos.yml 可选档）"
+    "test:chaos-heartbeat": "chaos 二轮（2026-12-10 立）·10min 心跳容忍窗全程烧穿——加速时钟口径（CCR_WS_HEARTBEAT_MS=400 压 tick、LIMIT=20 不动）＋真节律锚 65s 墙钟腿，跑法 bash relay/tests/chaos/chaos-run.sh heartbeat；不进 CI 矩阵（chaos.yml 可选档）",
+    "test:chaos-gcap": "chaos 三轮（2026-12-10 立）·组帽（group cap）排队面——建组+headcount_cap 编排（cap-set 组级帽）烧 enqueueCapDispatch 分支（二轮 dqfull 只烧全局帽）：触顶受理/调帽·除名释放/TTL 撤单（patrol 刀2 加速口径）/ORG 盘满写穿＋LD 段 Leader 驻留席边界（低全局帽 3：恒占算术/kill 释放/新单竞争/换代回占）；GC6 需 CHAOS_FULL_DIR 限额 tmpfs（缺位红跳过）；与单测 test-headcount（agentFactory 进程内缝）分层=真子进程真派单链；跑法 bash relay/tests/chaos/chaos-run.sh gcap；不进 CI 矩阵（chaos.yml 可选档）"
   },
   "watch": {
     "test:chaos-config": "#414 迁出（2026-12-10）｜族：chaos/配置损坏｜处置：C1 鉴权 fail-open 红基线已修——loadConfig 对空/截断 token（含 bridge-token）重生成＋index.ts 启动非空 fail-closed 闸；红绿证=容器双跑（未修 17ok/5red → 修后 23ok/0red）｜注：裸 Linux/容器口径跑（chaos-run.sh config，无特权面）；套件含 C2-C5 配置损坏回归面｜出处 docs/night-audit/chaos-baseline-2026-12-09.md §C1＋issue #414",
