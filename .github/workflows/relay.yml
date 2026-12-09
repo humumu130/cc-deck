@@ -11,7 +11,7 @@ concurrency:
 
 # 安全审计 2026-12-09（docs/security-audit-2026-12-09.md F3-1）：本 workflow 在
 # pull_request（含 fork）上跑不可信代码，此前无 permissions 块＝继承 repo 默认
-# GITHUB_TOKEN 权限面。显式收敛到 contents: read——两个 job 的实际需求只有
+# GITHUB_TOKEN 权限面。显式收敛到 contents: read——各 job 的实际需求只有
 # checkout（matrix-guard 另 fetch 基线历史，同为读面），零写需求。
 permissions:
   contents: read
@@ -29,6 +29,11 @@ jobs:
   # DEV-55（2026-11-28）：80 键「三层皆无」分类收口（73 晋 matrix／4 quarantine 定罪／
   #   3 watch 补位），闸补三件——test:* 反向注册（包内每键必居一层）、minMatrix 地板
   #   （matrix 键数不可低于 ci.json 显式值）、matrix 出层反向差集（三居其一）。
+  # P1①（ci-speed-audit 2026-12-09）快车道分片：--emit-matrix 输出面改为调度矩阵——
+  #   慢道键（中位 >5s，ci-durations.json 实测）单腿原样 + 快道键汇成 shard:NN 腿
+  #  （196 腿→~38：排队波次 10→2）。ci.json 三层语义一字不动；分片映射=ci-shards.mjs
+  #   纯函数复算（guard 与 ci-run-shard.mjs 同源），覆盖完整性（零吞键零重跑）在
+  #   check-ci-layers 结构面机械证明。
   matrix-guard:
     runs-on: ubuntu-latest
     outputs:
@@ -64,8 +69,9 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # 矩阵键自唯一事实源 relay/tests/ci.json 生成（matrix-guard job）——增删键只改
-      # ci.json，本文件不再出现第二份清单。只收自包含测试（进程内/回环网络/
+      # 矩阵项自唯一事实源 relay/tests/ci.json 生成（matrix-guard job，P1① 起为调度矩阵：
+      # 慢道 test:* 键单腿 + 快道 shard:NN 腿）——增删键只改 ci.json，本文件不再出现第二份
+      # 清单。只收自包含测试（进程内/回环网络/
       # fake-injector/mkdtemp 沙盒，不需要 Claude CLI 与 API 凭据）：
       # test:sessions / test:ws / test:273-askuser-e2e / test:worker-plugins-e2e 等拉起
       # 真实 claude CLI 子进程并等待真实模型回合，CI 无 CLI/凭据必挂，属设计态排除
@@ -103,7 +109,8 @@ jobs:
 
       # ci-speed-audit 2026-12-09 P0：--prefer-offline 命中 ~/.npm 缓存跳过 registry
       # 新鲜度往返（缺包自动回落在线，语义安全）；--no-audit/--no-fund 砍 audit POST
-      # 与 fund 查询（android.yml 同位步同款写法）。×196 腿 ×2 install 的固定场租减负。
+      # 与 fund 查询（android.yml 同位步同款写法）。×每腿 ×2 install 的固定场租减负
+      #（P1① 分片后腿数 196→~38，install 重复面随之收敛）。
       - name: Install dependencies
         run: npm ci --no-audit --no-fund --prefer-offline
 
@@ -113,8 +120,48 @@ jobs:
         run: npm ci --no-audit --no-fund --prefer-offline
         working-directory: cloud-bridge
 
+      # P1①/P1②（ci-speed-audit 2026-12-09）：矩阵项两类——慢道 test:* 键单腿原样
+      # npm run；快道键由 matrix-guard 汇成 shard:NN 腿，腿内 ci-run-shard.mjs 串行
+      # 逐键跑（逐键 PASS/FAIL 标记＋失败 ::error 注解点名红键——分片不吞红）。
+      # tsc --noEmit 挪 typecheck job 单跑（P1②），不再吃每腿场租。
+      # SCRIPT 走 env 不入 shell 文本（矩阵项自 ci.json，PR 可改——不扩注入面）。
+      - name: Run ${{ matrix.script }}
+        env:
+          SCRIPT: ${{ matrix.script }}
+        run: |
+          case "$SCRIPT" in
+            shard:*) node scripts/ci-run-shard.mjs "$SCRIPT" ;;
+            *) npm run "$SCRIPT" ;;
+          esac
+
+  # P1②（ci-speed-audit 2026-12-09）：tsc --noEmit 原在每条测试腿各跑一遍（同输入
+  # 同输出纯重复——88% 腿为 ≤5s 测试付 2s tsc），收敛为本独立 guard 腿单跑。与 test
+  # 矩阵并行（无 needs）：tsc 红不再连带红掉全部测试腿，两路信号独立可见；也不挂
+  # matrix-guard 之后（tsc 不依赖矩阵生成，guard 12s 不计入本腿启动）。
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            relay/package-lock.json
+            cloud-bridge/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+        working-directory: relay
+
+      # relay 的 tests/test-cloud.ts 进程内 import ../cloud-bridge 源码，tsc 会从
+      # cloud-bridge 向上解析 ws —— 必须同装其依赖（与 test job 同款）
+      - name: Install cloud-bridge dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+        working-directory: cloud-bridge
+
       - name: Type check (tsc --noEmit)
         run: npx tsc --noEmit
-
-      - name: Run ${{ matrix.script }}
-        run: npm run ${{ matrix.script }}
+        working-directory: relay
