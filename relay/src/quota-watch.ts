@@ -64,9 +64,14 @@ interface QuotaRaw {
   error: string | null;
 }
 
+/** #422：区分「未设」与「显式 0」——未设/空白/非数/负值不采信回缺省（缺省行为不变），
+ *  显式 0 放行给 start() 的 ms<=0 逃生阀（0=停采集档）。修前 `n > 0` 对显式 0 回缺省，
+ *  使该守卫成死码（docs/coverage-gap-2026-12-09.md §7.4 bug2）。空白先行拦截：
+ *  Number("")/Number(" ") 均为 0，不挡会把这个 JS 坑误入显式 0 语义。 */
 const num = (v: string | undefined, d: number): number => {
+  if (v === undefined || v.trim() === "") return d;
   const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : d;
+  return Number.isFinite(n) && n >= 0 ? n : d;
 };
 
 // ---------- 供应商档案（ccproxy 同源解析；独立小函数面，测试可直测） ----------
