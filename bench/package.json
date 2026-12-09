@@ -1,0 +1,6 @@
+{
+  "name": "cc-deck-bench",
+  "private": true,
+  "type": "module",
+  "comment": "bench/ 独立标记 ESM（repo 根无 type:module；脚本经 relay/node_modules 的 tsx 直跑——npx 会命中全局缓存导致模块解析失败）"
+}
