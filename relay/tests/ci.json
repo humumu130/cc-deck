@@ -37,6 +37,7 @@
     "test:s2b-resume-yield",
     "test:codex",
     "test:deliver-session",
+    "test:sessionmutex",
     "test:dispatch",
     "test:dispatchbomb",
     "test:dispatchfix",

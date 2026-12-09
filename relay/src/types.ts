@@ -1643,7 +1643,7 @@ export const CHAIN_AUDIT_ACTIONS = [
   "pm-wake", "pm-claim", "dispatch-reroute", "stale-escalate", "failure-escalate",
   "dispatch-close", "gate-release", "transition-illegal", "recon-autoclose",
   "xmsg-send", "xmsg-recv", "xmsg-reject", "xmsg-inject", "xmsg-ack", "xmsg-first-contact",
-  "harvest-violation", "worktree-busy", "worktree-lock-race", "hold-overtime", "hold-release", "zombie-retire", "receipt-drop", "wt-guard", "rate-limit-backoff", "worker-cap", "duty-receipt-accept", "duty-receipt-action", "duty-receipt-missing", "group-dissolve",
+  "harvest-violation", "worktree-busy", "worktree-lock-race", "hold-overtime", "hold-release", "zombie-retire", "receipt-drop", "wt-guard", "session-twin-blocked", "session-twin-detected", "rate-limit-backoff", "worker-cap", "duty-receipt-accept", "duty-receipt-action", "duty-receipt-missing", "group-dissolve",
   "continuity-disclose", // C-MODE-B2 模块5：续接断链披露（resume 失败/对准退役/上下文不可用→新会话承接时 prompt 注入连续性声明）
   "plan-queue-release", // v8-M3-S1（t-b563dc2a）：上游规划队列放行审计（released/blocked/受理失败逐单口径——对账 release 与台账派发行）
   "plan-queue-corrupt", // v8-M3-S1 r-fix（t-9f318b29，C P2-2）：队列文件损坏审计（坏 JSON 告警+备份 .bad-<epoch>——空态起步不再无声覆盖，loadPq 统一入口发射）
