@@ -1,0 +1,4 @@
+# 构建只需 lockfile 对（源码运行时从 /src 挂载拷入——上下文缩到 2 文件，Windows 挂载上传从分钟级降到秒级）
+*
+!package.json
+!package-lock.json

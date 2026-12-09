@@ -211,7 +211,12 @@
     "test:retired-live": "时限性·长周期设计态｜依赖 30min 巡检周期的真 relay 观测件（1200s 预算仍心跳等待；矩阵本不含）｜出处 docs/night-audit/red-baseline-verdicts-2026-11-28.md §戊",
     "test:seatlive": "行为红·席位保活语义演进未跟测｜A/B 组 6 断言红（between-turns 守位/turn-gap 审计/pid 回写/补水自愈——1106 后语义演进），F 组组合链全绿；25/31｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §四",
     "test:headcount": "行为红·排队接续语义演进未跟测｜队列排空（实际 1）＋第二排队单接续（实际 queued）2 断言红；60/62｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §四",
-    "test:clidead": "断链红·DEV-44 产物出 git｜T1-T6b 全绿后 readFileSync cc-plugins/plugins/cc-deck/scripts/hook.mjs ENOENT——DEV-44（3c365e2d）产物出 git 后新检出无此件，旧机残构建掩红｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §四"
+    "test:clidead": "断链红·DEV-44 产物出 git｜T1-T6b 全绿后 readFileSync cc-plugins/plugins/cc-deck/scripts/hook.mjs ENOENT——DEV-44（3c365e2d）产物出 git 后新检出无此件，旧机残构建掩红｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §四",
+    "test:chaos-kill9": "chaos 线（2026-12-09 首轮）：杀进程中途注入——真子进程面（tsx wrapper+lock pid 两层）需容器/Linux 直跑；红绿证=事务中途双证（cli_pid 帧+stall 台账）。跑法：bash relay/tests/chaos/chaos-run.sh 或容器内单跑；不进 CI 矩阵（chaos.yml 可选档）",
+    "test:chaos-netcut": "chaos 线：断网/半开注入——需 iptables+NET_ADMIN 容器面（lo 四元组/端口 DROP），CI 矩阵平面无能力；能力缺位整套红跳过不假绿",
+    "test:chaos-diskfull": "chaos 线：盘满注入——需 CHAOS_FULL_DIR 指向 size 限额 tmpfs（红线：绝不写真写满宿主盘），容器 runner（--tmpfs /chaos-fs:size=16m）供给；缺位红跳过",
+    "test:chaos-config": "chaos 线：配置损坏注入——含 C1 鉴权 fail-open 红基线（空 token 文件=无凭据放行，HTTP+WS 双面，修复前恒红；定罪详情 docs/night-audit/chaos-baseline-2026-12-09.md §C1）",
+    "test:chaos-all": "chaos 线宿主驱动：docker build（deps 烤层）+ run 全四场景——依赖 Docker/NET_ADMIN/16m tmpfs，本地与 chaos.yml 可选档共用入口"
   },
   "watch": {
     "test:ws": "DEV-41 迁出（#174，2026-11-28 回填）｜族：会话/活流｜处置：有意变更未跟测——SQLITE-FLIP 缺省档渗入（本键钉 json 沙盒五键）｜注：需真 CLI 键，仅本地 sweep 可跑｜出处 docs/night-audit/red-baseline-verdicts-2026-11-28.md 丙族处置总账",
@@ -341,6 +346,7 @@
     "test:w3-domains": "本单入层（dev258-b1fix4，2026-12-07）｜族：#018-W3 收口+对查（018 §9 词汇收口/能力缺失降级/静态锚）｜处置：DEV-234 实勘红 1/59＝① Leader 行放行表被 rulesdrawer 受众域 15 行顶爆（同 w2b 根因，放行表扩协议值标记：\"leader\" 枚举/## Leader 分节/rd-aud-leader/受众注释），59/59 两连绿，org-leader 协议值与 §9 规范词锚不动；零口纯文本锚件，保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-258 回执（DEV-234 B1 池续批）",
     "test:stream-delta": "本单入层（dev258-b1fix4，2026-12-07）｜族：#94 流式增量四态（deriveStreamFrame 纯函数＋开关＋relay 发/双端消费静态锚）｜处置：DEV-234 实勘红 1/9＝⑥ web PATCH 消费锚仍扫 index-005.html 内联形态——W-SPLIT-S4b（27c6b87a，10-20）七内联块外置 web-console/js/，消费 case 随迁 session-domain.js:752，锚随外置新址后 9/9 两连绿，relay 发帧/expo 消费/meta.streaming 透传修前修后恒绿＝#94 面产品回归排除；零口纯单元件，保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-258 回执（DEV-234 B1 池续批）",
     "test:cmode-batch2": "本单入层（dev269-b1fix6，2026-12-08）｜族：C 模式策略层四件（1101 拍板：模块5 续接断链披露/模块7 issue 亲和复用＋差异喂给/模块8 per-turn blocks 后置/模块10 复拉优先）｜处置：DEV-234 实勘红 21/36＝缺 CCR_ARTIFACTS_DIR 钉（族一：dispatch 链解析 artifactsDir() 落生产家被 DEV-217 第四口闸 bc893557 拒单，fb14/delivercb 同根——40 套件补钉批只扫注册件、裸件盲区），单钉后 21 红全级联收敛 36/36 两连绿，四模块行为面修前修后恒绿＝C 模式面产品回归排除；零口件（cfg 8797 非绑定 mock 字面量），保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-269 回执（DEV-234 B1 池收官批）",
-    "test:m-observ": "本单入层（dev269-b1fix6，2026-12-08）｜族：M1/M3 可观测域（dispatch-run-archive 归档链 A1-A6＋SessionUsagePayload 结构化输出帧接线锚 B1/B2）｜处置：DEV-234 实勘后余红 3/27＝A6 sqlite 档三红——bootfast3（7be60235，11-05）首建导入改后台 chunked、「ensureStore 返回即已灌」旧同步语义退役而 A6 仍直查（ensureStoreQuiet 更刻意零导入），补 ensureStore＋flushShadowImportForTest 栅栏（read-mode.ts:251 注释指定修法，c4/bootfast3 同族范式）后 27/27 两连绿，A1-A5/B1/B2 修前修后恒绿＝可观测域产品回归排除；零口纯函数＋静态锚件，保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-269 回执（DEV-234 B1 池收官批）"  },
+    "test:m-observ": "本单入层（dev269-b1fix6，2026-12-08）｜族：M1/M3 可观测域（dispatch-run-archive 归档链 A1-A6＋SessionUsagePayload 结构化输出帧接线锚 B1/B2）｜处置：DEV-234 实勘后余红 3/27＝A6 sqlite 档三红——bootfast3（7be60235，11-05）首建导入改后台 chunked、「ensureStore 返回即已灌」旧同步语义退役而 A6 仍直查（ensureStoreQuiet 更刻意零导入），补 ensureStore＋flushShadowImportForTest 栅栏（read-mode.ts:251 注释指定修法，c4/bootfast3 同族范式）后 27/27 两连绿，A1-A5/B1/B2 修前修后恒绿＝可观测域产品回归排除；零口纯函数＋静态锚件，保守档 watch，晋 matrix 待 PM 复核｜出处 DEV-269 回执（DEV-234 B1 池收官批）"
+  },
   "minMatrix": 160
 }

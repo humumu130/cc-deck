@@ -1,0 +1,48 @@
+# chaos.yml —— 混沌/故障注入套件可选档（2026-12-09，Orca chaos 线首轮）。
+#
+# 定位：**手动/定期可选档**，不进必跑面（relay.yml 矩阵零增量——任务书红线
+# 「别拖慢必跑面」）。workflow_dispatch 手动触发；weekly 档默认注释（打开即有）。
+# 跑法与本地完全同源：chaos-run.sh 单源（docker build deps 烤层 + run 四场景），
+# ubuntu-latest 自带 Docker，容器内 --cap-add=NET_ADMIN + 16m tmpfs——与本地
+# Windows/裸 Linux 完全同一注入面。
+#
+# 产物：tests/chaos/reports/*.json + summary.txt（基线对账锚，上传 artifact）。
+name: chaos
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: "场景子集（空格分隔：kill9 netcut diskfull config；空=全量）"
+        required: false
+        default: ""
+  # schedule:
+  #   - cron: "0 18 * * 0"  # 每周一 02:00 (Asia/Shanghai)——打开注释即启用周档
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  chaos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run chaos suite (container-isolated injections)
+        run: |
+          bash relay/tests/chaos/chaos-run.sh ${{ inputs.scenarios }}
+
+      - name: Upload chaos reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-reports
+          path: relay/tests/chaos/reports/
+          retention-days: 30

@@ -1,1 +1,5 @@
 cc-plugins/** merge=oursdriver
+
+# chaos 套件 shell 脚本恒 LF（Windows checkout CRLF 会毒 shebang——容器内 tr -d 兜底之外的双保险）
+relay/tests/chaos/*.sh text eol=lf
+relay/tests/chaos/Dockerfile text eol=lf
