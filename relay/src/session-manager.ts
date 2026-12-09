@@ -116,7 +116,7 @@ import { createMiscCommands, isManagedMode, PERM_MODE_ZH, sanitizeImages, saniti
 import { adoptReplayed } from "./lifecycle/adopt.js"; // W-SPLIT-S5①：收养域出舱（类面留壳）
 import { transitionLegal } from "./lifecycle/transition.js"; // W-SMIMPL ③：状态转移断言层（纯观测；SessionStatus 用 types.js 既有 import）
 import * as reviveMod from "./lifecycle/revive.js"; // W-SPLIT-S5②：autoRevive/激活器协调出舱
-import { pmKeepaliveEligible, PM_KEEPALIVE_DELAY_MS, sessionTwinWhy, twinBlockedError } from "./lifecycle/revive.js"; // #287 PM 常驻化保活判定（纯函数，schedule/fire 双查同源）；W-SESSIONMUTEX 同 sid 单活守卫单点+孪生拦截 throw 统一构造（R1 P2-2 twinBlock 标记）
+import { pmKeepaliveEligible, PM_KEEPALIVE_DELAY_MS, sessionTwinWhy, twinBlockedError, liveOrphanPid } from "./lifecycle/revive.js"; // #287 PM 常驻化保活判定（纯函数，schedule/fire 双查同源）；W-SESSIONMUTEX 同 sid 单活守卫单点+孪生拦截 throw 统一构造（R1 P2-2 twinBlock 标记）；#390 liveOrphanPid=renewable 换代杀孤儿单源
 import { ingestLinkEvents, linkSummary } from "./link-quality.js"; // [W-LINKQUALITY-R1] 补报帧单口（校验+去重+summary）
 import { setExternalUsage as setExtUsageMod, ctxWatchdogOnContext as ctxWdOnCtx, ctxWatchdogOnTurnBoundary as ctxWdOnBoundary } from "./lifecycle/context-link.js"; // W-SPLIT-S5③：上下文链出舱
 import { createNotifyCommands } from "./commands/notify-commands.js"; // W-SPLIT-S3c
@@ -150,6 +150,7 @@ import { readTaskStoreTodos } from "./task-store.js";
 // W-TASKFLOW（2026-10-12 唯一事实源强制）：看板→PM 会话清单单向镜像 + 对账看门 v2
 import { escalateClaimed, mergeBoardMirror, mirrorDiff, isMirrorMarked } from "./board-mirror.js";
 import { killTree, snapshotTree, treeCpuMs } from "./proc-tree.js";
+import { procStartTime } from "./injector.js"; // #390 P2②：cli_pid 启动时间锚记录边（setExternalCliPid 捕获，回收 pid 假阳复核判据）
 import { saveUploadFiles, saveUploadImages, imageRefsOf, resolveUploadImage, type UploadBlob } from "./uploads.js";
 import { normKey, taskDoneLabel, truncate } from "./summarizer.js";
 import { PR_STATES } from "./org-schema.js"; // prchip：PR 徽章状态词表（校验面单源）
@@ -3780,6 +3781,11 @@ export class SessionManager {
     const s = this.sessions.get(id);
     if (!s || s.state.cli_pid === pid) return;
     s.state.cli_pid = pid;
+    // #390 P2②：启动时间锚记录边——pid 落位时捕获该进程的启动时间（此后 pid 生命期内
+    // 恒定），重启回放/换代复核时「记录锚 ≠ 现值」= pid 已回收给另一进程（映像校验
+    // 挡不住同为 node.exe 的易主）。探测失败=无锚（undefined，回落映像级判定）。
+    const startedAt = procStartTime(pid);
+    s.state.cli_pid_started_at = startedAt ?? undefined;
     // W-INJECT：pid 帧随事件流落盘。此前 cli_pid 纯内存（不进任何事件），重启重放时
     // state.cli_pid 恒空 → history.ts 的活体判定（pid 存活则保持 WORKING 不标 historical）
     // 永远走不到 → 全部活 CLI 误判「会话已结束」+ historical 只读（2026-10-11 用户实锤：
@@ -3789,6 +3795,7 @@ export class SessionManager {
       status: s.state.status,
       action_summary: s.state.action_summary,
       cli_pid: pid,
+      ...(startedAt !== null ? { cli_pid_started_at: startedAt } : {}), // #390 P2②：锚随 pid 帧落盘（重启回放源）
       // #271：定位补水≠会话活动——载荷带既有 updated_at（缺载帧重放回落信封 ts 会把
       // boot 补水时刻固化成活跃时刻 + 双端客户端 fallback 伪造接收时刻，双洗）
       updated_at: s.state.updated_at,
@@ -4876,7 +4883,12 @@ export class SessionManager {
     // 前置已拦候选面，此处拦旁路：dispatchWorker 熟手复拉/手动 COMMAND_RESUME/激活器）。
     // 孤儿进程面=内存无 agent 但 cli_pid 探测活（relay 重启后外部进程仍在工作）——此刻
     // spawn 新实例=双活并行接活写树（bootfast 1331/81905/2223 三实例实锤形态）。
-    // renewable 放行：有意换代语义（reinjection 引擎 resume 自带杀旧，非叠加）。
+    // renewable 放行但换代做实（#390 P1）：豁免依据是「resume 自带杀旧」，而杀旧两处
+    // （下方注入引擎段/通用接管段）都以内存 old=s.agent 为条件——agent=null 的孤儿面
+    // （流断翻 ERROR/DONE+进程仍活=91905 活僵尸形态）杀旧是 no-op，豁免沦为「叠第二
+    // 实例且无审计」。故 renewable 遇活孤儿先 killTree(state.cli_pid) 把换代做实（与
+    // 内存面 stop+killTree 同语义、同为 fire-and-forget），并留 session-twin-replace
+    // 审计行；探测=映像+启动时间锚双校验（#390 P2②），回收 pid 不误杀。
     // 守卫在 sleep_s2 清标与 sdkId 检查**之前**（孪生拦截优先于可恢复性判定且零副作用
     // ——被拦的 resume 不该顺手清睡标；无 sdk 的孪生也该被记账拦下而非落「无 SDK
     // 记录」误导排障方向）。
@@ -4885,6 +4897,15 @@ export class SessionManager {
       if (twin && twin !== "resume-in-flight") {
         this.emitChainAudit("session-twin-blocked", `${s.state.session_id.slice(0, 12)} resume 被拒（${twin}）——同 sid 已有活进程，不叠加实例（W-SESSIONMUTEX）`);
         throw twinBlockedError(twin); // R1 P2-2：twinBlock 标记位——dispatchWorker catch 面据此走挂起待裁决分支
+      }
+    } else {
+      // #390 P1：renewable 换代接管——活孤儿先杀后拉（killTree fire-and-forget，与内存
+      // 面换代同口径；旧 pid 在新实例 onInit 重记前仍短暂在册，窗口内他路 resume 撞
+      // 孪生守卫=换代在途的正确让位）。审计行补齐此前「无任何 twin 审计」的缺口。
+      const orphan = liveOrphanPid(s);
+      if (orphan !== null) {
+        this.emitChainAudit("session-twin-replace", `${s.state.session_id.slice(0, 12)} renewable 换代接管：活孤儿 pid=${orphan} 先杀后拉（#390 P1——agent=null 面杀旧此前 no-op=叠实例无审计）`);
+        void this.watchdogProcs.killTree(orphan).catch(() => {});
       }
     }
     // v8-M2-S2：拉起＝醒（W4 用户消息/派单复用/W 边沿唤醒的统一出口）——S2 驻留标在此清
@@ -14684,6 +14705,19 @@ ${lines.join("\n")}
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      // #390 P2①：孪生拦截≠恢复失败——twinBlockedError 是互斥正常生效（同 sid 已有活
+      // 进程，本口让位），不是恢复链故障：不翻 ERROR、不进熔断账（noteResumeFailure
+      // 连击会把故意拦截算成失败冷却，账目失真）。保持现态+观测帧收口；已发的杀树照旧
+      // （旧流已收尸无残留双活，活进程面由在位实例续写）。与 dispatchWorker catch 面
+      // twinBlock 挂起分支（:11979 邻域）同判别标记位、不同收口（派单语义=挂起待裁决，
+      // 看门狗语义=让位不记账）。
+      if ((e as { twinBlock?: boolean })?.twinBlock) {
+        this.bus.emit(sid, "WATCHDOG", { action: "recover_twin_block", lane, detail: msg });
+        this.pushExternalLog(sid, "system", `看门狗恢复让位：同 sid 已有活进程（${truncate(msg, 120)}）——不叠加实例，本口不记失败`);
+        s.wd.phase = "idle";
+        this.emitUpdated(s, true);
+        return;
+      }
       this.bus.emit(sid, "WATCHDOG", { action: "recover_fail", lane, detail: msg });
       this.transition(s.state.session_id, "ERROR", "wd-fail"); /* W-SMIMPL③ 直写收口 */
       s.state.last_error = `看门狗恢复失败: ${msg}`;

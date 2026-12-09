@@ -347,6 +347,11 @@ export function reduceHistory(events: Envelope[]): Map<string, ReplayedSession> 
         {
           const cp = (p as { cli_pid?: unknown }).cli_pid;
           if (typeof cp === "number" && Number.isInteger(cp) && cp > 0) s.cli_pid = cp;
+          // #390 P2②：启动时间锚随 pid 帧还原（记录边捕获的同一进程启动时间）——重启
+          // 回放后孪生守卫对孤儿 pid 的复核有锚可比对（回收易主按死放行）；旧帧无锚=
+          // 映像级回退
+          const cps = (p as { cli_pid_started_at?: unknown }).cli_pid_started_at;
+          if (typeof cps === "number" && Number.isFinite(cps) && cps > 0) s.cli_pid_started_at = cps;
         }
         break;
       }

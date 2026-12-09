@@ -301,18 +301,30 @@ export function todoStaleDays(): number {
 // resume 永久堵死；与 injector targetIsCliHost 同源（tasklist/ps 验 claude|node
 // 映像），回收 pid 归属无关进程即放行。macOS 生产实测 ps 路径、CI Linux 同；
 // CCR_TWIN_PROBE=0 测试逃生阀）。返回 null=可拉起；串=拦截因。
+// #390 P2②：探测升级为映像+启动时间锚双校验（cli_pid_started_at，记录边捕获）——
+// 映像校验的残余假阳窗（回收 pid 落另一 node.exe 仍判活堵死 resume）收口；无锚
+// 旧记录回落映像级（fail-open）。
 // resumeAgent 头部+reviveSaved 头部（R1 P1-1 单点）+reviveEligible 前置+PMRESUME/
 // keepalive 调用侧四挂点全走本单点。
 export function sessionTwinWhy(s: any, now = Date.now()): string | null {
   if (!s) return null;
   if (s.resumePending && now - s.resumePending < resumePendingWindowMs()) return "resume-in-flight";
+  const orphan = liveOrphanPid(s);
+  if (orphan !== null) return `orphan-alive:${orphan}`;
+  return null;
+}
+
+/** #390：活孤儿 pid 判定（sessionTwinWhy 的 orphan-alive 判据单源；resumeAgent
+ * renewable 换代杀旧（P1）同源复用）。内存无 agent 且 state.cli_pid 探测活（映像+
+ * 启动时间锚双校验）→ 返回该 pid；否则 null。CCR_TWIN_PROBE=0/探测异常=无孤儿
+ * （fail-open：守卫堵真孤儿是防撞车，堵死拉起是事故）。 */
+export function liveOrphanPid(s: any): number | null {
   if (process.env.CCR_TWIN_PROBE === "0") return null;
-  if (!s.agent && s.state?.cli_pid) {
-    try {
-      if (cliHostAlive(s.state.cli_pid)) return `orphan-alive:${s.state.cli_pid}`;
-    } catch {
-      /* 探测异常=无孤儿，放行（fail-open：守卫堵真孤儿是防撞车，堵死拉起是事故） */
-    }
+  if (!s || s.agent || !s.state?.cli_pid) return null;
+  try {
+    if (cliHostAlive(s.state.cli_pid, s.state.cli_pid_started_at)) return s.state.cli_pid;
+  } catch {
+    /* 探测异常=无孤儿，放行（fail-open 同上） */
   }
   return null;
 }
