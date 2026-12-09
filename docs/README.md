@@ -14,6 +14,7 @@ docs/
 ├── research/            ← 调研报告（外部对照）
 ├── mockups/             ← UI 原型 / 设计稿（html/png）
 ├── operations/          ← 发版、运维、排查、施工管理
+├── release-notes/       ← 正式版更新说明备稿（随发布定稿入 GitHub Release）
 ├── attic/               ← 阁楼区：已完成/被取代的一次性文档（保留不删）
 ├── reviews/             ← 审阅回执存档（按日期命名，现状保留）
 ├── readme/              ← README 门面资产（hero.svg / home-btn.svg / architecture.png）
@@ -103,6 +104,12 @@ docs/
 | [v2-legacy-audit.md](operations/v2-legacy-audit.md) | 存量实现审计汇总（三 Agent 并行，2026-09-22） | 了解演进史者 | 历史审计 |
 | [r2-install-window-runbook-2026-12.md](operations/r2-install-window-runbook-2026-12.md) | R2 装机窗预备 runbook：#338/#356/#378 三单联动可照跑档（DEV-135，含前置/验证/回退/待裁决清单） | 装机窗执行者（开窗时） | 预备档·待开窗 |
 | [dependency-policy.md](operations/dependency-policy.md) | 依赖规格约定（禁裸 latest、^ 下界=锁定版）与跨域工具链版本决策（typescript 双版本等） | 各 npm 域维护者 | 现行权威（2026-12-09 批次 D 立） |
+
+## release-notes/ — 正式版更新说明备稿
+
+| 文件 | 是什么 | 给谁看 | 状态 |
+|---|---|---|---|
+| [0.7.1-draft.md](release-notes/0.7.1-draft.md) | 0.7.1 正式版更新说明备稿：0.6.3→dev 全量变更史（亮点/分主题/迁移注意/已知问题/致谢＋VERSION_NOTES 候选，逐条 git 锚） | 发版执行者 | draft·随正式发布定稿 |
 
 ## attic/ — 阁楼区（保留不删，门面外）
 
