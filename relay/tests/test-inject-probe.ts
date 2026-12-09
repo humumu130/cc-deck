@@ -33,7 +33,8 @@ process.env.CCR_INJECT_PROBE_MS = String(PROBE_MS);
 
 const bus = new EventBus();
 const cfg: RelayConfig = {
-  port: 18996, token: "t", tokenGenerated: false, defaultCwd: "", model: "m",
+  port: 18996, /* 非绑定：cfg 字面量（FK-3 候选核毕 2026-12-10——本件零 listen/spawn，值仅经 resolveEnvScope 分审计域，约定 4 ③） */
+  token: "t", tokenGenerated: false, defaultCwd: "", model: "m",
   bridgeToken: "bt", dataDir: mkdtempSync(join(tmpdir(), "ccr-injectprobe-")),
   cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
 };

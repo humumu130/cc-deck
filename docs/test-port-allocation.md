@@ -55,6 +55,21 @@
        18925（4 口，~1/400）；plugin-e2e[19400,19489] 盖 0 口；全宽 6 者（release-supply/
        test_serve/awaituser/272/lan-boot/readonlykill；r2 时点口径——③ xmsg-e2e 三口入后
        全宽绑定口共 9，见文末级联补算注记）盖全部 8 口（各口 ~1/2000）；
+       ②增记（2026-12-10 portwin 清偿批·FK-3 同型全仓复扫带出）：r2/级联清点（23 成员）
+       **之后**入带未登记者 4——非漏扫系台账漂移（入库均晚于 2026-12-02 实勘与 12-03
+       下划线式增补时点），聚合轴算式未随录（成员时点口径仍以上文为准，撞面增量留下次
+       清点批收口）：`test-wakeup.ts` B2 腿（DEV-178 池件②）:2317 `19_100+random(800)`
+       →窗 [19100,19899]＋B3 腿（hygiene2/DEV-200 件②）:2367 `19_900+random(800)`→窗
+       [19900,20699]，均 startServer 真绑定（:2322/:2372；npm 腿 test:wakeup＋ci.json
+       matrix 层；同件 :896 `18100+random(800)` 系进程内 cfg 非绑定，③ 类）；B3 窗溢出
+       本带上界 19999（100 口落 20000-20699 带外无主区——实况无害、式样失范），且两窗
+       恒不相交疑为刻意避同件互撞，**不迁**（迁入带内反与 B2 交增添险）；对齐面：B2 盖
+       0 固定口（8 固定口全≤18925），与 watchagent 窗交 190 口、reviewfindings 交 100
+       口、repro-alive 交 120 口、全宽带者各交 800 口；B3 仅与全宽带者交 100 口
+       （[19900,19999]）。另全带抽口 spawn 真绑定两处：`test-dev198-s3r1-proc.ts`（:38 起
+       randPort 18000+random(2000) 三口 Set 去重——12-09 修⑥，npm 腿＋ci.json matrix）／
+       `relay/tests/dev218-r2-realform.mjs`（:51-53 randPort 全带 EDGE/RELAY 两口——12-06
+       一次性 harness 无注册，dev218-evidence 内 19236 系其历史抽取落档非口值常量）。
      ③同式约定-1 5（口数 7）：`test-awaituser.ts:132`（18000+random(2000)，startServer）/
        `test-272-source-name.ts:73`（spawn 真 relay）/`test-lan-boot.ts:56`（spawn 真
        relay）/`test-readonlykill.ts:100`（CCR_PORT 随机＋startServer）/`test-xmsg-e2e.ts`
@@ -288,7 +303,7 @@ spawn 绑定）；`test-cmode-batch2.ts` 进程内 SessionManager 件（cfg 8797
   18999／inject-probe:36 18996／gatefix:27 18997／273-askuser:86 18973／273-askuser-e2e:28
   18974／watchagent:207 8898（2026-12-10 FK-3 迁自 18995——客户端探针口落自家绑定窗
   [18790,19289] 即自撞，见约定 4 末段与登记表 8898 行）与 :317 18790 客户端定位 env／reviewfindings:237
-  mkCfg(18855)／dutywire:298 mkCfg(18810)）；④数值巧合非口值（ctxwm:100 18_694 token
+  mkCfg(18855)／dutywire:298 mkCfg(18810)；三候选 FK-3 核毕（2026-12-10 portwin 批：permerr:83（原引 :78 行漂）／inject-probe:36／gatefix:31（原引 :27 行漂）均 cfg 字面量零网络语义——本件零绑定无自身窗、值仅经 resolveEnvScope 分审计域（src 消费点 session-manager :3435/:11684/:11699，网络味消费全在 index.ts spawn 入口三件不涉），dev tip b783b8b7 基线绿 24/0·14/0·9/0，行尾标注随批落地——安全档 flake 台账 FK-3 续记 2026-12-10 二批；首记「~1/2000/对口理论撞面」系「若为探针口」反事实口径，实况零撞面）；④数值巧合非口值（ctxwm:100 18_694 token
   水位断言、268-cloud-watchdog:394 19_999 假时钟毫秒〔下划线式 2026-12-03 新命中归类〕、
   bench-read-mode:27/:35/:202 19193 行数注释〔:202=eventsDesc 描述串第三处，r2 复审 P3
   补枚举〕、engine-brand:28 与 session-domain.js:1386
