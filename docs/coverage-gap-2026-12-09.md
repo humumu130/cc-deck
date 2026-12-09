@@ -82,3 +82,28 @@
 
 - **bug2｜quota-watch start()「CCR_QUOTA_MS=0=关」逃生阀不可达**：`num("0", 300000)` 对 0 回缺省（`n > 0` 不满足）→ `ms <= 0` 守卫死码——显式 0 落缺省 5min 档继续采集，与注释「逃生阀（显式 0=关）」不符。低危（CCR_QUOTA=0 经 enabled 聚合闸仍可关——index.ts 装配面，只是本 env 旋钮失效）。D2 断言锁现行为（0 → 仍建 300000 档）＋注释指本节；修复后改期待零建档。
 - 行为锁备案（非新 bug）：watch-feed 同秒尾行在全滚动兜底下漏投（R1-F3② 已知局限，audit 面可见）——B4 断言锁现行为；GLM unit3 缺席时 w5 回落 src[0]（week 百分比顶进 pct5h，widget 同款兜底）——B11 锁；resolveKeychainToken 带空格的 `@keychain:bad key!` 不匹配词表原样透传——A9 锁。
+## 8. 批三续记（2026-12-10 夜班·coverage 批三，批一范式沿用）
+
+**对象＝§2 次级候选（批二 quota-watch/watch-feed/commands 之外）复勘后的真缺口**。复勘先做（防误报双方向）：
+
+### 8.1 §2 表复勘更正（扫描口径盲区，先于补测修正）
+
+- **build-info 并非真零**：test-dev39 §C（2026-11-28 #167 起）已行为覆盖 buildRuntimeMatch 四态——扫描的「引号内路径精确匹配」对动态 import 带 `?q=` 查询串形态（`import("../src/build-info.js?a=")`)失明。批一的 boot-env 同理被 §A 覆盖过半（批一落件时未察，两件面互补无废笔）。
+- **type-guard/engine-guard/engine-auth-watch 亦非「零直接」**：test-bridge:1591/:2540（type-guard）、test-engsec:32/:147（engine-guard）、test-engine-auth-watch.ts 专件——§2「零直接但集成覆盖」行三件全数过期（test-bridge 动态 import 直引形态亦超出扫描口径）。
+- **修正后真缺口**：cli-path（123 行，全测试面零导入——CC_DECK_CLAUDE_PATH 仅被 test-codex/chaos 作 env 间接驱动，解析链零断言）、boot-time（31 行，test-dev39 E1 仅静态锚 index.ts import 行）、title-gen（68 行，SDK query 真调用绑定——无 mock 面基建，单测需产品面测试缝，超出「只补测试」边界，**本批不做**，留集成面候选）。
+
+### 8.2 落件三件＋matrix 三键（202→205——批二 #420 先并，本批基线随 rebase 抬升）
+
+| 新件 | 键（matrix） | 断言 | 覆盖面 |
+|---|---|---|---|
+| tests/test-cli-path.ts | `test:cli-path` | 17 | §A env 覆盖最高优精确返回；§B env 不可用落 PATH；§C win32 .exe>.cmd 扩展序/POSIX X_OK 拒面；§D .cmd→cli.js 固定布局；§E shim 文本解析（%~dp0 相对式＋绝对盘符式，#167 pnpm 布局）；§F 解析失败回落原 .cmd 现行为锁；§G knownLocations（APPDATA/HOME env 钉面）；§H 进程内缓存＋?q= 新实例重解析；§I musl 优先序源锚＋空串 env 等价缺席 |
+| tests/test-boot-time.ts | `test:boot-time` | 16 | §A mark 累计→bootDone 单行汇总（段序/总耗时）；§B CCR_BOOT_TIME=0 关（mark 零动作零输出、计时仍返）；§C 仅 "0" 关（="1" 仍开）；§D 零打点仅 tail；§E 同 ms 打点守卫（m.at>prev 吞零宽段——重试构造确定性同 ms 对）；§F bootElapsed t0 锚 |
+| tests/test-build-info.ts | `test:build-info` | 22 | §A mismatch 三行横幅；§B 一次性报警闩＋reset；§C ok 一行确认（无闩）＋unstamped 静默；§D 部分烙印；§E 非数值 ABI NaN 不虚报；§F node 主/次版本甄别（合成 major-only 差隔离单键）；§G import 期定形（define 编译期常量语义）；§H 三键全错配键序 |
+
+- 三件均自包含（mkdtemp＋env 钉面，零口零网络零 CLI 依赖），单件 ≤2s；`check-ci-layers --base origin/dev` 过（202 键/地板 160）；tsc --noEmit 零错（cloud-bridge 依赖同装）。
+- **红绿证（变异六针，改实现→红→还原→绿）**：①cli-path 删 env 候选 push：A1/H3 红（2 红）；②cli-path shim 正则断：E1/E2 红（2 红——D1 固定布局支路不受染，分支隔离恰证）；③boot-time 关闭键 "0"→"1"：B1/B3/C1 红（3 红）；④boot-time 守卫 >→>=：E1 红（1 红，y=0ms 零宽段现形）；⑤build-info 拆闩 !alarmed→true：B2 红（1 红）；⑥build-info 比较位 [0]→[1]：F2 红（1 红——落针前先把 F2 从 "99.0.0" 收紧为 major-only 差 `99.<同 minor>.<同 patch>`，否则此针不红）。口径针（⑦）：cli-path/boot-time 补测前真实实现全测试面零执行。
+
+### 8.3 记档候选（不动手，另立单）
+
+- **cli-path fromPlatformPackage 包族漂移**：模块解析 `@anthropic-ai/claude-code-<plat>-<arch>`，而仓内 SDK 0.3.241 依赖树安装的是 `claude-agent-sdk-<plat>-<arch>` 族（optionalDependencies 已改名）——本仓/CI 环境该分支恒 miss（测试因此得以确定性行至 PATH 分支）。若生产部署面 SDK 同款改名，bundle 部署机器上平台包兜底可能整体失效（env/PATH/knownLocations 三兜底仍在，非致命）。建议修复单核 SDK 0.3.x 的原生包解析名并同步 cli-path。
+- **boot-time 同 ms 粒度竞态（记录性）**：mark 与 t0/前一笔同毫秒时零宽段被 `m.at > prev` 守卫吞掉——设计态（ms 粒度取证面），测试已按重试构造锁行为，非 bug。
