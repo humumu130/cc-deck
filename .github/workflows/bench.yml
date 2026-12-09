@@ -1,0 +1,38 @@
+# relay 核心基准·手动档（性能基准线批 2026-12-09）
+#
+# 只 workflow_dispatch（手动触发），不挂 push/PR——194 项 checks 的必跑面零增项。
+# 用途：出 Linux 容器同源基线档（bench/README.md「跨机对比用」口径），产物随 run
+# 归档（bench/baselines/*.json 不会自动回树——跨机基线要不要入树由收单时人工定）。
+#
+# 耗时预算：~3min（npm ci ~1.5min＋bench 全量 ~1min Linux 预估——Windows 本机实测
+# 59.5s，Linux fs 开销低一个量级预期更快；timeout 10min 兜底）。
+name: bench
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  relay-core-bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: 装依赖
+        working-directory: relay
+        run: npm ci --no-audit --no-fund
+      - name: 跑基准（Linux 档）
+        working-directory: relay
+        run: |
+          env -u CCR_TOKEN -u CCR_ORG_DIR -u CCR_DATA_DIR -u CCR_PORT -u CCR_STUB_MODE \
+            ./node_modules/.bin/tsx ../bench/relay-core.bench.ts --tag linux-ci
+      - name: 归档基线 JSON
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-baseline-${{ github.run_id }}
+          path: bench/baselines/*.json
+          retention-days: 30

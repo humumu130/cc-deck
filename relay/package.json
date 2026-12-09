@@ -161,6 +161,7 @@
     "test:resume-degrade": "tsx tests/test-resume-degrade.ts",
     "test:pmresume": "tsx tests/test-pmresume.ts",
     "bench:read": "tsx scripts/bench-read-mode.ts",
+    "bench:core": "tsx ../bench/relay-core.bench.ts",
     "rehearse:rollback": "tsx scripts/rehearse-cutover-rollback.ts",
     "test:m1-import-parity": "tsx tests/test-m1-import-parity.ts",
     "test:m1-foundation": "tsx tests/test-m1-foundation.ts",
