@@ -11,8 +11,9 @@ import type {
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { delimiter as pathDelimiter, join } from "node:path";
+import { delimiter as pathDelimiter, join, resolve } from "node:path";
 import { resolveClaudeCliPath } from "./cli-path.js";
+import { resolveDataDir } from "./config.js";
 import { suggestPattern, type AllowRuleStore } from "./allow-rules.js";
 import { withContextWindowSuffix } from "./models.js";
 import type {
@@ -79,6 +80,15 @@ export function childEnv(opts?: { configHome?: string; orgRole?: string; turnRep
     // W-DELIVERCB R2 P1-a：编排 worker 白名单——turn-report.mjs 自环闸（CCR_RELAY_CHILD）
     // 对带本标记的托管会话放行（线二交付自报对托管沃克复活；bridge hook 双注册语义不动）
     ...(opts?.turnReport ? { CCR_TURN_REPORT: "1" } : {}),
+    // DEV-219 案 B（issue #347）：托管会话 turn-spool 写点随实例走——下发本实例落点
+    //（CCR_TURN_SPOOL_DIR），与 drainTurnSpool 读点（cfg.dataDir/turn-spool，DEV-216）
+    // 同走 resolveDataDir 单源：独立部署形态（不设 CCR_DATA_DIR→dataDir=cwd/data）钩子
+    // 断联落档与 drain 回放同落点，补账链闭合；沙盒实例子会话写自家（隔离随链加强）。
+    // resolve 绝对化：CCR_DATA_DIR 允许相对，CLI 子进程 cwd 与 relay 不同，相对串=写读
+    // 两头错位（parseEmployeeConfigDir 同款 drift 闸）。主力形态值恒等于钩子旧家缺省
+    //（~/.cc-deck/data/turn-spool），零行为变化；env 缺席回落家缺省由钩子侧兜（外部
+    // 会话不经 childEnv，不在此面）。
+    CCR_TURN_SPOOL_DIR: resolve(join(resolveDataDir(), "turn-spool")),
   };
 }
 

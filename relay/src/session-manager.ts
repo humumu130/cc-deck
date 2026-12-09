@@ -1896,7 +1896,11 @@ export class SessionManager {
    * spawn 生产入口时 looksLikeTestRunner 恒 false，双闸皆盲。改走本实例 dataDir
    *（cfg.dataDir←loadConfig→resolveDataDir，已过 test-data-guard 闸）：生产内嵌
    * 形态 dataDir=~/.cc-deck/data 与钩子落点（turn-report.mjs SPOOL_DIR）重合，drain
-   * 语义不变；沙盒/开发实例各 drain 各家，不再伸手生产家。 */
+   * 语义不变；沙盒/开发实例各 drain 各家，不再伸手生产家。
+   * DEV-219 案 B（issue #347）：写侧对齐——childEnv 下发 CCR_TURN_SPOOL_DIR=
+   * resolve(dataDir/turn-spool)（agent-adapter，同 resolveDataDir 单源），托管会话
+   * 钩子断联落档与本 drain 同落点；独立部署形态（不设 CCR_DATA_DIR→dataDir=
+   * cwd/data）写读分叉由此闭合，外部会话（env 缺席）仍落家缺省=主力形态 drain 位。 */
   drainTurnSpool(): number {
     const dir = join(this.cfg.dataDir, "turn-spool");
     let drained = 0;

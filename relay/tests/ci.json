@@ -196,6 +196,7 @@
     "test:s3-r1-netfail",
     "test:dev198-s3r1-proc",
     "test:dev216-turnspool",
+    "test:dev219-turnspool-env",
     "test:005-englogin-web",
     "test:engine-login",
     "test:board-persist-channel",

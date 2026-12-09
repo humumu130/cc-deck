@@ -16,7 +16,13 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 
 const RELAY = process.env.CCR_RELAY_URL || "http://127.0.0.1:8787";
-const SPOOL_DIR = join(homedir(), ".cc-deck", "data", "turn-spool");
+// DEV-219 案 B（issue #347）：spool 落点环境感知——relay 起托管会话（childEnv）时
+// 下发本实例落点（CCR_TURN_SPOOL_DIR=resolve(<dataDir>/turn-spool)），写点随实例
+// 走，与 drainTurnSpool 读点（cfg.dataDir/turn-spool，DEV-216）同源对齐——独立部署
+// 形态（不设 CCR_DATA_DIR→dataDir=cwd/data）断电窗补账链由此闭合。env 缺席（外部
+// 用户会话/旧 relay）回落家缺省：主力形态（Tauri 内嵌/plugin）drain 落点即家，
+// 语义不变。
+const SPOOL_DIR = process.env.CCR_TURN_SPOOL_DIR || join(homedir(), ".cc-deck", "data", "turn-spool");
 const STATE_DIR = join(homedir(), ".claude", "hooks", ".state");
 
 /** 读 stdin JSON（hook 输入契约） */
