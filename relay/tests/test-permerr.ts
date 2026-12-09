@@ -80,7 +80,7 @@ try {
     return a;
   };
   const bus = new EventBus();
-  const cfg: RelayConfig = { port: 18999, token: "t", tokenGenerated: false, defaultCwd: "", model: "m", bridgeToken: "bt", dataDir: DATA, cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "" };
+  const cfg: RelayConfig = { port: 18999, /* 非绑定：cfg 字面量（FK-3 候选核毕 2026-12-10——本件零 listen/spawn，值仅经 resolveEnvScope 分审计域，约定 4 ③） */ token: "t", tokenGenerated: false, defaultCwd: "", model: "m", bridgeToken: "bt", dataDir: DATA, cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "" };
   const mgr = new SessionManager(bus, cfg);
   mgr.setAgentFactory(factory);
   let seq = 0;

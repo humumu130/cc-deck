@@ -35,3 +35,11 @@
   - **机械定性（红证法，DEV-302 范式）**：CLI 探针口 18995 落在本件**自家服务窗 [18790,19289]**（:169 `18790+(pid%500)`）内——`pid%500==205` 时自家 ws-server 即监听 18995，而 `spawnSync`（同步调用）阻塞事件循环 → org.sh 的 curl 连上自家服务（内核 backlog 收下连接）**永无应答** → 15s timeout SIGTERM `status=null` 假红、trace 止于 curl 步＝CI 实红形貌。强制 `PORT=18995` 复现：exit 1、wall 17.5s、FAIL 逐字同形（含 140 字符截断点）。**产品零缺陷**（spawnSync 阻塞语义与 org.sh curl 行为均按设计，缺陷在测试侧探针口选址）。
   - **修法（测试侧，随批 PR fix/watchagent-probe-port-window）**：探针口迁 8790-8899 段无主口 **8898**（全仓 grep 零命中；test-port-allocation 约定 4 补「客户端定位 env 同须避窗」＋登记表 8898 行）；**绿证**＝同强制 `PORT=18995` 条件下仅迁口后 ALL PASS 68/68（wall 1.9s，rc=7 秒回语义恢复）。
   - **同型候选留观（不动）**：约定 4 客户端定位 env 中 permerr:78 18999／inject-probe:36 18996／gatefix:27 18997 等仍落 18xxx 随机带，各自对宽带套件理论撞面 ~1/2000/对口；未实红不立案，日后实红按 FK-3 范式（探针口避窗）定性即可。
+
+## 续记 2026-12-10 二批（portwin/Orca 夜班·FK-3 同型候选清偿）
+
+- **留观三候选机械定性收口：全部不落窗，安全**：
+  - **定性（三候选同构）**：permerr 18999（`test-permerr.ts:83`）／inject-probe 18996（`test-inject-probe.ts:36`）／gatefix 18997（`test-gatefix.ts:31`）均为 cfg 字面量（`RelayConfig.port`）——三件全件零 startServer/listen/spawn（r2 ③ 类实勘复核）→ **无自身服务窗，「落自家窗」前提不成立，无需复现红/换口**；值的进程内消费仅 `resolveEnvScope` 审计域分类（session-manager.ts:3435/:11684/:11699 三处），全部网络味消费（URL/QR/mDNS/bridge JSON）在 `index.ts` spawn 入口、三件均不涉——**零连接零监听，FK-3 机理（探针口落自家绑定窗自撞）结构性不适用**。基线绿（dev tip b783b8b7 直跑：permerr 24/0、inject-probe 14/0、gatefix 9/0）。
+  - **口径纠偏（续记不改判首记）**：首记将三处归「客户端定位 env」系口径偏差——实为约定 4 ③ 类 cfg 字面量，无探针/连接行为；首记「~1/2000/对口理论撞面」为「若为探针口」的反事实口径，实况撞面为零。三处行尾「非绑定」标注随批落地（cfg-8797-sweep 同款），test-port-allocation ③ 同批注记核毕、行漂引用修正（permerr :78→:83／gatefix :27→:31）。
+  - **同型真险清零结论（全仓复扫，r2 三模式口径：宽式＋下划线式）**：187xx-192xx 段当前**无任何「固定探针目标口落绑定窗」活险**——唯一曾落窗者 18995 已迁 8898（PR #416）；watchagent:317 `?? "18790"` 回退字面量零连接语义（⑩ usage 腿 org.ts:1418 参数闸先于 body 构造与尾部 curl，且 :171 已置 CCR_PORT 回退支为死码）。
+  - **副产·台账漂移登记（非同型险，随批入 test-port-allocation ②增记）**：test-wakeup B2 [19100,19899]／B3 [19900,20699] 两窗（12-06/12-07 入库晚于 r2 清点——下划线式基址 `19_100`/`19_900` 恰为 r2 复审 P3 点名的结构性失明形态）＋dev198-s3r1-proc／dev218-r2-realform 全带抽口者（12-09/12-06）——FK-3 型探针落窗险均不成立（wakeup fetch 用自家 cfg 变量口自洽，无固定探针口），聚合轴撞面增量留下次清点批收口。数值巧合新增归类三项：18798（dev198:73 注释内历史撞口引文，Set 去重修法同注释在案）／18930（bench baseline「kept=18930」compacted 会话计数）／19236（dev218 证据档 bridge 日志引文）。
