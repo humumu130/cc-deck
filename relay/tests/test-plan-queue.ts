@@ -258,8 +258,12 @@ console.log("plan-queue B 重试腿");
   };
   const warns: string[] = []; const errs: string[] = [];
   const origWarn = console.warn; const origErr = console.error;
+  // FLAKE-MATRIX 12-09 修①（flake-matrix-sweep-2026-12-09.md §修法清单）：补丁窗内 ok(false)
+  // 的「  FAIL …」行原被并入 errs 静默吞掉（root 跑法实测 24 红零诊断行）——诊断行直通
+  // origErr，产品噪音仍捕获（B3/B3b 的 errs 断言不受污染：FAIL 行不再入 errs）
+  const patchedErr = ((m: unknown) => { const s = String(m); if (s.startsWith("  FAIL ")) origErr(s); else errs.push(s); }) as typeof console.error;
   console.warn = ((m: unknown) => { warns.push(String(m)); }) as typeof console.warn;
-  console.error = ((m: unknown) => { errs.push(String(m)); }) as typeof console.error;
+  console.error = patchedErr;
   try {
     // B1-B4 R2 退避推进：chmod 0o555 模拟盘满（写 tmp 抛 EACCES）——连败 4 轮 delay 1s→4s→16s→16s
     chmodSync(bDir, 0o555);
@@ -366,8 +370,9 @@ console.log("plan-queue C 平局/跨dir/因果序");
   const retireStale = () => { for (const y of pendingTimers) y.cleared = true; };
   const warns: string[] = []; const errs: string[] = [];
   const origWarn = console.warn; const origErr = console.error;
+  // FLAKE-MATRIX 12-09 修①同款：C 组补丁窗内 FAIL 行直通（同 B 组，见上注）
   console.warn = ((m: unknown) => { warns.push(String(m)); }) as typeof console.warn;
-  console.error = ((m: unknown) => { errs.push(String(m)); }) as typeof console.error;
+  console.error = ((m: unknown) => { const s = String(m); if (s.startsWith("  FAIL ")) origErr(s); else errs.push(s); }) as typeof console.error;
   // F1：同毫秒平局——盘面 done 不被腿 pending dispatched 复活（B 路探针回归锚）
   const cDir = mkdtempSync(join(tmpdir(), "pq-tie-"));
   try {
