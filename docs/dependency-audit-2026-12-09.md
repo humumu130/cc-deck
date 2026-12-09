@@ -96,6 +96,7 @@ relay（6 处：agent-sdk、ws、@types/node、@types/ws、tsx、typescript）�
 | **C. desktop 壳安全** | electron→44.12.2（major 内修复线）；electron-updater→6.8.11；electron-builder→26.18.0（缩面不归零，登记接受）；锁刷新清 cross-spawn/tar/undici | 中：NSIS 出包行为 | CI 出 Windows 包 + 装机验证（L4，不可标 completed 直至真机） |
 | **D. 规格收敛 + 工具链对齐** | 17 个 `latest`→`^` 范围；tsx/wrangler/@types/node 跨域对齐；typescript 6 vs 7 维持「expo-app 跟 SDK 配对、其余域 7」的显式决策并注释 | 低 | 全域测试 + build-plugin + deploy-web 五面闸 |
 | **E. major 大件（逐件独立设计先审）** | better-sqlite3 11→13（三处副本同批）；Expo SDK 57→58（17 包联动）；async-storage 2→3；webview 13→14；electron 44→45 | 高：native/SDK 联动 | 每件按铁律 4 走多路分析→设计审→拍板表，单独开批次单 |
+| **C'. Cargo 面安全（安全审计② F2-4 新立项，见 PR #400 §2.2）** | 补丁级 8 包已执行（2026-12-09）：rustls 0.23.43→0.23.46（CVE-2026-123609/123610/123611/123613，更新通道 TLS 栈）、rustls-webpki→0.103.16、webpki-root-certs→1.0.10、serde_json→1.0.157、tokio→1.53.3、url→2.5.9、cookie→0.18.3、rustix→1.1.6（`cargo update -p … --precise`，OSV 复查全零）。**大动项另立单未执行**：zip 4.6.1→9.0（major，随 tauri-plugin-updater 升版，更新包解压面）；glib 0.18→0.20、memmap2 0.5→0.9（0.x 跨档=breaking，GTK 链传递，非攻击者直达面）；RUSTSEC unmaintained 组（chrono/proc-macro-error/unic-*/zbus_names/zvariant，维护性通报非漏洞，随 tauri 上游滚动） | 低：补丁级零 API 面；zip major 前置=minisign 签名链先验（分层缓解在位） | cargo check＋CI 出 Windows/mac 包＋真机更新链回归（L4 口径） |
 
 顺序建议：A→B→C 可并行（互不冲突面），D 随任何一批顺手带或单独小批，E 按需单独立项。wear-app Gradle 冻结为有意设计，不入任何批次。
 
