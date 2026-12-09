@@ -101,6 +101,7 @@ docs/
 | [relay-topology-cleanup.md](operations/relay-topology-cleanup.md) | relay 拓扑收敛报告：M2 拓扑定案与遗留拍板项 | 运维/relay 开发者 | 现状记录 |
 | [v2-legacy-audit.md](operations/v2-legacy-audit.md) | 存量实现审计汇总（三 Agent 并行，2026-09-22） | 了解演进史者 | 历史审计 |
 | [r2-install-window-runbook-2026-12.md](operations/r2-install-window-runbook-2026-12.md) | R2 装机窗预备 runbook：#338/#356/#378 三单联动可照跑档（DEV-135，含前置/验证/回退/待裁决清单） | 装机窗执行者（开窗时） | 预备档·待开窗 |
+| [dependency-policy.md](operations/dependency-policy.md) | 依赖规格约定（禁裸 latest、^ 下界=锁定版）与跨域工具链版本决策（typescript 双版本等） | 各 npm 域维护者 | 现行权威（2026-12-09 批次 D 立） |
 
 ## attic/ — 阁楼区（保留不删，门面外）
 
