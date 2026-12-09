@@ -387,6 +387,12 @@ export class Bridge {
     if (set_) { clearTimeout(set_); this.submitEnterTimers.delete(id); }
     this.submitEnterRearms.delete(id); // DEV-225：重挂封顶账随会话清场（16b 零 delete 泄漏纪律）
     this.injectProbeRearms.delete(id); // DEV-233：probe 重挂账同款清场（原先仅晋升清零，ext churn 下残留）
+    // perf-baseline-2026-12-09 §5.2 P2-1/P2-2（修项三）：全仓零 delete 的两张 churn 账
+    // 随 forget 清——twinAuditPairs（孪生审计 pid 对账，每 ext sid 一条）与
+    // transcriptOffsets（转录增量读偏移，每会话一个 number）。此前 forget() 未收录，
+    // 会话 churn 下键集只增不减（月级慢速账面）。
+    this.twinAuditPairs.delete(id);
+    this.transcriptOffsets.delete(id);
   }
   private turnStart = new Map<string, number>();  // ext session_id -> 本回合开始时间
   private inputQueue = new Map<string, QueuedInput[]>(); // ext session_id -> 排队中的输入（忙时攒，回合结束注入；W-INJECT 起落盘防丢）

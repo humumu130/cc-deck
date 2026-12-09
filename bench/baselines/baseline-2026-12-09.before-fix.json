@@ -1,0 +1,73 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-09T13:34:45.242Z",
+    "tag": "before-fix",
+    "node": "v26.13.1",
+    "platform": "win32/x64 10.0.26300",
+    "cpu": "AMD Ryzen 7 255 w/ Radeon 780M Graphics        ",
+    "cpuCount": 16,
+    "memGB": 29.8,
+    "hostname": "Me-Pro",
+    "rounds": 5,
+    "scrubbedEnv": [],
+    "totalWallSec": 16.3
+  },
+  "rows": [
+    {
+      "suite": "twin-guard",
+      "name": "twinAuditPairs get/set+count (per-op)",
+      "unit": "ns",
+      "samples": 200000,
+      "rounds": 5,
+      "cold": 86.10900000000015,
+      "p50": 86.10900000000015,
+      "p95": 109.05250000000024,
+      "mean": 90.7382,
+      "stdev": 9.994472255202004,
+      "cv": 0.11014624772369302,
+      "note": "Map 命中主路径（200 键规模）"
+    },
+    {
+      "suite": "twin-guard",
+      "name": "sessionTwinWhy 无 pid 纯路径 (per-op)",
+      "unit": "ns",
+      "samples": 200000,
+      "rounds": 5,
+      "cold": 401.34149999999977,
+      "p50": 401.34149999999977,
+      "p95": 431.5415000000007,
+      "mean": 407.6743999999998,
+      "stdev": 16.956330196714397,
+      "cv": 0.04159282554095721,
+      "note": "reviveEligible 前置闸每次扫描必经"
+    },
+    {
+      "suite": "twin-guard",
+      "name": "cliHostAlive 死 pid 探测 (per-op)",
+      "unit": "ms",
+      "samples": 10,
+      "rounds": 5,
+      "cold": 359.3191999999999,
+      "p50": 376.5439000000006,
+      "p95": 412.9423999999999,
+      "mean": 384.08376999999984,
+      "stdev": 16.518062065996666,
+      "cv": 0.043006404738207694,
+      "note": "win32=spawn 子进程；孤儿面每候选一次"
+    },
+    {
+      "suite": "twin-guard",
+      "name": "cliHostAlive 活 pid 探测 (per-op)",
+      "unit": "ms",
+      "samples": 10,
+      "rounds": 5,
+      "cold": 372.0730000000003,
+      "p50": 372.84730000000127,
+      "p95": 403.3786999999993,
+      "mean": 376.18555,
+      "stdev": 13.425919211528667,
+      "cv": 0.03568961968775427,
+      "note": "孪生实锤路径（handleEvent pid 分支×2 同款）"
+    }
+  ]
+}

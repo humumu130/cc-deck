@@ -39,6 +39,7 @@
     "test:deliver-session",
     "test:sessionmutex",
     "test:dispatch",
+    "test:evictledger",
     "test:dispatchbomb",
     "test:dispatchfix",
     "test:drainfix",

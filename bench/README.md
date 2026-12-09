@@ -65,6 +65,9 @@ CRLF；容器内 tsx 解析 .ts 不受影响（TS 词法器吃 CRLF），但**�
 - **进程内启动即清洗全部 `CCR_*` env**；fixture 全部 `mkdtemp` 临时目录，跑完即清，
   生产 `~/.cc-deck` 与 8787 端口零触达；`relay/src` 零改动（只 import 现有函数）。
 - ms 级昂贵操作（cliHostAlive 探测=spawn 子进程）样本数压到 10×2 轮，防总时长爆炸。
+- **cliHostAlive 探测口径**（修项一批后）：twin-guard 套件的「冷」行用 `CCR_PROBE_TTL_MS=0`
+  关掉映像/锚事实记忆化（=修前全价形态）；死 pid 行走 kill(0) ESRCH 短路（与记忆化无关的
+  恒快路径）；「revive 扫描」行模拟 autoRevive 候选研判形态（多死 pid＋少数活 pid 带锚）。
 
 ## 套件选点（为什么是这七个）
 

@@ -1,0 +1,101 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-09T15:41:13.341Z",
+    "tag": "after-fix",
+    "node": "v26.13.1",
+    "platform": "win32/x64 10.0.26300",
+    "cpu": "AMD Ryzen 7 255 w/ Radeon 780M Graphics        ",
+    "cpuCount": 16,
+    "memGB": 29.8,
+    "hostname": "Me-Pro",
+    "rounds": 5,
+    "scrubbedEnv": [],
+    "totalWallSec": 11.3
+  },
+  "rows": [
+    {
+      "suite": "twin-guard",
+      "name": "twinAuditPairs get/set+count (per-op)",
+      "unit": "ns",
+      "samples": 200000,
+      "rounds": 5,
+      "cold": 82.52650000000017,
+      "p50": 102.93949999999995,
+      "p95": 113.11249999999973,
+      "mean": 96.1487000000002,
+      "stdev": 14.049716533083481,
+      "cv": 0.14612487254724663,
+      "note": "Map 命中主路径（200 键规模）"
+    },
+    {
+      "suite": "twin-guard",
+      "name": "sessionTwinWhy 无 pid 纯路径 (per-op)",
+      "unit": "ns",
+      "samples": 200000,
+      "rounds": 5,
+      "cold": 401.6814999999997,
+      "p50": 413.43150000000037,
+      "p95": 438.0179999999996,
+      "mean": 416.46090000000004,
+      "stdev": 12.313051869459535,
+      "cv": 0.029565925323264523,
+      "note": "reviveEligible 前置闸每次扫描必经"
+    },
+    {
+      "suite": "twin-guard",
+      "name": "cliHostAlive 死 pid 探测·冷 (per-op)",
+      "unit": "µs",
+      "samples": 10,
+      "rounds": 5,
+      "cold": 183.89999999999418,
+      "p50": 4.8000000001593435,
+      "p95": 70.3000000000884,
+      "mean": 12.910000000010768,
+      "stdev": 19.436998225047155,
+      "cv": 1.5055769345492596,
+      "note": "kill(0) ESRCH 短路零 spawn（与记忆化无关的独立快路径；修前同口径=~0.4s spawn/次）"
+    },
+    {
+      "suite": "twin-guard",
+      "name": "cliHostAlive 活 pid 探测·冷 (per-op)",
+      "unit": "ms",
+      "samples": 10,
+      "rounds": 5,
+      "cold": 395.99890000000005,
+      "p50": 404.1944999999996,
+      "p95": 472.5095999999994,
+      "mean": 406.98399999999975,
+      "stdev": 26.378836133309356,
+      "cv": 0.06481541321847879,
+      "note": "关记忆化=修前形态（tasklist/ps spawn＋锚另计）"
+    },
+    {
+      "suite": "twin-guard",
+      "name": "cliHostAlive 活 pid 探测·热 (per-op)",
+      "unit": "µs",
+      "samples": 10,
+      "rounds": 5,
+      "cold": 434079.50000000163,
+      "p50": 10.500000000320142,
+      "p95": 32.69999999974971,
+      "mean": 11.169999999947322,
+      "stdev": 7.6893497773667,
+      "cv": 0.6883929970817334,
+      "note": "3s 事实窗内（映像/锚=生命期不变量；死讯恒 kill(0) 现查零延迟，冷热同形）"
+    },
+    {
+      "suite": "twin-guard",
+      "name": "revive 扫描 30 候选（27 死+3 活锚） (per-scan)",
+      "unit": "ms",
+      "samples": 10,
+      "rounds": 5,
+      "cold": 898.9899000000005,
+      "p50": 0.24209999999948195,
+      "p95": 0.2998999999999796,
+      "mean": 0.22651999999980035,
+      "stdev": 0.0443973828059106,
+      "cv": 0.1959976284917435,
+      "note": "autoRevive 候选研判形态；修前实测均摊 ~1s/候选（锚 PowerShell 主导）×30≈30s"
+    }
+  ]
+}

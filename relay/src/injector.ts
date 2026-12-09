@@ -89,16 +89,27 @@ const CLI_HOST_START_TOLERANCE_MS = 2000;
 
 function targetIsCliHost(pid: number): boolean {
   if (process.env.CCR_INJECT_CMD) return true;
+  const image = hostImageOf(pid);
+  return image !== null && VALID_TARGET.test(image);
+}
+
+// 单 pid 映像名探测（null=进程不存在/spawn 不可得）。targetIsCliHost（注入前校验，
+// 恒新鲜逐 pid）与 cliHostAlive 的映像事实层共用本命令单源；平台分支：win32=tasklist
+// 单 pid 过滤行、posix=ps -p comm（与 macTargetIsCliHost 同形）。
+function hostImageOf(pid: number): string | null {
   try {
-    const out = execFileSync(
-      "tasklist",
-      ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
-      { encoding: "utf8", timeout: 5000, windowsHide: true },
-    );
-    const m = /^"([^"]+?\.exe)"/.exec(out.trim());
-    return !!m && VALID_TARGET.test(m[1]);
+    if (process.platform === "win32") {
+      const out = execFileSync(
+        "tasklist",
+        ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
+        { encoding: "utf8", timeout: 5000, windowsHide: true },
+      );
+      return /^"([^"]+?\.exe)"/.exec(out.trim())?.[1] ?? null;
+    }
+    const out = execFileSync("ps", ["-p", String(pid), "-o", "comm="], { encoding: "utf8", timeout: 5000 });
+    return out.trim().split("/").pop() || null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -359,21 +370,82 @@ function macTargetIsCliHost(pid: number): boolean {
 // 的残余假阳窗：Windows pid 回收快，回收 pid 落到**另一个 node.exe** 时映像同款仍判活，
 // 该会话的 resume 被堵到那个进程退出。锚不符（启动时间变了）= pid 已易主，按死处理；
 // 探测不可得/无锚（升级前旧记录）= 回落映像级判定（fail-open：堵死拉起是事故）。
-export function cliHostAlive(pid: number, expectStart?: number): boolean {
-  if (process.platform === "win32") {
-    if (process.env.CCR_INJECT_CMD) return true;
-    if (!targetIsCliHost(pid)) return false;
-  } else {
-    try {
-      const out = execFileSync("ps", ["-p", String(pid), "-o", "comm="], { encoding: "utf8", timeout: 5000 });
-      if (!VALID_TARGET.test(out.trim().split("/").pop() ?? "")) return false;
-    } catch {
-      return false;
+//
+// perf-baseline-2026-12-09 §4.2/§6.1（修项一）：win32 探测单次 ~0.4s（tasklist spawn），
+// revive 扫描每候选一次=秒级事件循环冻结（30 候选=12s 级）；handleEvent pid 分支
+// stalePidReport+孪生两轮共四次同款探测。三层稳态修法（判定语义不变，只省 spawn）：
+//   ① 死 pid 零成本短路：process.kill(pid,0) ESRCH=进程不存在，直接 false 免 spawn
+//      （bridge.pidAlive 同判据先例；revive 扫描的大多数候选是陈旧死 pid——原来每个
+//      都付全价探测）。
+//   ② 活 pid 事实短窗记忆化：映像名/启动时间锚都是 **pid 生命期不变量**（活进程映像
+//      不变、启动时间恒定），缓存事实而**不缓存判定**——存活每次现查 kill(0)（µs 级，
+//      死讯零延迟），只有映像/锚事实走 3s TTL 窗（procSnap 同窗先例 bridge.ts procSnapshot）
+//      ＋FIFO 容量帽。回收残余窗：pid 死后窗内被回收且新主恰好又被探测，映像/锚可能
+//      陈旧（自愈：窗口过后事实重建；注入安全面不受影响——注入前 targetIsCliHost
+//      恒新鲜逐 pid 全价探测，不走本缓存）。
+//   ③ CCR_PROBE_TTL_MS 逃生阀：0=关记忆化（每探测全价 spawn——bench 冷读数/测试用），
+//      运行时读取（测试先 import 后设 env 兼容，CCR_TWIN_PROBE 同惯例）。
+const PROBE_FACT_TTL_MS = 3000;
+const PROBE_FACT_CAP = 512;
+interface ProbeFacts { image: string; start?: number; at: number }
+let probeFactsCache: Map<number, ProbeFacts> | null = null; // 惰性建（首次命中才落 Map）
+
+function probeFactTtlMs(): number {
+  const raw = process.env.CCR_PROBE_TTL_MS;
+  if (raw === undefined || raw === "") return PROBE_FACT_TTL_MS;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : PROBE_FACT_TTL_MS;
+}
+
+function cachedFacts(pid: number): ProbeFacts | undefined {
+  if (probeFactTtlMs() <= 0 || !probeFactsCache) return undefined;
+  const f = probeFactsCache.get(pid);
+  if (!f) return undefined;
+  if (Date.now() - f.at > probeFactTtlMs()) { probeFactsCache.delete(pid); return undefined; } // 非滑动窗：自建时刻起算（防持续命中把陈旧事实无限续命）
+  return f;
+}
+
+function storeFacts(pid: number, facts: ProbeFacts): void {
+  if (probeFactTtlMs() <= 0) return;
+  if (!probeFactsCache) probeFactsCache = new Map();
+  if (probeFactsCache.size >= PROBE_FACT_CAP) {
+    for (const k of probeFactsCache.keys()) { // FIFO 淘汰插入序最旧（processedCommands 帽同款简易）
+      probeFactsCache.delete(k);
+      if (probeFactsCache.size < PROBE_FACT_CAP) break;
     }
   }
+  probeFactsCache.set(pid, facts);
+}
+
+export function cliHostAlive(pid: number, expectStart?: number): boolean {
+  if (process.platform === "win32") {
+    if (process.env.CCR_INJECT_CMD) return true; // 假注入器无真实进程语义（原分支保序）
+  }
+  if (!(pid > 0)) return false; // pid 0/负数无进程语义（posix kill(0)=进程组，防误信号）
+  // ① 存活现查（µs 级，永不缓存——死讯零延迟）：ESRCH=必死；EPERM=他人进程=存在
+  //   （win32 OpenProcess 权限面，bridge.pidAlive 同判）；其余错误码不拦（映像层兜底）
+  try { process.kill(pid, 0); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ESRCH") return false;
+  }
+  // ② 映像事实：短窗命中或全价探测（活进程映像=生命期不变量）
+  let facts = cachedFacts(pid);
+  if (!facts) {
+    const image = hostImageOf(pid);
+    if (image === null) return false; // kill(0) 过但表查无此行=竞态死亡/探测失败，与旧路径 catch→false 同判
+    facts = { image, at: Date.now() };
+    storeFacts(pid, facts);
+  }
+  if (!VALID_TARGET.test(facts.image)) return false;
+  // ③ 启动时间锚（#390 P2② 语义原样）：锚也是生命期不变量，随事实缓存；不可得/无锚
+  //   =回落映像级判定（fail-open）
   if (expectStart !== undefined) {
-    const nowStart = procStartTime(pid);
-    if (nowStart !== null && Math.abs(nowStart - expectStart) > CLI_HOST_START_TOLERANCE_MS) return false;
+    let nowStart: number | null | undefined = facts.start;
+    if (nowStart === undefined) {
+      const fresh = procStartTime(pid);
+      if (fresh !== null) facts.start = fresh; // 锚同为生命期不变量，随事实缓存
+      nowStart = fresh;
+    }
+    if (nowStart != null && Math.abs(nowStart - expectStart) > CLI_HOST_START_TOLERANCE_MS) return false;
   }
   return true;
 }
