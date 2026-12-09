@@ -105,5 +105,5 @@
 
 ### 8.3 记档候选（不动手，另立单）
 
-- **cli-path fromPlatformPackage 包族漂移**：模块解析 `@anthropic-ai/claude-code-<plat>-<arch>`，而仓内 SDK 0.3.241 依赖树安装的是 `claude-agent-sdk-<plat>-<arch>` 族（optionalDependencies 已改名）——本仓/CI 环境该分支恒 miss（测试因此得以确定性行至 PATH 分支）。若生产部署面 SDK 同款改名，bundle 部署机器上平台包兜底可能整体失效（env/PATH/knownLocations 三兜底仍在，非致命）。建议修复单核 SDK 0.3.x 的原生包解析名并同步 cli-path。
+- **cli-path fromPlatformPackage 包族漂移**：模块解析 `@anthropic-ai/claude-code-<plat>-<arch>`，而仓内 SDK 0.3.241 依赖树安装的是 `claude-agent-sdk-<plat>-<arch>` 族（optionalDependencies 已改名）——本仓/CI 环境该分支恒 miss（测试因此得以确定性行至 PATH 分支）。若生产部署面 SDK 同款改名，bundle 部署机器上平台包兜底可能整体失效（env/PATH/knownLocations 三兜底仍在，非致命）。建议修复单核 SDK 0.3.x 的原生包解析名并同步 cli-path。**已修：#426**（族名对齐实装 agent-sdk 族＋musl 变体序随 libc 实况；test-cli-path §P 兜底断言翻转＋平台包测试缝）。考古补记：lock 自 M1 起即 agent-sdk-* 全家——旧名自 2026-09-16 诞生即失配，非 SDK 演进后漂移。
 - **boot-time 同 ms 粒度竞态（记录性）**：mark 与 t0/前一笔同毫秒时零宽段被 `m.at > prev` 守卫吞掉——设计态（ms 粒度取证面），测试已按重试构造锁行为，非 bug。
