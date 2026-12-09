@@ -1,7 +1,17 @@
 // 会话自动命名：首条 prompt -> 一次轻量模型调用生成短标题
 // （本机 CC 自己的 session name 生成在 GLM 环境基本不触发，Relay 兜底）
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import { query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { resolveClaudeCliPath } from "./cli-path.js";
+
+// 测试缝（house *ForTests 纪律，setPlatformPackageProbeDisabledForTests 同款）：替身 query
+// 注入点——未注入时回落实装 SDK query，调用路径与缝前逐字等价（产品行为零变化）。替身
+// 契约取本文件实际消费面（单参数对象 → for-await 消息流），不要求 Query 的 interrupt 等
+// 控制面。仅 tests/test-title-gen.ts 消费，生产零调用方。
+type TitleGenQueryLike = (params: Parameters<typeof query>[0]) => AsyncIterable<SDKMessage>;
+let queryForTests: TitleGenQueryLike | undefined;
+export function setTitleGenQueryForTests(fake: TitleGenQueryLike | undefined): void {
+  queryForTests = fake;
+}
 
 // 返回 title + 本次一次性 SDK 会话的 session_id（其 transcript 须被孤儿扫描排除，防误收养）；
 // onSid 在拿到首条消息（含 session_id）时立刻回调——不等 result，防 20s 超时把 sid 一起丢了
@@ -22,7 +32,7 @@ export async function generateTitle(
   });
   try {
     const run = async (): Promise<{ title: string | null; sid?: string }> => {
-      const q = query({
+      const q: AsyncIterable<SDKMessage> = (queryForTests ?? query)({
         prompt:
           "为下面的任务起一个简短的中文标题，不超过 12 个字，直接输出标题本身，不要引号和任何解释：\n\n" +
           trimmed,

@@ -15,6 +15,7 @@
     "test:cli-path": "tsx tests/test-cli-path.ts",
     "test:boot-time": "tsx tests/test-boot-time.ts",
     "test:build-info": "tsx tests/test-build-info.ts",
+    "test:title-gen": "tsx tests/test-title-gen.ts",
     "test:sessions": "tsx tests/test-sessions.ts",
     "test:sessionmutex": "tsx tests/test-sessionmutex.ts",
     "test:ws": "tsx tests/test-ws.ts",
