@@ -208,6 +208,16 @@ async function main() {
 
     // ---------- B5/B6 看板投影 + user-override ----------
     console.log("B5/B6 看板投影+user-override:");
+    // FLAKE-MATRIX 12-09 修②：CI run 47904089147（12-07）本段负载调制红——`投影 last_event
+    // 为黑板事件词` ✗，紧前一行＝「[read-mode] org 源 checkpoint 失配→联动十表全清+全域重灌」：
+    // bootfast3 后台 org 源导入未排空，其 checkpoint 失配重灌落进「组单 running→投影直查」
+    // 断言窗，重灌后 last_event 为重放路径词（白名单四词外）→ 假红。修法＝投影直查前双轮
+    // ensureStore+flushShadowImportForTest 排空（test-c3/-c4 等 8 件既定栅栏范式；单轮有
+    // 合并丢唤醒窗须双轮）。栅栏不降断言力度：追赶链未排时双轮空转，last_event 异形仍红。
+    {
+      const { ensureStore, resolveDirs, flushShadowImportForTest } = await import("../src/storage/read-mode.js");
+      for (let i = 0; i < 2; i++) { ensureStore(resolveDirs({ dataDir: DATA })); await flushShadowImportForTest(DATA); }
+    }
     clearBoardProjectionCache();
     const c1 = mgr.orgAction("project-create", { name: "bv2alpha", anchor: join(DATA, "proj-bv2"), tier: "轻立项" }) as { ok: boolean; data?: { group?: { id: string }; needsConfirm?: boolean; confirm?: { id: string } } };
     const gid = c1.data?.group?.id ?? "";
