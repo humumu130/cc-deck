@@ -360,13 +360,25 @@ export const COMMAND_TYPES = new Set([
   "COMMAND_ENGINE_LOGIN",
 ]);
 
-const HEARTBEAT_MS = 30_000;
 // #85 心跳容忍度（2026-09-21，与 cloud-bridge 同款）：单轮无 pong 即 terminate 会把
 // 手机后台停摆（doze/冻结，持续几分钟是常态）全误杀，且 terminate 硬掐 TCP 不发
 // close 帧，客户端冻结期间无从感知（回前台成假在线）。踢人只是服务端清死连接的
 // 卫生动作（客户端恢复靠自身探测）——容忍 20 轮（10 分钟）：停摆 <10min 的连接
 // 解冻后 OkHttp 补 pong 即原地复活；ping 节奏不变（保 NAT 不掐 idle TCP）
-const HEARTBEAT_MISS_LIMIT = 20;
+//
+// env 化（2026-12-10，chaos 二轮·10min 心跳全程面）：缺省 30s×20 轮=10min 容忍窗不变，
+// CCR_WS_HEARTBEAT_MS / CCR_WS_HEARTBEAT_MISS_LIMIT 仅供测试收紧（cloud-client 的
+// pongMissLimit/deviceStaleMs 同款「纯函数导出供测试直测」先例）。chaos 加速时钟口径：
+// 压缩的只有 tick 间隔，miss 计数/判死/terminate 逻辑零改动——400ms tick×20 轮≈8.4s
+// 烧穿等价 10min 窗全程（口径详见 relay/tests/chaos/chaos-heartbeat.ts 头注）。
+export function wsHeartbeatMs(): number {
+  const v = Number(process.env.CCR_WS_HEARTBEAT_MS);
+  return Number.isFinite(v) && v >= 50 ? Math.floor(v) : 30_000;
+}
+export function wsHeartbeatMissLimit(): number {
+  const v = Number(process.env.CCR_WS_HEARTBEAT_MISS_LIMIT);
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 20;
+}
 
 // 内置 slash 命令表（手机/网页输入联想）：只列稳定核心集，desc 仅作提示文案
 const BUILTIN_COMMANDS: { name: string; desc: string }[] = [
@@ -2064,7 +2076,7 @@ export function startServer(
       const c = client as ClientWs;
       if (!c.isAlive) {
         c.miss = (c.miss ?? 0) + 1;
-        if (c.miss >= HEARTBEAT_MISS_LIMIT) {
+        if (c.miss >= wsHeartbeatMissLimit()) {
           client.terminate();
           continue;
         }
@@ -2074,7 +2086,7 @@ export function startServer(
       c.isAlive = false;
       client.ping();
     }
-  }, HEARTBEAT_MS);
+  }, wsHeartbeatMs());
 
   // #2025-10 架构审查 C 路发现：无 error 监听 → EADDRINUSE 被吞 → 僵尸 relay
   // （已持锁但不监听端口不退出）。加 error 监听器：端口冲突时打日志并 process.exit(1)，

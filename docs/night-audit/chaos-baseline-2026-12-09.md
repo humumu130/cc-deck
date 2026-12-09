@@ -128,12 +128,134 @@ W-RESTARTDESIGN ⑥ 收编为原子写+指数退避（本场景不重复验证�
 | CHAOS-D2 | P3 | 满盘热启 fail-fast：存量 token 也起不来（启动种子写无吞面） | 启动关键路径写失败降级为无种子启动（种子是增强不是门槛——同 relay.lock 先例） |
 | CHAOS-C3 | P3 | events 尾行截断+新追加=拼行，二次重启窗内帧全丢（双重启放大） | appendLine 前若末字节非 \n 先补换行（或截残行）——一处小改 |
 
-## 二轮候选（本轮明示不做）
+## 二轮候选（首轮备案——已于 2026-12-10 二轮全部落地，见下方二轮三节）
 
 - dispatch-queue 盘满面（W-RESTARTDESIGN ⑥ 原子写+退避）需编制触顶编排触发——
-  单独立场景。
-- 云桥断连面（relay↔cloud）——本套件红线禁连生产桥，需本地起 cloud-bridge 假桥
-  （test-cloud 基建可复用）后注入。
-- 10min 心跳容忍全程烧穿验证（netcut N1 只验 2 轮）——可选长档。
+  **已落地＝⑤ chaos-dqfull**。
+- 云桥断连面（relay↔cloud）——本套件红线禁连生产桥，需本地起假桥后注入——
+  **已落地＝⑥ chaos-cloudb（进程内 stub 桥，非 cloud-bridge 真桥——注入钮 finer）**。
+- 10min 心跳容忍全程烧穿验证（netcut N1 只验 2 轮）——**已落地＝⑦ chaos-heartbeat
+  （加速时钟口径，未烧 10min 墙钟全窗）**。
 - 手机端退避表（expo-app）为端上面，另线（test-halfconn/test-reconnect 已覆盖
-  单元面）。
+  单元面）——**仍留端上线**。
+
+---
+
+# chaos 线二轮基线 —— 三面扩容（2026-12-10 续记）
+
+> Orca chaos 线二轮（任务：按首轮「二轮候选」扩混沌面）。三场景入
+> `relay/tests/chaos/`（chaos-dqfull / chaos-cloudb / chaos-heartbeat），沿用首轮
+> harness 与五段式；跑法/登记见套件 README。环境同首轮（Docker node:22-bookworm-slim
+> ＋--init＋NET_ADMIN＋16m tmpfs）。红线兑现不变：注入只落限额 tmpfs/自起子进程/
+> 进程内 stub 桥（云桥面零出网零接触生产桥，CCR_CLOUD_URL 显式指向 127.0.0.1 stub）。
+
+## 二轮总览
+
+| # | 注入类 | 二轮判定 | 一句话结论 |
+|---|---|---|---|
+| ⑤ | dispatch-queue 盘满 | **部分恢复（梯内恢复 ✓／梯尽重启丢单）** | ACK 恒 queued 受理（内存权威）＋退避梯 1s/4s/16s×3 高噪在案；梯内释放→重试补写绿证，梯尽后重启丢单红证（仅日志留痕）——W-RESTARTDESIGN ⑥ 实测闭环 |
+| ⑥ | 本地假云桥全链 | **恢复 ✓（多故障形态）** | 断连/停听/黑洞/miss/延迟五钮全过：降级面 LAN 零受累＋probe 快路径唤醒（DEV-205）＋断窗 seq 补账（全量/增量）＋miss×3 park→hello unpark＋黑洞走 #146 应用层判死（协议 pong 骗不过） |
+| ⑦ | 10min 心跳全程 | **设计符合 ✓** | 加速时钟口径（tick 400ms×LIMIT 20≡10min 窗）＋真节律锚：17+ 轮不早杀→第 21 拍 terminate(1006)；12 轮处解冻原地复活（miss 归零＋功能完好）——#85 两态承诺实证 |
+
+二轮计数：dqfull 27 ok/0 red（~11s）；cloudb 24 ok/0 red（~33s）；heartbeat
+14 ok/0 red（~86s，含 65s 真节律锚腿）。
+
+## ⑤ dispatch-queue 盘满（chaos-dqfull）
+
+- **注入**：编制触顶编排——stall 形态真 worker（fake-cli 只回 assistant 不回
+  result=恒 WORKING 占席）逐笔派到全局并发帽（CCR_WORKER_CONCURRENCY_CAP=3）满，
+  末笔走「排队不拒收」分支打穿 `<orgDir>/dispatch-queue.json`；ORG 落 16MB 限额
+  tmpfs 逐级榨干至 ENOSPC，DATA 留正常盘（面隔离对照）。
+- **行为基线**：
+  - 满盘窗撞帽派单 **ACK 仍 queued:true seats-busy**（session-manager 全局帽
+    排队分支无视落盘结果——内存权威受理，服务不拒单）；
+  - 退避梯实测：第 1 次写穿失败 warn（1s 后重试）→ 第 2 次（4s）→ 第 3 次
+    **error 高噪「写穿失败 x3…重启将丢」**（dispatch-queue.ts W-RESTARTDESIGN ⑥
+    的原子写+指数退避——静默弱化不可再现面在案）；
+  - 盘上恒旧态：满窗入队单不落 dispatch-queue.json（内存/盘面分叉红证）；
+  - 服务连续性：relay 不崩、WS PONG 照答、普通会话照常建/收口；
+  - **面隔离红证**：同窗 events.ndjson＋chain-audit.jsonl（DATA，正常盘）照写
+    ——org 满 ≠ data 满 的落盘拓扑实测；
+  - **梯尽重启丢单红证**：x3 后无 timer，释放空间也无人补写 → kill+重启 →
+    满盘窗 ACK 收下的 queued 单**蒸发**（仅 x3 error 日志留痕）；对照：健康盘期
+    排队单跨重启 reloadDispatchQueue 重载在队（持久化链完好）——丢单/持久化
+    成对可见；
+  - **梯内恢复绿证**：首退避拍（1s）内释放 → 重试定时器携最新 items 补写成功
+    （无新派单、文件即含该单）且不触发 x3（dqRetry 复位清梯）。
+- **首轮基线新知（帽口算术）**：**Leader 驻留席恒占 1 个并发帽**——空 prompt 的
+  parked 形态（#49）=WORKING+agent 在即计入 activeManagedCount；低帽部署时有效
+  worker 帽 = cap−1（编排类场景须预留）。
+- **锚点**：`src/dispatch-queue.ts:42-70`（saveDispatchQueue 梯）、
+  `src/session-manager.ts:11301-11344`（全局帽排队分支）、`:13149-13192`
+  （编制帽排队分支同语义）。
+
+## ⑥ 本地假云桥全链（chaos-cloudb）
+
+- **注入**：进程内 **stub 假桥**（协议同形 cloud-bridge：/cloud?token=&dev= 升级＋
+  {to,data} 不透明转发＋{t:hb}→{t:hb_ack} 回显＋ROUTE_MISS 回发），故障五钮：
+  terminateAll（部署踢连接）/down（停听=TCP refused，退避爬档面）/blackhole
+  （**协议层 ping/pong 照答、应用帧全吞**——「CF edge 活着、源站死了」的 #146
+  事故原型）/miss（一切定向帧回 ROUTE_MISS）/delayMs（可控延迟）。手机腿=
+  FakePhone（tweetnacl 密封，`src/e2e.js` 同源 seal/unseal），配对经 LAN
+  COMMAND_PAIR_START（ack 帧顶层 cloud 字段携 relay_dev/pubkey）。
+- **行为基线**：
+  - **断连降级**：桥硬掐→relay「bridge disconnected＋退避重试」不崩不退；断窗内
+    LAN 面 PING/PONG 照答、会话照常建/收口——云桥死≠relay 死；
+  - **退避爬档＋probe 快路径**：down 窗烧完 1/2/4s 三拍（退避到 8s 档）→恢复
+    监听→「bridge probe ok … reconnecting early (backoff 8000ms skipped)」→
+    ~0.1s 重连——DEV-205 语义实证（本场景收紧 CCR_CLOUD_PROBE_MS=250：缺省 1s
+    探测拍与退避拍**同瞬相撞时 retry timer 恒先注册恒先跑**，probe 链被 connect()
+    的 stopProbe 掐死——快路径只在拍间有缝隙时取胜，记录性口径）；
+  - **补账链（断窗事件不丢）**：断窗内建的会话在桥恢复后手机 hello last_seq=0 →
+    SNAPSHOT 全量含断窗会话；hello last_seq=N → 增量 replay 补投断窗 DONE 帧
+    （seq 缺口 5→41 闭合）——bus seq 缓冲补账两态 ✓；恢复链无新事件时只发
+    SESSIONS_RECONCILE 对账尾帧（合法形态，勿误判丢帧）；
+  - **miss→park→unpark**：桥路由烂（miss 钮）→下行全 miss→「route miss mark
+    inactive」→连续三振「device parked early (miss x3)」（per-device 隔离不换桥）
+    →恢复后 hello「device unparked on hello」＋推送恢复；
+  - **黑洞判死分诊**：协议 pong 照答骗不过应用层探活——「app heartbeat dead
+    (3x hb unacked), terminating」触发，协议层 pong-miss 分支零触发（两探活
+    各司其职，#146 红证）；解除后重连复活、手机链路完好；
+  - **延迟容忍**：1200ms 注入下 ping/pong 往返 2.4s 仍达（不丢）。
+- **锚点**：`src/cloud-client.ts:431-555`（connect/close/退避）、`:588-645`
+  （DEV-205 probe 链）、`:657-700`（双探活）、`:1085-1155`（ROUTE_MISS/park）、
+  `:884-1028`（resumePhone 补账）。
+- **findings（二轮产出）**：
+
+| id | 级 | 内容 | 建议落点 |
+|---|---|---|---|
+| CHAOS-CB1 | P3 | SNAPSHOT 首帧偶发 ~15s+ 延迟（容器内三现；test-cloud #258 批注同族——SNAPSHOT 组装同步现算偶发阻塞事件循环，端上体验=云通道恢复后首帧卡十秒级） | SNAPSHOT 组装异步化/热缓存（既有备案族，非阻塞） |
+| CHAOS-Q1 | P2 | dispatch-queue 满盘窗「ACK queued:true＋内存续命」与梯尽重启丢单的组合：端上已感知「已排队」，重启后单没了仅日志留痕（感知/事实分叉面） | enqueueCap ACK 附落盘失败标记（端上提示「排队未持久化」）或 x3 error 时通知账记一行；非阻塞改造 |
+| CHAOS-Q2 | P3 | 满盘窗两账韧性不对称：队列文件有退避梯、台账 ndjson（appendDispatch）写失败无重试——重启后 drain 重放写新行可收敛，但 queued 历史行缺席（记录性） | 台账追加失败与队列同梯重试，或接受现状（收敛语义已在） |
+
+## ⑦ 10min 心跳容忍窗全程（chaos-heartbeat）
+
+- **注入口径（与首轮 N1 互补）**：不砍网——客户端 `new WebSocket(url,
+  {autoPong:false})` 压掉协议层自动 pong，模拟「App 冻结/后台停摆」（OS 活、TCP
+  活、事件循环死——#85 注释里 doze 原型）；N1 是网络黑洞路径，本轮是端上冻结路径。
+- **加速时钟口径（注明）**：随本轮把 ws-server 的 HEARTBEAT_MS/MISS_LIMIT env 化
+  （`CCR_WS_HEARTBEAT_MS`/`CCR_WS_HEARTBEAT_MISS_LIMIT`，缺省 30s×20 不变——
+  cloud-client pongMissLimit 同款「纯函数导出供测试直测」先例）。压缩的**只有
+  tick 间隔**（30s→400ms，75×）：miss 计数、判死阈值（LIMIT=20）、terminate
+  行为逐字同源——烧穿 8.2s ≡ 10min 窗全程。另配**真节律锚**：缺省 30s 拍下静默
+  腿 65s（2 轮）不杀，把压缩结果钉回真实节奏。
+- **行为基线**：
+  - 静默腿 17+ 轮不被早杀（容忍窗宽度红证）→ **第 21 拍 terminate 烧穿**（t+8.2s，
+    21×400ms 档）——「20 轮容忍尽」的全程行为在案；
+  - terminate 形态=close code **1006**（硬掐 TCP 无 close 帧——冻结端无从感知，
+    正是 #85「踢人是卫生动作、恢复靠客户端自身探测」的设计语境本体）；
+  - **中途解冻原地复活**：第 12 轮恢复 pong（_autoPong 动态翻回）→ miss 归零、
+    跨过烧穿线仍活、应用层 PING/PONG 功能完好——「停摆 <10min 解冻即复活」
+    承诺实证；
+  - 对照腿全程存活（同窗互不外溢）；烧穿腿重连即得 SNAPSHOT（清场不毒化）。
+- **锚点**：`src/ws-server.ts` 心跳 sweep（wsHeartbeatMs/wsHeartbeatMissLimit——
+  本轮 env 化口，缺省行为零变化）＋ `:1820-1823`（pong→isAlive）。
+
+## 二轮遗留（三轮候选）
+
+- probe 快路径拍撞（CHAOS-CB1 邻面）：CCR_CLOUD_PROBE_MS 缺省 1s 与退避 1/2s 档
+  同瞬时恒输给 retry timer（注册序）——可做「probe 拍相位错开」微改或接受口径。
+- dispatch-queue 满盘窗的**编制帽排队分支**（enqueueCapDispatch）与全局帽分支
+  行为同语义，本轮烧的是全局帽面（同一条 saveDispatchQueue 梯）；组帽面留三轮
+  对象化（需建组+headcount_cap 编排）。
+- 手机端退避表（expo-app）仍留端上线（首轮备案原样）。

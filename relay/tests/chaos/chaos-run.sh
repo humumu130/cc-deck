@@ -22,7 +22,7 @@ REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 IMAGE="cc-deck-chaos:latest"
 SCENARIOS=("${@:-}")
 if [ ${#SCENARIOS[@]} -eq 0 ] || [ -z "${SCENARIOS[0]}" ]; then
-  SCENARIOS=(kill9 netcut diskfull config)
+  SCENARIOS=(kill9 netcut diskfull config dqfull cloudb heartbeat)
 fi
 
 # Windows（Git Bash）面：docker CLI 要 C:/ 型路径——cygpath -m 转 mixed 形；
