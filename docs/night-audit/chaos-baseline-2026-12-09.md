@@ -18,7 +18,7 @@
 | ① | 杀进程中途（agent/relay） | **恢复 ✓** | 双向符合设计：agent 死=翻态+放行换代；relay 死=陈锁接管+孪生守卫拦孤儿 resume，孤儿清场后闭环（PR #392 语义实证） |
 | ② | 断网/半开 | **恢复 ✓（含设计性容忍）** | 半开 65s 原地复活零重连；黑断恢复即 SNAPSHOT；黑洞期消息延迟送达（实测 40.5s，TCP 重传退避形态）不丢 |
 | ③ | 盘满 | **部分恢复** | 在线服务连续性 ✓＋释放后零重启自愈 ✓；但追加写静默弱化（广播到而落不下、释放后不回补）＋满盘启动 fail-fast（冷/热双面） |
-| ④ | 配置损坏 | **大分恢复 ✓＋1 个 fail-open** | 锁/事件流/队列/粘滞位四损坏面全部安全回落；**token 截断为空=鉴权 fail-open（C1，P1 finding）** |
+| ④ | 配置损坏 | **大分恢复 ✓＋1 个 fail-open** | 锁/事件流/队列/粘滞位四损坏面全部安全回落；**token 截断为空=鉴权 fail-open（C1，P1 finding；已修 #414，2026-12-10——空值重生成＋启动非空闸，C1 断言转绿）** |
 
 首轮计数：kill9 28 ok/0 red；netcut 18 ok/0 red；diskfull 16 ok/0 red；config
 16 ok/2 red（两红=C1 finding 故意钉红，修复即绿）。
@@ -123,7 +123,7 @@ W-RESTARTDESIGN ⑥ 收编为原子写+指数退避（本场景不重复验证�
 
 | id | 级 | 内容 | 建议落点 |
 |---|---|---|---|
-| CHAOS-C1 | **P1** | **token 文件截断为空=鉴权 fail-open**（HTTP+WS 无凭据放行）。触发链：盘满/截断把 `data/token` 打空 → `loadConfig` 吃 "" → `?? ""` 比较空对空。真实威胁面：LAN 内任意设备无凭据全权（会话/命令/配置读写） | `loadConfig`：token 文件存在但 trim 后为空 → 视为损坏，重生成并打高危日志（或拒启动）；两比较面（ws upgrade/http）叠空值拒判 |
+| CHAOS-C1 | **P1** | **token 文件截断为空=鉴权 fail-open**（HTTP+WS 无凭据放行）。触发链：盘满/截断把 `data/token` 打空 → `loadConfig` 吃 "" → `?? ""` 比较空对空。真实威胁面：LAN 内任意设备无凭据全权（会话/命令/配置读写）。**已修（#414，2026-12-10）**：loadConfig 空/截断重生成（token+bridge-token 双面）＋index 启动非空 fail-closed 闸；C1 红绿证=未修 17ok/5red → 修后 23ok/0red（容器双跑），test:chaos-config 迁 watch 层 | `loadConfig`：token 文件存在但 trim 后为空 → 视为损坏，重生成并打高危日志（或拒启动）；两比较面（ws upgrade/http）叠空值拒判 |
 | CHAOS-D1 | P2 | events.ndjson 盘满静默丢失不可逆（广播到而落不下、释放不回补）——重启回放缺口，手机/网页「历史少了」的根因族 | 二轮议题：落盘失败计数器＋恢复后补写标记帧（端上可提示「此窗历史缺失」）；非阻塞改造 |
 | CHAOS-D2 | P3 | 满盘热启 fail-fast：存量 token 也起不来（启动种子写无吞面） | 启动关键路径写失败降级为无种子启动（种子是增强不是门槛——同 relay.lock 先例） |
 | CHAOS-C3 | P3 | events 尾行截断+新追加=拼行，二次重启窗内帧全丢（双重启放大） | appendLine 前若末字节非 \n 先补换行（或截残行）——一处小改 |

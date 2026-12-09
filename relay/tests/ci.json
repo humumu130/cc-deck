@@ -216,10 +216,10 @@
     "test:chaos-kill9": "chaos 线（2026-12-09 首轮）：杀进程中途注入——真子进程面（tsx wrapper+lock pid 两层）需容器/Linux 直跑；红绿证=事务中途双证（cli_pid 帧+stall 台账）。跑法：bash relay/tests/chaos/chaos-run.sh 或容器内单跑；不进 CI 矩阵（chaos.yml 可选档）",
     "test:chaos-netcut": "chaos 线：断网/半开注入——需 iptables+NET_ADMIN 容器面（lo 四元组/端口 DROP），CI 矩阵平面无能力；能力缺位整套红跳过不假绿",
     "test:chaos-diskfull": "chaos 线：盘满注入——需 CHAOS_FULL_DIR 指向 size 限额 tmpfs（红线：绝不写真写满宿主盘），容器 runner（--tmpfs /chaos-fs:size=16m）供给；缺位红跳过",
-    "test:chaos-config": "chaos 线：配置损坏注入——含 C1 鉴权 fail-open 红基线（空 token 文件=无凭据放行，HTTP+WS 双面，修复前恒红；定罪详情 docs/night-audit/chaos-baseline-2026-12-09.md §C1）",
     "test:chaos-all": "chaos 线宿主驱动：docker build（deps 烤层）+ run 全四场景——依赖 Docker/NET_ADMIN/16m tmpfs，本地与 chaos.yml 可选档共用入口"
   },
   "watch": {
+    "test:chaos-config": "#414 迁出（2026-12-10）｜族：chaos/配置损坏｜处置：C1 鉴权 fail-open 红基线已修——loadConfig 对空/截断 token（含 bridge-token）重生成＋index.ts 启动非空 fail-closed 闸；红绿证=容器双跑（未修 17ok/5red → 修后 23ok/0red）｜注：裸 Linux/容器口径跑（chaos-run.sh config，无特权面）；套件含 C2-C5 配置损坏回归面｜出处 docs/night-audit/chaos-baseline-2026-12-09.md §C1＋issue #414",
     "test:ws": "DEV-41 迁出（#174，2026-11-28 回填）｜族：会话/活流｜处置：有意变更未跟测——SQLITE-FLIP 缺省档渗入（本键钉 json 沙盒五键）｜注：需真 CLI 键，仅本地 sweep 可跑｜出处 docs/night-audit/red-baseline-verdicts-2026-11-28.md 丙族处置总账",
     "test:xmsg-e2e": "DEV-41 迁出（#174，2026-11-28 回填）｜族：跨端注入｜处置：有意变更未跟测——W-PMSEAT 值守任命卡化（claim+approve 新流）｜出处同上",
     "test:005-cloud": "DEV-41 迁出（#174，2026-11-28 回填）｜族：跨端注入/云｜处置：有意变更未跟测——SQLITE-FLIP 缺省档渗入（钉 json 沙盒）｜出处同上",

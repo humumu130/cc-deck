@@ -25,7 +25,9 @@ CHAOS_FULL_DIR=/path/to/limited/tmpfs npm run test:chaos-diskfull
 ```
 
 CI 可选档：`.github/workflows/chaos.yml`（workflow_dispatch 手动触发，不进必跑
-矩阵——relay.yml 零增量）。键登记在 `relay/tests/ci.json` **quarantine** 层。
+矩阵——relay.yml 零增量）。键登记在 `relay/tests/ci.json` **quarantine** 层；例外
+`test:chaos-config`（C1 修复后 2026-12-10 迁 **watch** 层——本地/容器盯守腿，
+sweep:watch 或 `chaos-run.sh config` 跑）。
 
 ## 四类注入
 
@@ -34,7 +36,7 @@ CI 可选档：`.github/workflows/chaos.yml`（workflow_dispatch 手动触发，
 | ① 杀进程中途 | `chaos-kill9.ts` | K1: agent 子进程 stall 挂起中 `kill -9`；K2: relay 本体 `kill -9`（agent 留活=孤儿） | K1: pid 死透面 resume 放行、换代不叠实例；K2: 陈锁接管(#37)+孪生守卫拦孤儿活期间 resume（PR #392 语义）+孤儿清场后放行 |
 | ② 断网/半开 | `chaos-netcut.ts` | N1: 四元组 silent DROP（半开，65s>2 心跳轮）；N2: 端口级 DROP（黑断） | N1: 对照腿不受外溢、relay 不 terminate、摘规则原地复活+黑洞期消息延迟送达；N2: 新连接超时（非快失败）+恢复即 SNAPSHOT |
 | ③ 盘满 | `chaos-diskfull.ts` | 16MB tmpfs 逐级榨干至 ENOSPC（**只写限额挂载，绝不碰宿主盘**——硬红线） | 服务连续性（广播照发/PONG 到）+追加写跨尾页冻结（静默丢失红证）+释放自愈（零重启）+满盘冷启/热启 fail-fast 面 |
-| ④ 配置损坏 | `chaos-config.ts` | C1 空 token / C2 垃圾锁 / C3 events 尾行截断 / C4 坏 JSON 队列 / C5 垃圾 last-cwd | 损坏不炸启动、完好前缀重建、污染不透传；**C1 为红基线 finding（鉴权 fail-open，修复前恒红）** |
+| ④ 配置损坏 | `chaos-config.ts` | C1 空 token / C2 垃圾锁 / C3 events 尾行截断 / C4 坏 JSON 队列 / C5 垃圾 last-cwd | 损坏不炸启动、完好前缀重建、污染不透传；**C1 已修（#414：loadConfig 空/截断 token 重生成＋启动非空 fail-closed 闸）——现为回归绿面（ci.json watch 层）** |
 
 ## 构件
 

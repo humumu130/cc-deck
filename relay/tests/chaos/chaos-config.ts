@@ -2,10 +2,12 @@
 //
 // 场景→注入→观察→恢复验证→红绿证（全部「损坏后冷启」形态——kill -9/断电/盘满的
 // 次生损伤面）：
-//   C1 token 文件截断为空：loadConfig 读面 trim("") → cfg.token=""——鉴权比较面
-//     （url.searchParams.get("token") ?? ""）对「无 token 的请求」返回 ""，空对空
-//     **相等=放行**。断言按期望态写（应 401/拒握手）：现状若放行＝【finding】红
-//     （鉴权 fail-open，P1 级），修后自然转绿。
+//   C1 token 文件截断为空：#414 修复前 loadConfig 读面 trim("") → cfg.token=""——
+//     鉴权比较面（url.searchParams.get("token") ?? ""）对「无 token 的请求」返回
+//     ""，空对空**相等=放行**（fail-open，P1 级红基线）。修复后 loadConfig 对空值
+//     重生成（index.ts 另叠非空 fail-closed 闸）：断言=无凭据请求被拒（HTTP 401＋
+//     WS 拒握手）**且服务可用**（重生成 token 走正规信道可达）＋机制面（文件已重
+//     生成＋高危日志在案）。
 //   C2 relay.lock 垃圾内容（非数字）：Number→NaN→跳过验活→接管重写。安全回落 ✓。
 //   C3 events.ndjson 尾行截断（kill -9 追加中断形态）：损坏行跳过（loadEvents
 //     try/catch）+ 完好前缀重建会话 ✓；但截断后新追加接在残行尾上→拼行→**下次**
@@ -22,7 +24,7 @@ import http from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConsoleClient, Recorder, freshBase, lockPidOf, pickPort, readEvents, startRelay, wait, waitRelayReady } from "./chaos-harness.js";
+import { ConsoleClient, Recorder, freshBase, lockPidOf, pickPort, probeRelay, readEvents, startRelay, wait, waitRelayReady } from "./chaos-harness.js";
 
 const rec = new Recorder();
 const REPORT_DIR = process.env.CHAOS_REPORT_DIR ?? join(tmpdir(), "chaos-reports");
@@ -36,6 +38,20 @@ function bareProbe(port: number, path: string, timeoutMs = 2000): Promise<number
   });
 }
 
+/** 轮询裸探至口可达（首拍非 null 状态码即返；超时返最后拍）——C1 ready 判定。
+ * 不能用 waitRelayReady（spec.token="" 探 ok）：修复后空 token 探针=401，会被误判
+ * 「未就绪」；HTTP 口在听（200 或 401 任一）即为 boot 成功，401 反而是 C1.1 的证。 */
+async function waitPortUp(port: number, path: string, ms = 20_000): Promise<number | null> {
+  const end = Date.now() + ms;
+  let last: number | null = null;
+  while (Date.now() < end) {
+    last = await bareProbe(port, path, 1500);
+    if (last !== null) return last;
+    await wait(100);
+  }
+  return last;
+}
+
 async function bootAndReady(spec: ReturnType<typeof freshSpec>, label: string, ms = 20_000) {
   const relay = await startRelay(spec, { label });
   const ready = await waitRelayReady(spec, ms);
@@ -47,25 +63,21 @@ function freshSpec(base: string, port: number, token: string) {
 }
 
 async function main(): Promise<number> {
-  // ---------------- C1 token 截断为空（鉴权 fail-open 面） ----------------
+  // ---------------- C1 token 截断为空（#414：空值重生成，fail-closed） ----------------
   {
-    rec.section_("C1 token 文件截断为空");
+    rec.section_("C1 token 文件截断为空（#414 修复面）");
     const base = freshBase("cfg1");
     const port = pickPort();
     const spec = freshSpec(base, port, "");
     writeFileSync(join(base, "data", "token"), ""); // 截断为空（不删——删=首启重生成，空=读面吃 ""）
-    const { relay, ready } = await bootAndReady(spec, "c1-relay");
-    // 注：CCR_TOKEN 不设（startRelay 的 extraEnv 面过滤 undefined）→ loadConfig 读空文件
-    const relay2 = relay; // 语义命名
-    const status = ready ? await bareProbe(port, "/api/relay-name") : null;
-    if (ready && status === 401) {
-      rec.ok("C1.1 空 token 拒未鉴权 HTTP（fail-closed 期望态达成）");
-    } else if (ready) {
-      rec.fail("C1.1 空 token 应拒未鉴权 HTTP（期望 401）", `【finding·P1】现状=${status}（200=无凭据放行——鉴权 fail-open，修复建议：token 为空时拒绝启动或强制重生成）`);
-    } else {
-      rec.fail("C1.1 空 token relay 未就绪（探针不可达）", "boot 失败形态另记");
-    }
-    if (ready) {
+    // 注：CCR_TOKEN 由 startRelay 原样透传为空串（loadConfig 的 env 分支要求
+    // length>=8，空串落到文件分支）→ 读空文件
+    const relay = await startRelay(spec, { label: "c1-relay" });
+    const firstStatus = await waitPortUp(port, "/api/relay-name", 20_000);
+    rec.assert(firstStatus !== null, "C1.0 relay HTTP 口可达（boot 成功）", `首拍=${firstStatus}`);
+    if (firstStatus !== null) {
+      rec.assert(firstStatus === 401, "C1.1 空 token 拒未鉴权 HTTP（fail-closed）",
+        `现状=${firstStatus}（200=无凭据放行——fail-open 回归，#414 修复失效形态）`);
       // WS 握手面同判：无 token 参数连 /ws
       let wsAccepted = false;
       try {
@@ -73,10 +85,28 @@ async function main(): Promise<number> {
         wsAccepted = true;
         await c.close();
       } catch { wsAccepted = false; }
-      if (wsAccepted) rec.fail("C1.2 空 token 应拒未鉴权 WS 握手", "【finding·P1】现状=upgrade 放行（与 C1.1 同根：?? \"\" 对空相等）");
-      else rec.ok("C1.2 空 token 拒未鉴权 WS 握手（fail-closed）");
+      rec.assert(!wsAccepted, "C1.2 空 token 拒未鉴权 WS 握手（fail-closed）", wsAccepted ? "upgrade 放行——与 C1.1 同根回归" : "");
+      // 机制面：loadConfig 对空文件重生成（listen 前完成，此刻读文件即新值）
+      const regen = readFileSync(join(base, "data", "token"), "utf-8").trim();
+      rec.assert(!!regen, "C1.3 空 token 文件被重生成（#414 机制面）", regen ? `新值长度=${regen.length}` : "仍为空——fail-open 根因在位");
+      const logHit = await relay.waitForLog(/data\/token 为空/, 5000);
+      rec.assert(!!logHit, "C1.3b 重生成高危日志在案", logHit ? logHit.trim().slice(0, 80) : "未见重生成日志");
+      // 服务可用面：重生成 token 走正规信道（拒绝无凭据 ≠ 拒所有人）
+      if (regen) {
+        const probe = await probeRelay(port, regen);
+        rec.assert(probe === "ok", "C1.4 重生成 token 过 HTTP 鉴权（服务可用）", `probe=${probe}`);
+        let snapOk = false;
+        try {
+          const c = await ConsoleClient.connect(port, regen, { name: "c1-authed" });
+          snapOk = !!(await c.waitEnv((e) => e.type === "SNAPSHOT", 8000));
+          await c.close();
+        } catch { snapOk = false; }
+        rec.assert(snapOk, "C1.4b 重生成 token WS 正规握手可达（SNAPSHOT 到帧）");
+      } else {
+        rec.fail("C1.4 重生成 token 可用性不可证（token 未重生成）", "机制面红——见 C1.3");
+      }
     }
-    relay2.kill9();
+    relay.kill9();
     rmSync(base, { recursive: true, force: true });
   }
 
