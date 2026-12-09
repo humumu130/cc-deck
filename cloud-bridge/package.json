@@ -9,12 +9,12 @@
     "test:alert": "tsx scripts/test-alert.ts"
   },
   "dependencies": {
-    "tsx": "latest",
-    "ws": "latest"
+    "tsx": "^4.23.15",
+    "ws": "^8.21.3"
   },
   "devDependencies": {
-    "@types/node": "latest",
-    "@types/ws": "latest",
-    "typescript": "latest"
+    "@types/node": "^26.2.0",
+    "@types/ws": "^8.18.1",
+    "typescript": "^7.0.2"
   }
 }

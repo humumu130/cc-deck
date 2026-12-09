@@ -345,18 +345,18 @@
     "test:cmode-batch2": "../scripts/cc-bare.sh tsx tests/test-cmode-batch2.ts",
     "test:m-observ": "../scripts/cc-bare.sh tsx tests/test-m-observ.ts"  },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "latest",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.241",
     "better-sqlite3": "^11.10.0",
     "bonjour-service": "^1.4.4",
     "qrcode-terminal": "^0.12.0",
     "tweetnacl": "^1.0.3",
-    "ws": "latest"
+    "ws": "^8.21.3"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "latest",
-    "@types/ws": "latest",
-    "tsx": "latest",
-    "typescript": "latest"
+    "@types/node": "^26.2.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
   }
 }
