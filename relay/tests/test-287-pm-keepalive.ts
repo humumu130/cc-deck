@@ -65,8 +65,10 @@ console.log("#287 面板待命态（web-console 源码锚）");
 // 桌面=myCardItem 闸口（status!=="working"），移动=stTag 闸口（!=="WORKING"）
 ok(ssd.includes("pmStandby: session.pm_standby === true && status !== \"working\"") && ssd.includes("值守 PM 常驻待命"),
   "P1 桌面卡：myCardItem 透传 + r2 行「待命」tag + 非 working 闸（替代 DONE 假死——活跃/待命连续态对齐 #276；干活期不误标）");
-ok(mj.includes('(s.pm_standby && s.status !== "WORKING") ? ["待命", "waiting"]'),
-  "P2 移动卡：stTag 待命二态 + 非 WORKING 闸（waiting 色系；干活期不误标）");
+// P2 锚随刷（issue #388，2026-12-09 出隔离批）：DEV-40 T4 词表 S2（324f477a，PR #169）合法改形
+// waiting→st-standby 灰胶囊（旧 waiting 类无定义恒落中性底），隔离期唯一红即此锚漂移。
+ok(mj.includes('(s.pm_standby && s.status !== "WORKING") ? ["待命", "st-standby"]'),
+  "P2 移动卡：stTag 待命二态 + 非 WORKING 闸（DEV-40 词表 S2：st-standby 灰胶囊；干活期不误标）");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

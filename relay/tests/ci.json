@@ -125,6 +125,7 @@
     "test:272-source-name",
     "test:280-conn-page",
     "test:289-detail-keepalive",
+    "test:287-pm-keepalive",
     "test:permerr",
     "test:seatgate",
     "test:transition",
@@ -208,7 +209,6 @@
   ],
   "quarantine": {
     "test:retired-live": "时限性·长周期设计态｜依赖 30min 巡检周期的真 relay 观测件（1200s 预算仍心跳等待；矩阵本不含）｜出处 docs/night-audit/red-baseline-verdicts-2026-11-28.md §戊",
-    "test:287-pm-keepalive": "锚漂移｜P2 移动卡 stTag 锚期望 [\"待命\", \"waiting\"]，DEV-40 T4 词表 S2 合法改形为 [\"待命\", \"st-standby\"]（灰胶囊）锚未随刷；21/22 过，唯一红=P2｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §四",
     "test:seatlive": "行为红·席位保活语义演进未跟测｜A/B 组 6 断言红（between-turns 守位/turn-gap 审计/pid 回写/补水自愈——1106 后语义演进），F 组组合链全绿；25/31｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §四",
     "test:headcount": "行为红·排队接续语义演进未跟测｜队列排空（实际 1）＋第二排队单接续（实际 queued）2 断言红；60/62｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §四",
     "test:clidead": "断链红·DEV-44 产物出 git｜T1-T6b 全绿后 readFileSync cc-plugins/plugins/cc-deck/scripts/hook.mjs ENOENT——DEV-44（3c365e2d）产物出 git 后新检出无此件，旧机残构建掩红｜出处 docs/night-audit/ci-key-audit-2026-11-28.md §四"
