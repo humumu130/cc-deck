@@ -49,3 +49,36 @@
 
 - 扫描脚本为一次性件（未入库）；引号路径映射的已知局限：同 basename 异目录模块会互串（本批两模块名唯一，不受影响）。
 - 复扫命令口径：`grep -rl "<module-name>" relay/tests/test-*.ts` 粗筛＋引号内路径精确匹配精筛＋边界件实读。
+
+## 7. 批二（2026-12-10，覆盖批二·§2 下批候选三模块独立单测化）
+
+对象＝§2 遗留候选前三位：quota-watch / watch-feed / commands/*。逐模块真实现全测试面核查（防误报）后补独立单测，落件三件＋matrix 三键（202 键/地板 160）。
+
+### 7.1 原覆盖真实态（核查结论）
+
+- **quota-watch（352 行）**：test-quota（38 断言）厚在模块周期行为——告警三态/onset-only/跨窗口重武装/降级护栏（I1-I6）/阈值配置（H1-H4）/start 幂等。**未触面**：readCurrentProvider 档案链与 resolveKeychainToken（生产数据源入口，全仓零行为执行——既有件全走 readProvider 注入缝）、CCR_QUOTA_API_BASE override 与 z.ai/bigmodel host 派生、GLM/DeepSeek 错误矩阵（HTTP 500/无套餐/clampPct/非数值/unit3 缺席回落）、abort→「查询超时」分类（仅「连不上」被测）、cycleOnce 无档案/无 API 零采集边路、**cloudPush 云桥直推腿（DEV-43，零覆盖）**、CCR_QUOTA_MS 档位。
+- **watch-feed（451 行）**：test-watchagent（①~⑪）＋test-sqlitefix C 厚在主投递链/确认卡端到端/CLI 面/定时器生命周期。**未触面**：REPORT_LINE_KEEP 词族矩阵（BREAKER-RETRY/CONVERGE/ALERT-NO-TARGET 三词族零直测＋ALERTED 词边界负例）、三锚水位之③全滚动兜底（lastTs 严格新过滤——②部分滚动有测③无）、水位档读侧坏值过滤（loadState 三桶校验）、deliverDefault 缺省投递出口（既有件全走 deliver 注入缝）、全失败 hold 重投、readPatrolConfig 坏档回缺省、applyPatrolOverride 写失败路、start() 档位三态选择。
+- **commands/*（八件 2414 行）**：mixin 工厂（createXxxCommands(mgr)）此前仅经真 SessionManager 集成驱动（w1b/m12/dispatch/bridge/cloud/xmsg-e2e 等），胶水层（ACK 形状/校验序/forbidden 直通）无隔离单测；随迁纯助手 peerKind/sanitizeImages/sanitizeFiles/isManagedMode 零直接单测；**COMMAND_CLOUD_INFO 全仓零覆盖**（任何测试件未出现该命令字）。
+
+### 7.2 新件清单
+
+| 新件 | 键（matrix） | 断言 | 覆盖面 |
+|---|---|---|---|
+| tests/test-quota-units.ts | `test:quota-units` | 37 | §A readCurrentProvider 七路＋resolveKeychainToken（homedir 沙盒＝env 先设再动态 import，先例 test-boot-env；前置断言锚定防读真家目录）；§B host 派生/override/错误矩阵；§C 无档案·无 API 零采集零帧＋abort 分类；§D 档位＋35s 相位＋CCR_QUOTA_MS=0 现行为锁；§E cloudPush 五断言 |
+| tests/test-watchfeed-units.ts | `test:watchfeed-units` | 30 | §A 词族矩阵；§B 全滚动兜底＋同秒尾行已知局限锁；§C 水位档三桶坏值过滤；§D deliverDefault 双通道＋hold 重投＋桥缺席；§E config store 双路；§F 档位三态＋40s 相位 |
+| tests/test-commands-units.ts | `test:commands-units` | 118 | §A 四纯助手矩阵；§B misc 胶水（PERM 翻译/EXT 族/TODO_HIDE）；§C session 胶水（CREATE 校验序/MODEL/DELETE 幂等/RENAME 落盘/ANSWER/STOP）；§D pairing（peerKind＋四命令）；§E cloud（CLOUD_INFO 首测＋IMPORT_PUSH 校验链）；§F notify/engine；§G board（forbidden 直通＋杂命令）；§H xmsg op 面 |
+
+- 三件自包含（fake mgr＋mkdtemp＋fetch/URL 捕获桩，零口零 spawn 零网络），单件 0.6/0.8/1.7s；`check-ci-layers`（含 --base origin/dev 三向出层）过。
+- 单测口径说明：mixin 以最小 fake mgr 直挂工厂——隔离 SessionManager 只测命令层胶水；action=start/verify（拉 tmux）与 role_default 预置降级（engine-catalog 环境依赖）不在此面，由 test-engine-login/test-75w 等既有件承接。
+
+### 7.3 红绿证（变异针，改实现→红→还原→绿）
+
+1. quota-watch：删 readCurrentProvider 的 `if (!baseUrl || !token) return null` 守卫 → A3/A5 红（2 红）✓
+2. watch-feed：全滚动兜底过滤 `t > lastTs` 松化为 `>=` → B4/B5 红（2 红——同秒尾行被重投，证严格比较承载防轰炸）✓
+3. commands：sanitizeImages `slice(0, 4)`→`slice(0, 3)` → §A 上限断言＋§B EXT_INPUT 下发断言红（2 红）✓
+- 绿：Windows 双连跑 37+30+118 ×2；Linux node:22 容器（tar 拷贝＋容器内装依赖）同绿；`tsc --noEmit`（cloud-bridge 依赖同装）零错。
+
+### 7.4 真 bug 记档（本批不改产品码，另立单）
+
+- **bug2｜quota-watch start()「CCR_QUOTA_MS=0=关」逃生阀不可达**：`num("0", 300000)` 对 0 回缺省（`n > 0` 不满足）→ `ms <= 0` 守卫死码——显式 0 落缺省 5min 档继续采集，与注释「逃生阀（显式 0=关）」不符。低危（CCR_QUOTA=0 经 enabled 聚合闸仍可关——index.ts 装配面，只是本 env 旋钮失效）。D2 断言锁现行为（0 → 仍建 300000 档）＋注释指本节；修复后改期待零建档。
+- 行为锁备案（非新 bug）：watch-feed 同秒尾行在全滚动兜底下漏投（R1-F3② 已知局限，audit 面可见）——B4 断言锁现行为；GLM unit3 缺席时 w5 回落 src[0]（week 百分比顶进 pct5h，widget 同款兜底）——B11 锁；resolveKeychainToken 带空格的 `@keychain:bad key!` 不匹配词表原样透传——A9 锁。
