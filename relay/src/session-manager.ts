@@ -93,7 +93,7 @@ import type { DispatchEntry } from "./org.js"; /* #92 W-NOTIFY2 D：chain 时间
 import { listRouting, rateRouting, recordRoutingResult, routingFor, tagRouting } from "./routing.js";
 // P0 编制上限配套（2026-10-15）：派单排队底座（触顶全忙排队不扩编；重启不丢）——
 // 内存队列权威（this.dispatchQueueItems），本侧只用 load（boot 回灌）/save（写穿持久化）
-import { loadDispatchQueue, saveDispatchQueue, type QueuedDispatch } from "./dispatch-queue.js";
+import { loadDispatchQueue, reconcileDispatchQueueShadow, saveDispatchQueue, type QueuedDispatch } from "./dispatch-queue.js";
 import { loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, enqueueItem, transitionItem, releaseOrder, unmetDeps, nextRunAt, PLAN_FLAP_DEFAULT_MS } from "./plan-queue.js"; // v8-M3-S1 上游规划队列（文件事实源在域件——无环范式同 dispatch-queue）；r-fix 增 loadPlanQueueDetailed（坏 JSON 告警）＋unmetDeps（循环内依赖复查）；S2 增 nextRunAt（cron 下一窗投影）；r-fix2 增 PLAN_FLAP_DEFAULT_MS（flap 缺省单常量——与 executor 重 arm 下钳同源，勿两处魔数）
 // M12-6 值守喂活闭环（019 D1/D2 relay 接线半边）：leader-duty 纯函数（D18 三零边界
 // ——该文件零 import 纯函数，落盘与注入面在本侧，不回写它）
@@ -11333,7 +11333,7 @@ ${lines.join("\n")}
       this.dispatchQueueItems = input.queue_replay
         ? [item, ...this.dispatchQueueItems.filter((x) => x.dispatch_id !== dispatchId)]
         : [...this.dispatchQueueItems.filter((x) => x.dispatch_id !== dispatchId), item];
-      if (!saveDispatchQueue(this.dispatchQueueItems)) console.warn("[dispatch-queue] 全局帽排队落盘失败（内存队列有效，重启该单丢失）");
+      if (!saveDispatchQueue(this.dispatchQueueItems)) console.warn("[dispatch-queue] 全局帽排队落盘失败（内存队列有效；#427 影子副本在 dataDir，重启补账不丢）");
       const titleSeg = `【${(input.title?.trim() || input.prompt.split("\n")[0] || "无题").slice(0, 40)}】`;
       appendDispatch({ ts: Date.now(), id: dispatchId, tier: "正经立项", target: "cap-queue", status: "queued", event: "dispatch-queued", receipt: truncate(poolEmpty
         ? `${titleSeg}全局帽显示触顶（${this.activeManagedCount()}/${cap}）但真活性 worker=0（池空窗——死会话占位）——自动拉起 headless 消费者`
@@ -13173,7 +13173,7 @@ ${lines.join("\n")}
       ? [item, ...this.dispatchQueueItems.filter((x) => x.dispatch_id !== dispatchId)]
       : [...this.dispatchQueueItems.filter((x) => x.dispatch_id !== dispatchId), item];
     if (!saveDispatchQueue(this.dispatchQueueItems)) {
-      console.warn("[dispatch-queue] 排队落盘失败（内存队列有效，重启该单丢失）");
+      console.warn("[dispatch-queue] 排队落盘失败（内存队列有效；#427 影子副本在 dataDir，重启补账不丢）");
     }
     // W-DISPATCHFIX 验收①（1120 治本单）：排队真态分叉——groupHasLiveWorker 的「忙=活」
     // 是 status 口径（WORKING/WAITING 即活），status 滞留=假活（凌晨收工死透的 worker
@@ -13623,6 +13623,7 @@ ${lines.join("\n")}
   // 队列等收口联动）。boot 在 adopt 之后调（index.ts）。
   reloadDispatchQueue(): number {
     this.loadRateLimitBackoff(); // R1（B1-b）：boot 退避态回灌（风暴窗内重启不复活）
+    reconcileDispatchQueueShadow(); // #427：梯尽影子补账先于回灌——满盘窗受理单按影子修复盘面后照常回灌
     this.dispatchQueueItems = loadDispatchQueue();
     const n = this.dispatchQueueItems.length;
     if (n === 0) return 0;

@@ -148,6 +148,7 @@
     "test:dispatchbomb": "tsx tests/test-dispatchbomb.ts",
     "test:drainfix": "tsx tests/test-drainfix.ts",
     "test:dispatchfix": "tsx tests/test-dispatchfix.ts",
+    "test:dqshadow": "tsx tests/test-dqshadow.ts",
     "test:import-dispatch-lesson": "tsx tests/test-import-dispatch-lesson.ts",
     "test:import-notification": "tsx tests/test-import-notification.ts",
     "test:import-session-task": "tsx tests/test-import-session-task.ts",
