@@ -373,6 +373,15 @@ async function main() {
       {
         const { appendDispatch } = await import("../src/org.js");
         const ORG4 = mkdtempSync(join(tmpdir(), "clr2-r4-org4-")); dirs.push(ORG4);
+        // FLAKE-MATRIX 12-09 修③：本块跑在 f.cleanup() 之后（env 已还原），appendDispatch
+        // 终态归档腿解析 artifactsDir() 落缺省生产家——冷 HOME（CI/新机）首跑静默并把
+        // dispatch-runs/d-chain 写进真生产家（容器实测：r1 写入 → 同 HOME 复跑 r2 第四口闸
+        // marker 冻结为真 → 硬闸拒跑红＝order/repeat 调制 flake；CI 每 job 冷 HOME 不可见、
+        // 本地 sweep 二跑必红）。钉 CCR_ARTIFACTS_DIR 到一次性沙盒（guard 指引口径），断言零改动。
+        const ART4 = mkdtempSync(join(tmpdir(), "clr2-r4-art4-")); dirs.push(ART4);
+        const prevArt4 = process.env.CCR_ARTIFACTS_DIR;
+        process.env.CCR_ARTIFACTS_DIR = ART4;
+        try {
         appendDispatch({ ts: now - 6 * H, id: "d-chain", tier: "随手办", target: "w", status: "dispatched", session_id: "s-r4", no_pr: true } as never, ORG4);
         appendDispatch({ ts: now - 5 * H, id: "d-chain", tier: "随手办", target: "w", status: "done", session_id: "s-r4", receipt: "结果：链路｜改动文件：a" } as never, ORG4);
         const chainDone = readFileSync(join(ORG4, "dispatch-log.ndjson"), "utf8").split("\n").filter((l) => l.includes('"status":"done"')).map((l) => JSON.parse(l) as { no_pr?: boolean })[0];
@@ -381,6 +390,7 @@ async function main() {
         appendDispatch({ ts: now - 5 * H, id: "d-chain2", tier: "随手办", target: "w", status: "done", session_id: "s-r4", receipt: "结果：无标｜改动文件：a" } as never, ORG4);
         const chain2Done = readFileSync(join(ORG4, "dispatch-log.ndjson"), "utf8").split("\n").filter((l) => l.includes('"status":"done"')).map((l) => JSON.parse(l) as { no_pr?: boolean })[1];
         ok(chain2Done?.no_pr === undefined, `R4⑫b 未标单段链不造标（done 行无 no_pr 键，实 ${JSON.stringify(chain2Done?.no_pr)}）`);
+        } finally { if (prevArt4 === undefined) delete process.env.CCR_ARTIFACTS_DIR; else process.env.CCR_ARTIFACTS_DIR = prevArt4; }
       }
       // R4⑬ 打标链透传锚（payload→dispatchWorker→dispatched 行的直连环）：源码序锚
       //（直连口+编排面两组装处+两 dispatched 落值处——dispatchWorker 真函数调起需
