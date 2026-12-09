@@ -24,7 +24,10 @@
 //                                                           # 否则 exit 1——matrix→void 反向差集，
 //                                                           # DEV-55 补：DEV-38 审查 P3.3
 //                                                           # 「matrix 键被删无机械校验」缺口）
-//   --emit-matrix  附带把 matrix JSON 写入 $GITHUB_OUTPUT 的 scripts= 行（CI matrix-guard 用）
+//   --emit-matrix  附带把调度矩阵 JSON 写入 $GITHUB_OUTPUT 的 scripts= 行（CI matrix-guard
+//                  用）。P1①（ci-speed-audit 2026-12-09）起输出面=分片调度层：慢道键
+//                  （单腿原样）＋快道 shard:NN 腿——映射由 ci-shards.mjs 从本文件校验过的
+//                  matrix＋ci-durations.json 复算（键账本语义不变，分片纯调度层关切）。
 //
 // 「迁出=入 watch」语义边界（与 ci.json $comment 同口径）：
 //   - 晋 matrix 是更强的盯守，视同满足；
@@ -47,6 +50,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SLOW_THRESHOLD_S, computeShards, loadDurations, matrixEntries, verifyShards } from "./ci-shards.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CI_JSON = path.join(REPO_ROOT, "relay", "tests", "ci.json");
@@ -112,6 +116,20 @@ function structuralChecks(ci, pkgScripts) {
   // 结构向：防止手抄矩阵行回归（单源化前的旧形态）
   const yml = fs.readFileSync(RELAY_YML, "utf8");
   if (/script: *\[[^\]]/.test(yml)) err("relay.yml 检出内联矩阵清单（旧手抄形态回归）——矩阵只能由 relay/tests/ci.json 生成");
+
+  // ---------- P1① 快车道分片面（ci-speed-audit 2026-12-09）：调度层分片必须覆盖 matrix 全键 ----------
+  // 映射由 ci-shards.mjs 复算（ci.json 键序＋ci-durations.json 中位耗时，纯函数无手写清单）；
+  // 此处机械证明覆盖完整性：慢道单腿 ∪ 全 shard 键集 == matrix 全键，零吞键零重跑。
+  // 耗时表缺失/坏 = 全键保守慢道（退化为分片前旧形态，不红）；表缺键 = 该键保守慢道单腿。
+  const durations = loadDurations();
+  const shardPlan = computeShards(matrix, durations);
+  for (const se of verifyShards(shardPlan, matrix)) err(`分片覆盖校验: ${se}`);
+  if (!durations) {
+    note(`耗时表 relay/tests/ci-durations.json 缺失或无 durations 节——全键保守慢道单腿（分片退化为旧形态；node relay/scripts/fetch-ci-durations.mjs 重建）`);
+  } else if (shardPlan.untabled.length) {
+    note(`耗时表缺 ${shardPlan.untabled.length} 键（保守慢道单腿，跑过一轮 CI 后 fetch-ci-durations.mjs 刷新归位）: [${shardPlan.untabled.join(", ")}]`);
+  }
+  return { shardPlan, hasDurations: Boolean(durations) };
 }
 
 // ---------- 迁出规则（DEV-53 机械闸） ----------
@@ -214,7 +232,7 @@ try {
 }
 const pkgScripts = new Set(Object.keys(pkg.scripts || {}));
 
-structuralChecks(ci, pkgScripts);
+const shardInfo = structuralChecks(ci, pkgScripts);
 
 let exitInfo = null;
 if (baseRef) {
@@ -231,7 +249,8 @@ if (errors.length) {
 }
 
 if (emitMatrix) {
-  const out = JSON.stringify(ci.matrix);
+  // P1①：输出面=调度矩阵（慢道键＋shard 腿 id），不再是 matrix 裸键清单
+  const out = JSON.stringify(matrixEntries(shardInfo.shardPlan));
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `scripts=${out}\n`);
   else console.log("(GITHUB_OUTPUT 未设置，仅校验不产出 matrix)");
 }
@@ -239,7 +258,9 @@ if (emitMatrix) {
 const qn = Object.keys(ci.quarantine || {}).length;
 const wn = Object.keys(ci.watch || {}).length;
 const orphanN = [...pkgScripts].filter((k) => k.startsWith("test")).filter((k) => !(ci.matrix || []).includes(k) && !Object.keys(ci.quarantine || {}).includes(k) && !Object.keys(ci.watch || {}).includes(k)).length;
+const sp = shardInfo.shardPlan;
 console.log(
   `OK: 矩阵 ${ci.matrix.length} 键（地板 ${ci.minMatrix}）/ quarantine ${qn} 键 / watch ${wn} 键 / 三层皆无 ${orphanN} 键，三层全注册两两互斥＋test:* 反向注册全落位` +
+    `；P1① 分片：慢道 ${sp.slow.length} 键单腿＋快道 ${sp.fast.length} 键 × ${sp.shards.length} shard（阈值 ${SLOW_THRESHOLD_S}s，快道总中位时 ${sp.fastTotalS}s，覆盖完整性零吞键零重跑${shardInfo.hasDurations ? "" : "，⚠️ 耗时表缺失=全键慢道退化"}）` +
     (exitInfo ? `；出层规则（三向）：quarantine 差集 ${exitInfo.exits} 键、watch 差集 ${exitInfo.watchExits} 键、matrix 差集 ${exitInfo.matrixExits} 键全数合规（三居其一）` : ""),
 );
