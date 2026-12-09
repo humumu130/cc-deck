@@ -20,9 +20,9 @@ import { dispatchQueueShadowPath, loadDispatchQueue, reconcileDispatchQueueShado
 
 let pass = 0;
 let fail = 0;
-function assert(cond: boolean, name: string) {
-  if (cond) { pass++; console.log(`  ✓ ${name}`); }
-  else { fail++; console.error(`  ✗ ${name}`); }
+function assert(cond: boolean, name: string, detail?: string) {
+  if (cond) { pass++; console.log(`  ✓ ${name}${detail ? `（${detail}）` : ""}`); }
+  else { fail++; console.error(`  ✗ ${name}${detail ? `（${detail}）` : ""}`); }
 }
 const item = (id: string): QueuedDispatch => ({ dispatch_id: id, enqueued_at: Date.now(), input: { prompt: `dqshadow-${id}` } });
 const ids = (xs: QueuedDispatch[]) => xs.map((x) => x.dispatch_id).join(",");
