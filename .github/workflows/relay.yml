@@ -9,6 +9,13 @@ concurrency:
   group: relay-${{ github.ref }}
   cancel-in-progress: true
 
+# 安全审计 2026-12-09（docs/security-audit-2026-12-09.md F3-1）：本 workflow 在
+# pull_request（含 fork）上跑不可信代码，此前无 permissions 块＝继承 repo 默认
+# GITHUB_TOKEN 权限面。显式收敛到 contents: read——两个 job 的实际需求只有
+# checkout（matrix-guard 另 fetch 基线历史，同为读面），零写需求。
+permissions:
+  contents: read
+
 jobs:
   # DEV-38/R5①（2026-11-28）矩阵单源化：矩阵键唯一事实源 = relay/tests/ci.json
   # （前史：W-P2BATCH4 矩阵漂移守卫——「矩阵键必须在 package.json 注册」拼写向 +
