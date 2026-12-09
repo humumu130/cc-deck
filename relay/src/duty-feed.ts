@@ -83,11 +83,58 @@ export function appendDutyFeedLog(row: { ts: number; kind: DutyFeedKind; text: s
 }
 
 // ---------- W-DUTYBACKOFF（1106 用户实锤两连）：值守智能化三刀的数据面 ----------
-/** 刀1 数据面：PM 目标会话最近**真实用户消息**时刻——events.ndjson 尾窗扫 SESSION_LOG
- * 行（session_id 命中 + payload.kind==="user_message"），**排除值守注入**（duty 注入的
- * 首条消息以 "[值守喂活]" 前缀回显，非真实用户话语——用户实锤「一直在对话中还巡什么检」
- * 的判据就是真实话语）。返回 null=尾窗内无真实用户消息。 */
+/** 刀1 数据面（**含回执面**，feedPM 值守判据消费）：PM 目标会话最近**真实用户消息**
+ * 时刻——events.ndjson 尾窗扫 SESSION_LOG 行（session_id 命中 + payload.kind===
+ * "user_message"），**排除值守注入**（duty 注入的首条消息以 "[值守喂活]" 前缀回显，
+ * 非真实用户话语——用户实锤「一直在对话中还巡什么检」的判据就是真实话语）。返回
+ * null=尾窗内无真实用户消息。
+ * [CHAOS-G2 分流]（2026-12-10 chaos 三轮 finding）：本面**含派单回执**（done/failed
+ * 回执回显算「活跃」——worker_done 边值守让位不叠轰炸，test-pm-duty-product P2②
+ * 在锁）；patrol runFull 的活跃判据**不走本面**，走严格变体 lastRealUserUtteranceAt
+ * （机制注入全排除——「每条失败回执静音巡检 10min、失败风暴=巡检全暗」缺陷面根除）。 */
 export function lastRealUserMessageAt(dataDir: string, sessionId: string, tailBytes = 2 * 1024 * 1024): number | null {
+  return scanLastUserMessageAt(dataDir, sessionId, tailBytes, false);
+}
+
+/** [CHAOS-G2] 机制注入回显族（前缀锚定）：relay 侧机制注入经 resumeAgent/extInput/
+ * sendMessage 落 SESSION_LOG kind=user_message（回显 truncate 保前缀），非用户话语。
+ * 真实用户消息不以这些系统词头起句（误伤面≈0——startsWith 锚定，句中引用不算）。
+ * 新增机制注入须同步登记（与 session-manager 注入面同账）：
+ *   · [值守喂活]——值守链喂活（刀1 原排除面，scan 内恒排，不依赖本表）
+ *   · [派单…回执] 族（正则）——notifyDispatchClosed 失败/blocked/question 三态注入
+ *   · [worker 已交付]——deliverCallbackToPM done 单直达（W-DELIVERCB 线一）
+ *   · [PM 上线补投——flushUndeliveredCallbacks 未投行聚合补投（丢注入①）
+ *   · [唤醒卡（含「[定向唤醒卡」变体）——W2 条件唤醒卡
+ *   · 【审批路由 ——routeWorkerApprovalToPm PM 代批请求（sendMessage 回显）
+ *   · （Leader 上岗引导——ensureLeader 首建引导（文案自带「系统消息」标） */
+const SYSTEM_INJECTED_ECHO_PREFIXES = [
+  "[worker 已交付]",
+  "[PM 上线补投",
+  "[唤醒卡",
+  "【审批路由 ",
+  "（Leader 上岗引导",
+];
+const DISPATCH_RECEIPT_ECHO_RE = /^\[派单[^\]]{0,32}?回执/; // 失败/blocked/question 词形兜统
+
+/** [CHAOS-G2] 机制注入回显判定：true=该 user_message 文本是 relay 机制注入的回显，
+ * 非用户话语（严格面排除依据——红绿证锚 test-dutybackoff A5 组）。 */
+export function isSystemInjectedEcho(text: string): boolean {
+  return DISPATCH_RECEIPT_ECHO_RE.test(text) || SYSTEM_INJECTED_ECHO_PREFIXES.some((p) => text.startsWith(p));
+}
+
+/** 刀1 **严格面**（patrol 活跃判据专用）：最近**真实用户话语**时刻——机制注入回显族
+ * 全排除（含派单回执/上岗引导）。CHAOS-G2 红绿证：修前 patrol runFull 的
+ * dutyUserActiveSkip 读含回执面，每条失败回执把全量巡检静音 dutyUserActiveMin
+ *（缺省 10min）——失败风暴=巡检全暗（刀2 TTL 撤单等治理链全部延迟）；分流后 patrol
+ * 只认真实话语。feedPM 面维持含回执（lastRealUserMessageAt）——值守让位反双轰炸
+ *（P2②）零波及。 */
+export function lastRealUserUtteranceAt(dataDir: string, sessionId: string, tailBytes = 2 * 1024 * 1024): number | null {
+  return scanLastUserMessageAt(dataDir, sessionId, tailBytes, true);
+}
+
+/** 尾窗扫描单点（两面共用实现）：strict=false=含回执面（feedPM）；true=严格面
+ *（patrol，机制注入族全排——CHAOS-G2）。 */
+function scanLastUserMessageAt(dataDir: string, sessionId: string, tailBytes: number, strict: boolean): number | null {
   if (!sessionId) return null;
   const p = join(dataDir, "events.ndjson");
   let raw = "";
@@ -112,7 +159,8 @@ export function lastRealUserMessageAt(dataDir: string, sessionId: string, tailBy
       const e = JSON.parse(line) as { session_id?: unknown; ts?: unknown; payload?: { kind?: unknown; text?: unknown } };
       if (e.session_id !== sessionId || typeof e.ts !== "number") continue;
       if (e.payload?.kind !== "user_message" || typeof e.payload.text !== "string") continue;
-      if (e.payload.text.startsWith("[值守喂活]")) continue; // duty 注入回显排除（真实话语判据）
+      if (e.payload.text.startsWith("[值守喂活]")) continue; // duty 注入回显排除（两面恒排——真实话语判据）
+      if (strict && isSystemInjectedEcho(e.payload.text)) continue; // CHAOS-G2：严格面（patrol）机制注入族全排
       if (best === null || e.ts > best) best = e.ts;
     } catch { /* 坏行跳过 */ }
   }

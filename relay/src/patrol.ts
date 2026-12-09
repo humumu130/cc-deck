@@ -340,9 +340,12 @@ export class PatrolModule {
     // 在模块内；observe 档探测照跑（只读探测非自主动作面——结果进缓存/快照供人判））
     void import("./dir-origin.js").then((m2) => m2.drainDirOriginProbes()).catch(() => { /* 尽力而为 */ });
     // W-DUTYBACKOFF 刀1（巡检口径）：PM-用户对话活跃窗内跳过本轮巡检（用户实锤
-    // 「一直在对话中还巡什么检」——活跃期巡检=纯噪音）。判据同 feedPM 单点：最近真实
-    // user_message <10min（排除值守注入回显）。dutyUserActiveSkip 单点读（patrol 无
-    // dutyTargetId 访问权——经 mgr 只读口）。
+    // 「一直在对话中还巡什么检」——活跃期巡检=纯噪音）。[CHAOS-G2 分流]：本口判据走
+    // **严格面**（lastRealUserUtteranceAt）——最近**真实用户话语** <10min 才跳过，
+    // 机制注入回显（[派单失败回执]/[worker 已交付]/唤醒卡/审批路由/上岗引导族）不算
+    // 「用户活跃」（修前每条失败回执把本轮起整窗静音 10min、失败风暴=巡检全暗——刀2
+    // TTL 撤单等治理链全延迟）；feedPM 刀1 维持含回执面（值守让位反双轰炸，P2②）。
+    // dutyUserActiveSkip 单点读（patrol 无 dutyTargetId 访问权——经 mgr 只读口）。
     try {
       if ((this.mgr as unknown as { dutyUserActiveSkip?: () => boolean }).dutyUserActiveSkip?.()) {
         console.log("[patrol] PM-用户对话活跃窗内——本轮巡检跳过（W-DUTYBACKOFF 刀1）");
