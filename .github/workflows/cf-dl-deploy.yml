@@ -20,6 +20,9 @@ name: cf-dl-deploy
 on:
   push:
     tags: ["v*"]
+  # ⚠ workflow_dispatch 只在 workflow 文件进了默认分支（main）后才可触发/出现在 Actions
+  # 页（GitHub 注册口径，dev 上只有文件不注册）——补镜像/演练需等 main 快进带上本文件；
+  # tag push 触发无此限（merge 进 dev 后打的 tag 即含本文件，照常触发）。
   workflow_dispatch:
     inputs:
       tag:
