@@ -1,0 +1,293 @@
+name: cf-dl-deploy
+
+# 发布链路自动化（Jarvis 12-09 派活①）：tag push 触发出包后，自动把 Actions 构建工件
+# 镜像到 CF Pages 下载口 cc-deck-dl.pages.dev —— 工程化替代当日「GH Actions 工件 →
+# Mac 中转下载 → wrangler 手动部署」链路。
+#
+# 设计口径：
+# - **不重复造包**：android.yml / desktop.yml 已在同 tag push 上出包，本 workflow 只
+#   等待两者同 tag 的 run 完成（复用出包 job，artifacts 为唯一物料源）。
+# - **test/snap 通道是主消费场景**：test 包不建 GitHub Release（test 分发纪律），
+#   Actions artifact 是其唯一集中地——下载口让无 GitHub 网络的机器（装机窗 win 机/
+#   手机）直连 CF 拿安装包，不必再经 Mac 中转。
+# - **整站镜像单 tag**：CF Pages 每次部署是整站替换（非增量），站点内容恒 = 最新
+#   tag 的工件镜像 + manifest.json/index.html；历史版本仍以 GitHub Releases 为档案。
+# - **非 -nova tag 必红**：desktop.yml 的 Nova-only 门对无 -nova 后缀 tag fail-fast
+#   （plain 退役语义），run 结论非 success → 本链路随之红、不部署半成品——要出下载口
+#   请打 v<ver>-nova[-test.N] tag。
+# - secret 红线：CLOUDFLARE_API_TOKEN 只存在于 Actions secret，不进代码/日志/摘要。
+
+on:
+  push:
+    tags: ["v*"]
+  # ⚠ workflow_dispatch 只在 workflow 文件进了默认分支（main）后才可触发/出现在 Actions
+  # 页（GitHub 注册口径，dev 上只有文件不注册）——补镜像/演练需等 main 快进带上本文件；
+  # tag push 触发无此限（merge 进 dev 后打的 tag 即含本文件，照常触发）。
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要镜像的既有 tag（如 v0.7.1-test.41-nova；空=按当前 ref，非 tag ref 则红）"
+        type: string
+        default: ""
+      dry-run:
+        description: "演练：走完等待/下载/组目录但不真部署（部署+健康检查跳过）"
+        type: boolean
+        default: false
+
+concurrency:
+  # 同 tag 重推：排队不取消（cancel-in-progress: false），后到的 run 覆盖部署——
+  # 下载口永远落在该 tag 最新一次成功出包上
+  group: cf-dl-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  # 无 checkout（本 workflow 不消费仓库文件，组目录脚本全部内联）；gh 轮询/下载
+  # 同仓其他 run 的 artifacts 只需 actions: read
+  actions: read
+
+env:
+  PAGES_PROJECT: cc-deck-dl
+  # 生产分支（Mac 手动链落点实锚 2026-12-09：Production 环境 branch=main）。
+  # ⚠ 必须显式传：Pages 项目是 direct-upload 建的，--branch 不对会发成 preview
+  # 域名（<hash>.cc-deck-dl.pages.dev），生产域名不更新
+  PAGES_BRANCH: main
+  # 与 cloudflare/package-lock.json 锁定一致（本机中转链同版，行为对齐）
+  WRANGLER_VERSION: 4.125.0
+
+jobs:
+  deploy:
+    name: Mirror tag artifacts → CF Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 90 # 等待上限 75min（android 出包 timeout 60min）+ 下载/部署/检查
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Resolve target tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }} # 走 env 不走插值：输入不进 shell 拼接
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            echo "::error::dispatch 未填 tag 且当前 ref 非标签——没有可镜像的出包 run（填既有 tag 重试）"
+            exit 1
+          fi
+          [[ "$TAG" =~ ^v[0-9] ]] || { echo "::error::tag '$TAG' 不匹配 v* ——android/desktop 出包 workflow 均以 v* tag 触发，无 run 可等"; exit 1; }
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "目标 tag：$TAG"
+
+      - name: Wait for android/desktop build runs（同 tag）
+        # tag push 同时触发本 workflow 与两个出包 workflow——出包 run 此刻可能尚未
+        # 注册，故轮询（NONE 不算失败，30s 间隔）。任一出包 run 非 success 即红：
+        # 半成品不上下载口（含非 -nova tag 被 Nova-only 门拦下的形态）。
+        run: |
+          deadline=$((SECONDS + 4500))
+          RUN_ANDROID="" RUN_DESKTOP=""
+          for WF in android desktop; do
+            while :; do
+              LINE=$(gh run list -w "${WF}.yml" --branch "$TAG" --event push --limit 10 \
+                --json databaseId,status,conclusion,headBranch \
+                | jq -r --arg t "$TAG" 'map(select(.headBranch == $t)) | .[0] | if . == null then "NONE - -" else "\(.databaseId) \(.status) \(.conclusion // "-")" end')
+              set -- $LINE
+              if [ "$1" != "NONE" ] && [ "$2" = "completed" ]; then
+                if [ "$3" != "success" ]; then
+                  echo "::error::${WF}.yml 的 tag ${TAG} 出包 run #$1 结论=$3——工件不完整（非 -nova tag 会被 Nova-only 门拦红，属预期），不部署"
+                  exit 1
+                fi
+                echo "${WF^^}_RUN=$1" >> "$GITHUB_ENV" # 供后续 step 用；本 step 内用本地变量（GITHUB_ENV 不回灌当步）
+                if [ "$WF" = android ]; then RUN_ANDROID=$1; else RUN_DESKTOP=$1; fi
+                break
+              fi
+              if [ $SECONDS -ge $deadline ]; then
+                echo "::error::等待 ${WF}.yml tag ${TAG} run 超 75min——查 Actions 页该 tag 是否触发了出包"
+                exit 1
+              fi
+              sleep 30
+            done
+          done
+          {
+            echo "### ⏳ 已确认出包 run（tag ${TAG}）"
+            echo "- android: [#${RUN_ANDROID}](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${RUN_ANDROID})"
+            echo "- desktop: [#${RUN_DESKTOP}](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${RUN_DESKTOP})"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "android run #${RUN_ANDROID} / desktop run #${RUN_DESKTOP} 均成功"
+
+      - name: Download build artifacts
+        # gh run download 把 run 内每个 artifact 解包到 <dir>/<artifact-name>/。
+        # artifact 有 retention（默认 90 天）——dispatch 镜像老 tag 可能已过期，红给清晰信息
+        run: |
+          mkdir -p staging
+          gh run download "$ANDROID_RUN"  -D staging/android  || { echo "::error::android run #$ANDROID_RUN artifact 下载失败（run 过老可能已过期，retention 默认 90 天）"; exit 1; }
+          gh run download "$DESKTOP_RUN"  -D staging/desktop  || { echo "::error::desktop run #$DESKTOP_RUN artifact 下载失败（run 过老可能已过期，retention 默认 90 天）"; exit 1; }
+          find staging -type f -printf '%10s  %p\n' | sort -k2
+
+      - name: Assemble site（android/ win/ mac/ 三类目录）
+        # 分类依据 = 全路径中的 artifact 名：upload-artifact v4 多路径上传按最小公共祖先
+        # 保目录结构（实测形态各异：android 是 expo-app/.../release/ 深嵌套，mac 反而只
+        # 保 dmg/、macos/ 顶层——artifact 名是唯一稳定分类锚），故匹配全路径：
+        # …Tauri-Mac… → mac；…Tauri… → win；其余（CC-Deck-<tag>）→ android
+        # （desktop-tauri/src-tauri 均小写，不误匹配）。
+        # 文件平铺保留原始产物名（与 Release/装机 run artifact 同名，可对账）；同名碰撞
+        # 以父目录名前缀去重。android 原始 splits（app-*-release.apk）与改名分发件
+        # （CC-Deck-*.apk）在 -test/正式 tag 的 artifact 里同字节双份并存——分发件在场
+        # 则跳过原始件（sort 序 CC-Deck-* 先落盘，ls 探测可靠）；-snap tag 无改名步只
+        # 有原始件，照常保留。
+        run: |
+          mkdir -p site/android site/win site/mac
+          find staging -type f | sort | while read -r f; do
+            base=$(basename "$f")
+            case "$f" in
+              *Tauri-Mac*) catd=mac ;;
+              *Tauri*)     catd=win ;;
+              *)           catd=android ;;
+            esac
+            [ "$base" = "DEPLOY-CHECKLIST.md" ] && continue # 部署核对表是给出包人的，非下载物
+            if [ "$catd" = android ] && [[ "$base" == app-*-release.apk ]] \
+              && ls site/android/CC-Deck-*.apk >/dev/null 2>&1; then
+              continue
+            fi
+            dst="site/$catd/$base"
+            if [ -e "$dst" ]; then dst="site/$catd/$(basename "$(dirname "$f")")-$base"; fi
+            cp "$f" "$dst"
+            echo "  $dst"
+          done
+          rm -rf staging
+          [ -n "$(find site/android site/win -type f)" ] || { echo "::error::镜像目录为空——artifact 下载/分类异常"; exit 1; }
+
+      - name: Generate manifest.json + index.html + 404.html
+        # manifest.json = 机读清单（tag/来源 run/逐文件 size+sha256——公网下载可校验完整性）；
+        # index.html = 人读下载页；404.html = 关键闸件：**没有它 Pages 对未知路径回落
+        # index.html 返 200**（当日手动部署实测 /latest.json 等任意路径全 200 h1），健康
+        # 检查的「Content-Type 必须 application/json」断言也随之失去意义——先补 404 再谈检查。
+        run: |
+          node <<'NODE'
+          const fs = require("fs"), path = require("path"), crypto = require("crypto");
+          const TAG = process.env.TAG, RUNS = process.env;
+          const cats = [
+            { key: "android", label: "Android APK" },
+            { key: "win", label: "Windows 安装包（Nova）" },
+            { key: "mac", label: "macOS dmg（Nova，未签名）" },
+          ];
+          const files = [];
+          for (const c of cats) {
+            const dir = path.join("site", c.key);
+            if (!fs.existsSync(dir)) continue;
+            for (const name of fs.readdirSync(dir).sort()) {
+              const buf = fs.readFileSync(path.join(dir, name));
+              files.push({
+                category: c.key, label: c.label, path: `${c.key}/${name}`, name,
+                size: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex"),
+              });
+            }
+          }
+          if (!files.length) { console.error("no files to publish"); process.exit(1); }
+          const manifest = {
+            tag: TAG, deployedAt: new Date().toISOString(),
+            sourceRuns: { android: Number(RUNS.ANDROID_RUN), desktop: Number(RUNS.DESKTOP_RUN) },
+            files,
+          };
+          fs.writeFileSync("site/manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+          const mb = (n) => (n / 1048576).toFixed(1) + " MB";
+          const BASE = "https://cc-deck-dl.pages.dev";
+          // 产物名含空格（"CC Deck Nova_*.exe"）——链接必须 URL 编码（encodeURI 编空格
+          // 不动 /），显示名保持原样
+          const url = (p) => `${BASE}/${encodeURI(p)}`;
+          const rows = cats.map((c) => {
+            const fs2 = files.filter((f) => f.category === c.key);
+            if (!fs2.length) return "";
+            return `<h2>${c.label}</h2><table><tr><th>文件</th><th>大小</th><th>sha256（前 16）</th></tr>` +
+              fs2.map((f) => `<tr><td><a href="${url(f.path)}">${f.name}</a></td><td>${mb(f.size)}</td><td><code title="${f.sha256}">${f.sha256.slice(0, 16)}</code></td></tr>`).join("") +
+              `</table>`;
+          }).join("\n");
+          fs.writeFileSync("site/index.html", `<!doctype html>
+          <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>cc-deck 下载口 · ${TAG}</title>
+          <style>
+           body{font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;margin:0;padding:32px 16px;background:#0f1115;color:#e6e8eb}
+           main{max-width:860px;margin:0 auto} h1{font-size:22px;margin:0 0 4px}
+           .sub{color:#9aa3ad;font-size:13px;margin-bottom:8px} h2{font-size:15px;margin:28px 0 8px;color:#c8d0da}
+           table{width:100%;border-collapse:collapse;font-size:13px} th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #232730}
+           th{color:#9aa3ad;font-weight:500} a{color:#6cb2ff;text-decoration:none} a:hover{text-decoration:underline}
+           code{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#8b949e}
+           footer{margin-top:32px;color:#7d8791;font-size:12px}
+          </style></head><body><main>
+          <h1>cc-deck 下载口</h1>
+          <div class="sub">tag <code>${TAG}</code> · ${manifest.deployedAt} · android run <a href="https://github.com/humumu130/cc-deck/actions/runs/${RUNS.ANDROID_RUN}">#${RUNS.ANDROID_RUN}</a> · desktop run <a href="https://github.com/humumu130/cc-deck/actions/runs/${RUNS.DESKTOP_RUN}">#${RUNS.DESKTOP_RUN}</a></div>
+          ${rows}
+          <footer>由 GitHub Actions <code>cf-dl-deploy</code> 自动部署——每次 tag 推送整站镜像该 tag 的出包工件（不积历史，历史版本见 GitHub Releases）。机读清单：<code>/manifest.json</code>（含逐文件 size/sha256）。</footer>
+          </main></body></html>`);
+          fs.writeFileSync("site/404.html", `<!doctype html><meta charset="utf-8"><title>404</title>
+          <body style="font:15px/1.6 system-ui;padding:32px;background:#0f1115;color:#e6e8eb">
+          <p><strong>404</strong> — 文件不在本次部署：站点恒镜像最新 tag 的工件（不积历史），历史版本见 GitHub Releases；机读清单见 <a style="color:#6cb2ff" href="/manifest.json">/manifest.json</a>。</p></body>`);
+          console.log(`generated: manifest.json (${files.length} files) + index.html + 404.html`);
+          NODE
+          find site -type f -printf '%10s  %p\n' | sort -k2
+
+      - name: Deploy to CF Pages（wrangler，版本与 cloudflare/ 锁定一致）
+        if: ${{ inputs.dry-run != true }}
+        env:
+          # 只进 Actions secret（repo 级，2026-12-09 设置）；wrangler 从 env 读，不落日志
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -eo pipefail # 管道下 npx 失败不能被 tee 吞掉
+          npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy site \
+            --project-name="${PAGES_PROJECT}" --branch="${PAGES_BRANCH}" --commit-dirty=true \
+            | tee deploy.log
+          DEPLOY_URL=$(grep -oE 'https://[a-z0-9-]+\.pages\.dev' deploy.log | tail -1 || true)
+          echo "部署完成：${DEPLOY_URL:-（wrangler 输出未解析到部署 URL，以日志为准）}"
+
+      - name: Dry-run notice（不部署）
+        if: ${{ inputs.dry-run == true }}
+        run: |
+          echo "::notice::dry-run——已完成等待/下载/组目录/清单生成，未部署（部署+健康检查跳过）"
+          {
+            echo "## 🧪 Dry-run（未部署）"
+            echo "site/ 目录已就绪（见上步清单）；真跑去掉 dry-run 勾选。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Health check（下载口 HEAD + manifest 内容断言）
+        if: ${{ inputs.dry-run != true }}
+        run: |
+          BASE="https://${PAGES_PROJECT}.pages.dev"
+          # ① manifest.json 可达（CDN 传播重试 ≤2min）
+          code=""
+          for i in $(seq 1 12); do
+            code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$BASE/manifest.json" || true)
+            [ "$code" = "200" ] && break
+            sleep 10
+          done
+          [ "$code" = "200" ] || { echo "::error::健康检查失败：$BASE/manifest.json HTTP=$code（部署未生效或站点异常）"; exit 1; }
+          # ② 内容+类型双断言：Content-Type 必须 application/json 且 tag 匹配——防
+          #    「无 404.html 的旧部署回落 index 200」假阳（本部署自带 404.html 后回落已消）
+          curl -fsS -m 20 -D "$RUNNER_TEMP/hdr" -o "$RUNNER_TEMP/manifest.json" "$BASE/manifest.json"
+          grep -qi '^content-type:.*application/json' "$RUNNER_TEMP/hdr" \
+            || { echo "::error::manifest.json Content-Type 非 application/json（疑似 index 回落——旧部署残留？）"; exit 1; }
+          TAG="$TAG" node -e 'const m=require(process.env.RUNNER_TEMP+"/manifest.json");const t=process.env.TAG;if(m.tag!==t){console.error(`manifest.tag=${m.tag} != ${t}（旧部署未覆盖？）`);process.exit(1)}console.log(`manifest OK: tag=${m.tag} files=${m.files.length}`)'
+          # ③ 抽头一件实体工件 HEAD（apk/exe/dmg 任一）——下载物真实在站
+          #     路径 URL 编码同 index 链接（产物名含空格）
+          FIRST=$(node -p 'require(process.env.RUNNER_TEMP+"/manifest.json").files[0].path')
+          FIRST_URL=$(node -p 'encodeURI(require(process.env.RUNNER_TEMP+"/manifest.json").files[0].path)')
+          curl -fsS -m 60 -I "$BASE/$FIRST_URL" | head -1
+          {
+            echo "## ✅ 下载口已更新（tag ${TAG}）"
+            echo "- 站点：${BASE}/（[manifest.json](${BASE}/manifest.json) · [index](${BASE}/)）"
+            echo "- 抽检：\`${FIRST}\` HEAD 200"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "✅ 健康检查通过：$BASE（tag ${TAG}）"
+
+      - name: 失败面（显式 error 注解 + summary 留痕）
+        # GH 原生通知（Actions 红 X + actor 失败邮件）之外，把排查顺序与人工兜底链路
+        # 写进 run 摘要——失败时不用翻日志找结论
+        if: failure()
+        run: |
+          echo "::error::cf-dl-deploy 失败——下载口 ${PAGES_PROJECT}.pages.dev 未更新，tag ${TAG:-?} 工件仍只在 Actions run 里（下载口维持上一次成功部署）"
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## ❌ cf-dl-deploy 失败
+          下载口未更新（维持上一次成功部署，不会半量覆盖）。排查顺序：
+          1. 等待/下载步：出包 run 是否 success；artifact 是否过期（retention 默认 90 天）
+          2. 部署步：secret `CLOUDFLARE_API_TOKEN` 是否有效（Pages:Edit 权限）；项目名/分支
+          3. 健康检查步：CDN 传播重试 2min 仍 4xx/5xx 才红，偶发可重跑 job
+          人工兜底链路（当日自动化前的手动路径）：Mac 上 `npx wrangler@4.125.0 pages deploy <dir> --project-name=cc-deck-dl --branch=main`。
+          EOF
