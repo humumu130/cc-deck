@@ -21,3 +21,8 @@
   - 「45g 刀锋竞态（ARM/FIRE 探针实录，既有非本批）」
   - 「45g 时长面留产品旋钮单候选」
 - **处置口径**：CI rerun 可消化；时长面（15s 硬编码）留「产品旋钮」单候选——仅备案不开单，动它需产品拍板；再现即续记本台账。
+
+## 续记 2026-12-09（Flake 深扫矩阵，docs/night-audit/flake-matrix-sweep-2026-12-09.md）
+
+- **FK-1 续记（28d-2 定量闭合＋修法落地）**：全矩阵深扫 17 轮复现 1 次（r8），机械定性完成——水合建后台历史条目 started_at 取转录行时刻（恒过去）＋无子 Agent 转录 → sweepSubagents 回落 started_at 判 TTL 恒超 RUN_TTL(3s)，3s 巡检 tick 落进「hook 建条→断言」窗即清 → hb undefined 假红。与 DEV-302（PR #381）已修的 28d 同族同根。修法（测试侧，DEV-302 同款 subagentAlive 种子）随深扫批出 PR（fix/bridge-28d2-alive-seed，修后 3/3 绿）。30 段 0/17 未再现。本条不改判历史口径，仅补定量与根因。
+- **FK-2 扩面续记（45e2a 新落点）**：45 相位族新落点 `45e2a given_up + WORKING → sweep gate skips` 复现 2/17（r16/r17）——test-bridge :1806 注已自述「giveup 落窗⇔此处红」（四跑实证先例）。同根（scheduleStuckFail 15s 产品硬编码 bridge.ts:4558 无 env 旋钮），测试侧确定性修法不可得（排空/种子先例已尽）。台账口径维持：CI rerun 可消化＋15s 产品旋钮单候选挂账待拍板。
