@@ -11,7 +11,7 @@ cd /work
 
 SCENARIOS=("${@:-}")
 if [ ${#SCENARIOS[@]} -eq 0 ] || [ -z "${SCENARIOS[0]}" ]; then
-  SCENARIOS=(kill9 netcut diskfull config)
+  SCENARIOS=(kill9 netcut diskfull config dqfull cloudb heartbeat)
 fi
 
 # ---- 源码拷入（ex node_modules——烤层 symlink 接管）----
@@ -44,13 +44,16 @@ declare -A FILES=(
   [netcut]="chaos-netcut.ts"
   [diskfull]="chaos-diskfull.ts"
   [config]="chaos-config.ts"
+  [dqfull]="chaos-dqfull.ts"
+  [cloudb]="chaos-cloudb.ts"
+  [heartbeat]="chaos-heartbeat.ts"
 )
 
 FAILED=0
 RAN=0
 for s in "${SCENARIOS[@]}"; do
   f="${FILES[$s]:-}"
-  if [ -z "$f" ]; then echo "[chaos:container] 未知场景：$s（合法：kill9|netcut|diskfull|config）" >&2; FAILED=1; continue; fi
+  if [ -z "$f" ]; then echo "[chaos:container] 未知场景：$s（合法：kill9|netcut|diskfull|config|dqfull|cloudb|heartbeat）" >&2; FAILED=1; continue; fi
   run_one "$s" "$f"; rc=$?
   RAN=$((RAN+1))
   if [ $rc -ne 0 ]; then FAILED=1; echo "[chaos:container] chaos-$s 红退出 rc=$rc"; fi
