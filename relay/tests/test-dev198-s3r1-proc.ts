@@ -70,7 +70,17 @@ const FAKEPROJ = join(homedir(), ".cc-deck-dev198-fakeproj"); // isSandboxCwd �
 mkdirSync(FAKEPROJ, { recursive: true });
 writeFileSync(join(FAKEPROJ, "DEV198-TEST-SANDBOX.txt"), "DEV-198 测试沙盒伪项目目录，harness 收尾自动删除\n");
 
-const randPort = (): number => 18000 + Math.floor(Math.random() * 2000); // 登记随机带
+// FLAKE-MATRIX 12-09 修⑥：三口独立随机抽取可自撞（r15 实证 bridge=relay=18798 →
+// relay「端口被占用」退出让 launchd 重启 → setup 六连级联红，1/15 轮）。同带去重重抽
+// 保证本件三口两两互异；跨件撞口仍按随机带约定（docs/test-port-allocation.md）为记档
+// 残余（par 并发多件共带时低频可撞）。
+const usedPorts = new Set<number>();
+const randPort = (): number => { // 登记随机带（带内去重）
+  let p: number;
+  do { p = 18000 + Math.floor(Math.random() * 2000); } while (usedPorts.has(p));
+  usedPorts.add(p);
+  return p;
+};
 const BRIDGE_PORT = randPort();
 const PROXY_PORT = randPort();
 const RELAY_PORT = randPort();
