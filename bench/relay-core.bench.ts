@@ -34,7 +34,7 @@ import { EventBus } from "../relay/src/event-bus.js";
 import type { Envelope, LogEntry } from "../relay/src/types.js";
 import { bootReplayFile, loadEvents, compactEvents, reduceHistory, compactEventsFile } from "../relay/src/history.js";
 import { acquireWorktreeLock, claimWorktreeLock, readWorktreeLock, writeWorktreeLock, clearWorktreeLock, scanClearWorktreeLocks } from "../relay/src/dispatch-lock.js";
-import { cliHostAlive } from "../relay/src/injector.js";
+import { cliHostAlive, procStartTime } from "../relay/src/injector.js";
 import { sessionTwinWhy } from "../relay/src/lifecycle/revive.js";
 import { deriveStreamFrame, mapBridgeActivity } from "../relay/src/bridge.js";
 
@@ -317,14 +317,25 @@ function suiteTwinGuard(): void {
     const st = benchBatch(() => { for (let i = 0; i < N; i++) sessionTwinWhy(s as never); }, N);
     row("twin-guard", "sessionTwinWhy 无 pid 纯路径 (per-op)", "ns", st, N, "reviveEligible 前置闸每次扫描必经");
   }
-  // ③ cliHostAlive 探测（平台分支：win=tasklist spawn / posix=ps spawn）——单次即百 ms 级
-  //（win 实测 ~0.4s），样本数压到 10×2 轮（ms 级操作 cv 低，n=20 足够）防总时长爆炸
+  // ③ cliHostAlive 探测——修项一（探测批量化/记忆化）后三层读数。冷（CCR_PROBE_TTL_MS=0
+  //    关记忆化=每探测全价 spawn）对齐修前基线口径；热=生产缺省（3s 事实窗内命中）；
+  //    revive 扫描形态=autoRevive 每轮候选研判（多死 pid+少数活 pid 带锚）。样本数压到
+  //    10×2 轮（ms 级操作 cv 低）防总时长爆炸。
   {
     const N = 10;
-    const stDead = benchOp(() => cliHostAlive(4000000 + Math.floor(Math.random() * 100)), N, 2); // 极端大 pid：必无此进程
-    row("twin-guard", "cliHostAlive 死 pid 探测 (per-op)", "ms", stDead, N, `${platform()}=spawn 子进程；孤儿面每候选一次`);
-    const stLive = benchOp(() => cliHostAlive(process.pid), N, 2); // 本进程=node：映像匹配=活
-    row("twin-guard", "cliHostAlive 活 pid 探测 (per-op)", "ms", stLive, N, "孪生实锤路径（handleEvent pid 分支×2 同款）");
+    process.env.CCR_PROBE_TTL_MS = "0"; // 冷口径：关事实记忆化（修前=唯一形态）
+    const stDeadCold = benchOp(() => cliHostAlive(4000000 + Math.floor(Math.random() * 100)), N, 2); // 极端大 pid：必无此进程
+    row("twin-guard", "cliHostAlive 死 pid 探测·冷 (per-op)", "µs", stDeadCold, N, "kill(0) ESRCH 短路零 spawn（与记忆化无关的独立快路径；修前同口径=~0.4s spawn/次）");
+    const stLiveCold = benchOp(() => cliHostAlive(process.pid), N, 2); // 本进程=node：映像匹配=活
+    row("twin-guard", "cliHostAlive 活 pid 探测·冷 (per-op)", "ms", stLiveCold, N, "关记忆化=修前形态（tasklist/ps spawn＋锚另计）");
+    delete process.env.CCR_PROBE_TTL_MS; // 热口径：生产缺省（kill(0) 现查＋3s 事实窗）
+    const stLiveWarm = benchOp(() => cliHostAlive(process.pid), N, 2);
+    row("twin-guard", "cliHostAlive 活 pid 探测·热 (per-op)", "µs", stLiveWarm, N, "3s 事实窗内（映像/锚=生命期不变量；死讯恒 kill(0) 现查零延迟，冷热同形）");
+    // revive 扫描形态：30 候选（27 死 pid＋3 次活 pid 带锚）一轮全研判
+    const anchor = procStartTime(process.pid) ?? 0;
+    const cands = Array.from({ length: 30 }, (_, i) => i < 3 ? { pid: process.pid, a: anchor } : { pid: 4_000_000 + i, a: anchor });
+    const stScan = benchOp(() => { for (const c of cands) cliHostAlive(c.pid, c.a); }, 10, 2);
+    row("twin-guard", "revive 扫描 30 候选（27 死+3 活锚） (per-scan)", "ms", stScan, 10, "autoRevive 候选研判形态；修前实测均摊 ~1s/候选（锚 PowerShell 主导）×30≈30s");
   }
 }
 

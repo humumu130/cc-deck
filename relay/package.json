@@ -94,6 +94,7 @@
     "test:decision-notify": "tsx tests/test-decision-notify.ts",
     "test:decision-ledger": "tsx tests/test-decision-ledger.ts",
     "test:dispatch": "tsx tests/test-dispatch.ts",
+    "test:evictledger": "tsx tests/test-evictledger.ts",
     "test:domstep1": "tsx tests/test-domstep1.ts",
     "test:multieng": "tsx tests/test-multieng.ts",
     "test:teamvis": "tsx tests/test-teamvis.ts",

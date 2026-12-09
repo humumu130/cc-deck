@@ -1530,6 +1530,9 @@ export class SessionManager {
     const last = this.turnReportSeen.get(sid);
     if (last && now - last.at < 60_000 && last.key === key) return false; // 同 sid 同 key 60s 内已消费（不同 key=新回合续报放行）
     this.turnReportSeen.set(sid, { at: now, key });
+    // perf-baseline §5.2 P2-5（修项三）：惰性 TTL 逐出——条目语义寿命=60s 去重窗，
+    // 超窗即死数据；sid 键集随 churn 无界，>200 帽时清 10min 前旧账
+    SessionManager.sweepStale(this.turnReportSeen, 200, 600_000, (v) => v.at);
     const isPm = this.dutyTargetId() === sid || this.isLeaderSession(sid);
     if (isPm) {
       this.emitChainAudit("pm-wake", `trigger=turn-report sid=${sid.slice(0, 12)}（CLI Stop 第一方信号，重跑值守）`, sid);
@@ -2360,6 +2363,10 @@ export class SessionManager {
     if (process.env.CCR_NO_TITLE_GEN === "1") return;
     if (this.titleRequested.has(sessionId)) return;
     this.titleRequested.add(sessionId);
+    // perf-baseline §5.2 P2-3（修项三）：容量兜底（lastHookAt clear 同款纪律）——
+    // 离场清账（forgetSessionLedger）为主，本帽只兜「会话不经删除/驱逐面消失」的
+    // 残键（replay 压缩弃档等）；清空最坏效果=个别活会话重发一次命名请求（幂等）
+    if (this.titleRequested.size > 100) this.titleRequested.clear();
     // 子会话 cwd 指到数据目录下的 .tmp-titlegen：转录不落用户项目区（.tmp- 前缀段
     // 被 bridge 孤儿扫描/事件双护栏排除，#283）
     const titleCwd = join(this.cfg.dataDir, ".tmp-titlegen");
@@ -3493,6 +3500,7 @@ export class SessionManager {
     this.closeOpenDispatches(id, "failed", "会话删除，回合中断", true, false, undefined, "backlog");
     this.sessions.delete(id);
     this.lastStoreTodos.delete(id);
+    this.forgetSessionLedger(id); // perf-baseline §5.2（修项三）：churn 键随删卡清场（与容量驱逐两口同收）
     this.allowRules.dropSession(id); // #212 会话删除清 session 级记住规则
     // #292-cutover-P1（A-1/B-F1）：库侧墓碑（shadow 期即写，翻 db 前积累正确墓碑，
     // 否则 dbRowsToReplayed 收养已删行=删卡复活；失败不炸删卡主链）
@@ -3500,6 +3508,10 @@ export class SessionManager {
     if (s.state.external) {
       this.deletedExtIds.add(id);
       appendDeletedExt(this.cfg.dataDir, id);
+      // perf-baseline §5.2 P2-4（修项三）：墓碑语义有意保留（防删卡复活），但内存镜像
+      // 此前无界（盘面 appendDeletedExt 恒 slice(-300) 截断）——写后回读盘面重建镜像，
+      // 与磁盘同界（超界旧墓碑两存储一致淘汰；boot 回放本就从盘面全量重建）
+      this.deletedExtIds = new Set(readDeletedExts(this.cfg.dataDir));
       this.bridge?.forget(id); // W-INJECT P0（泄漏修复）：外部会话消亡统一回收 bridge 29 键位+4 定时器（见 Bridge.forget 注释）
     }
     if (s.state.pinned) {
@@ -7255,6 +7267,10 @@ ${lines.join("\n")}
     for (const k of patch.kinds ?? []) if (k) cur.kinds.add(k.toLowerCase());
     cur.lastAt = Date.now();
     this.assemblyObserved.set(sid, cur);
+    // perf-baseline §5.2 P2-6（修项三）：惰性 TTL 逐出——原 1h TTL 只影响读（过期返
+    // null），条目永不逐出、键集随 churn 无界。过期条目语义=读侧 null，删除零语义损
+    // 失；>64（4×MAX_SESSIONS）帽清过期账
+    SessionManager.sweepStale(this.assemblyObserved, 64, 3_600_000, (v) => v.lastAt);
   }
 
   /** 装配清单读取：缓存新鲜（1h TTL 内）返回 tools∪kinds；无缓存/过期返回 null
@@ -8179,6 +8195,9 @@ ${lines.join("\n")}
               this.dutyReceiptStaleNotedAt.set(s.id, now);
               console.warn(`[duty-receipt] 陈回执候选未核销 >24h（id=${s.id}——若已人工核销仍复投=reviewed 键形态病，duty-reviewed.json 须 32 位 acceptance id 原文）`);
             }
+            // perf-baseline §5.2 P2-7（修项三）：同型惰性 TTL 逐出——60s 去重窗语义，
+            // >200 帽清 10min 前旧账（远超语义窗）
+            SessionManager.sweepStale(this.dutyReceiptStaleNotedAt, 200, 600_000, (v) => v);
           }
           return { sid: s.id, receipt_path: p, mtime, reviewed };
         });
@@ -11590,6 +11609,9 @@ ${lines.join("\n")}
           const last = this.assemblyProbeNegative.get(veteran) ?? 0;
           const first = Date.now() - last > 5 * 60_000;
           if (first) this.assemblyProbeNegative.set(veteran, Date.now()); // 负缓存 5min：通知面按窗去重（台账恒记每单，防连环拒单刷屏打扰）
+          // perf-baseline §5.2 P2-7（修项三）：同型惰性 TTL 逐出——负缓存语义寿命 5min，
+          // 超窗即死；>200 帽清过期（超窗条目 read 侧本就视同首见）
+          SessionManager.sweepStale(this.assemblyProbeNegative, 200, 5 * 60_000, (v) => v);
           const msg = `装配探测无数据：熟手 ${veteran.slice(0, 8)} 装配观测缓存为空或过期（1h TTL；未见该会话工具/subagent 活动观测）——拒绝静默降级。该会话先跑任意一轮产生装配观测，或本单去 skills 重派，或 CCR_X0_PROBE=0 关闭探测`;
           appendDispatch({ ts: Date.now(), id: dispatchId, tier, target: veteran, status: "failed", receipt: truncate(msg, 200), session_id: veteran, ...(input.gid ? { project_anchor: anchor } : {}), ...(engineFields as object) });
           if (first) this.notifyDispatchClosed({ id: dispatchId, tier, ...(input.gid ? { gid: input.gid } : {}), anchor, actor }, "failed", msg, veteran); // 首发才进通知账（5min 窗内重复拒单台账行仍全量可查）
@@ -14830,7 +14852,38 @@ ${lines.join("\n")}
       void s.agent?.stop(); // 回收 parked 的 CLI 子进程（历史会话无 agent）
       this.sessions.delete(s.state.session_id);
       this.lastStoreTodos.delete(s.state.session_id);
+      // perf-baseline-2026-12-09 §5.1 P1-3＋§5.2 P2-8（修项二）：容量驱逐补 forget＋
+      // mgr 侧 per-sid churn 键清理——对照用户删卡路径（deleteSession 有 bridge.forget
+      // ＋lastStoreTodos 先例），此前被驱逐的外部会话遗留 Bridge 侧键位/定时器（29 键
+      // 族）＋本类 sid 键账（churn 下键集只增不减）。会话若经 replay 回流，键随活动重建
+      //（transcriptOffsets 重建=首读水合不误翻活；twinAuditPairs=下个孪生事件重记）。
+      if (s.state.external) this.bridge?.forget(s.state.session_id);
+      this.forgetSessionLedger(s.state.session_id);
     }
+  }
+
+  /** 会话离场（删除/容量驱逐）的 mgr 侧 per-sid churn 键统一清（perf-baseline §5.2
+   * P2-3/5/6/7/8 修项三）：titleRequested/turnReportSeen/assemblyObserved/
+   * assemblyProbeNegative/frameAgeCache/workerBoard 两账——均为 sid 键控、离场即死
+   * 数据（回场场景随活动自然重建，无语义损失）。dutyReceiptStaleNotedAt 键=验收单
+   * id（非 sid）不在此列，其界=写点惰性 TTL 逐出。 */
+  private forgetSessionLedger(id: string): void {
+    this.titleRequested.delete(id);
+    this.turnReportSeen.delete(id);
+    this.assemblyObserved.delete(id);
+    this.assemblyProbeNegative.delete(id);
+    this.frameAgeCache.delete(id);
+    for (const k of [...this.workerBoardSeen.keys()]) if (k.startsWith(id + ":")) this.workerBoardSeen.delete(k); // 键形 sid:event（sysRate 前缀扫描同款）
+    this.workerBoardMilestoneAt.delete(id);
+  }
+
+  /** churn 键账惰性 TTL 逐出共用件（perf-baseline §5.2 修项三；sysRate 500 clear /
+   * workerBoardMilestoneAt 先例同纪律）：超帽才扫、只清超窗旧账——超窗条目=读侧
+   * 本就视同缺席的语义死数据，误删零影响；在册活跃键恒新鲜不受波及。 */
+  private static sweepStale<K, V>(m: Map<K, V>, cap: number, ttlMs: number, tsOf: (v: V) => number): void {
+    if (m.size <= cap) return;
+    const cut = Date.now() - ttlMs;
+    for (const [k, v] of m) if (tsOf(v) < cut) m.delete(k);
   }
 
   private cloneState(s: ManagedSession): SessionState {
