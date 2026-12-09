@@ -42,6 +42,7 @@
     "test:evictledger",
     "test:dispatchbomb",
     "test:dispatchfix",
+    "test:dqshadow",
     "test:drainfix",
     "test:engdistb",
     "test:enginefix",

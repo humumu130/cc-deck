@@ -14,12 +14,16 @@
 // 场景→注入→观察→恢复验证→红绿证：
 //   Q1 触顶编排成立：两 worker 真活在忙（/api/state real_active=2），队列空。
 //   Q2 满盘排队：ORG 写穿 ENOSPC → ACK 仍 queued:true（内存权威受理，服务不拒）；
-//     退避梯红证（第 1 次 warn…x3 error）＋盘上队列恒旧态（item 不落）。
+//     退避梯红证（第 1 次 warn…x3 error）＋盘上队列恒旧态（item 不落）＋
+//     #427 影子副本红绿证（写穿失败即时落 dataDir 影子——重启补账的持久化地基）。
 //   Q3 面隔离：同窗 DATA 面（events.ndjson/chain-audit.jsonl，正常盘）照写——
 //     org 满≠data 满的落盘拓扑红证。
-//   Q4 释放后重启丢单：梯尽（x3 error 后无 timer）→释放→重启 → queued=0——
-//     「内存队列权威但重启将丢」的实锤红证（dispatch-queue.ts:61 自述面）。
-//   Q5 梯内恢复补写：再次满盘入队后**在 1s 首退避拍内**释放 → 重试定时器携最新
+//   Q4 释放后重启零丢单（#427 修后绿证；修前红证=满盘窗单蒸发仅日志留痕）：梯尽
+//     （x3 error 后无 timer）→释放→重启 → 影子对账补账——满盘窗受理单在队，
+//     影子清账（盘面修复后影即删）。
+//   Q5 重建触顶＋健康排队：重启后排队链完好＋满盘窗单**持续在场**（与 Q4 成对：
+//     零丢单不是瞬态——影子补账后的盘面就是新的持久化基线）。
+//   Q6 梯内恢复补写：再次满盘入队后**在 1s 首退避拍内**释放 → 重试定时器携最新
 //     items 补写成功——无新派单、文件即含该单（W-RESTARTDESIGN ⑥ 绿证）。
 //
 // 红线落地：同 chaos-diskfull——只写 CHAOS_FULL_DIR（容器 --tmpfs size= 限额挂载），
@@ -28,8 +32,9 @@
 // 直跑：容器内（run-container.sh）；裸 Linux 需 CHAOS_FULL_DIR 指向限额挂载。
 
 for (const k of ["CCR_DATA_DIR", "CCR_ORG_DIR", "CCR_PORT", "CCR_PARENT_PID", "CCR_RELAY_CHILD", "CCR_CWD", "CCR_TOKEN"]) delete process.env[k];
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import http from "node:http";
 import { ConsoleClient, Recorder, eventsRawSize, freshBase, pickPort, startRelay, wait, waitFor, waitRelayReady, type RelayEnvSpec } from "./chaos-harness.js";
@@ -79,6 +84,20 @@ function canaryWrite(dir: string): boolean {
 function queueIds(dir: string): string[] {
   try {
     const raw = JSON.parse(readFileSync(join(dir, "dispatch-queue.json"), "utf-8")) as { items?: { dispatch_id?: string }[] };
+    return Array.isArray(raw.items) ? raw.items.map((x) => String(x.dispatch_id ?? "")) : [];
+  } catch { return []; }
+}
+
+/** #427 影子副本路径（与 src/dispatch-queue.ts dispatchQueueShadowPath 同式复算——
+ * 命名契约钉在测试侧，漂移即红）。影子恒落 relay 的 dataDir（正常盘面）。 */
+function shadowPath(dataDir: string, orgDirPath: string): string {
+  const key = createHash("sha256").update(resolve(orgDirPath)).digest("hex").slice(0, 12);
+  return join(dataDir, `dispatch-queue.shadow-${key}.json`);
+}
+/** 影子内容读侧：在队 dispatch_id 列表（缺/坏=空）。 */
+function shadowIds(dataDir: string, orgDirPath: string): string[] {
+  try {
+    const raw = JSON.parse(readFileSync(shadowPath(dataDir, orgDirPath), "utf-8")) as { items?: { dispatch_id?: string }[] };
     return Array.isArray(raw.items) ? raw.items.map((x) => String(x.dispatch_id ?? "")) : [];
   } catch { return []; }
 }
@@ -150,6 +169,9 @@ async function main(): Promise<number> {
   con.send("PING", {});
   const pong = await con.waitEnv((e) => e.type === "PONG" && con.envelopes.indexOf(e) >= pongSince, 3000);
   rec.assert(!!pong, "Q2.7 满盘期 WS 服务照常（PONG 到）");
+  // #427 影子副本：写穿失败即落 dataDir 影子（满盘窗受理单的持久化地基——修前红/修后绿）
+  const shadowHasQ3 = await waitFor(() => shadowIds(spec.dataDir, orgFull).includes(String(q3?.dispatch_id ?? "#")), 5000);
+  rec.assert(shadowHasQ3, "Q2.8 #427 影子副本即时落影：满盘窗受理单进 dataDir 影子（org 满≠data 满——重启补账地基）", `shadow=[${shadowIds(spec.dataDir, orgFull).join(",").slice(0, 40)}]`);
 
   // ---------------- Q3 面隔离（DATA 正常盘照写） ----------------
   rec.section_("Q3 面隔离：org 满 ≠ data 满（落盘拓扑红证）");
@@ -165,34 +187,41 @@ async function main(): Promise<number> {
   try { chainAudit = readFileSync(join(spec.dataDir, "chain-audit.jsonl"), "utf-8"); } catch { /* 未建=空 */ }
   rec.assert(chainAudit.includes("worker-cap"), "Q3.3 撞帽审计帧落 DATA 面（chain-audit.jsonl 同窗照写）");
 
-  // ---------------- Q4 释放后重启丢单（内存权威重启即灭） ----------------
-  rec.section_("Q4 梯尽后释放→重启丢单（内存权威重启即灭红证）");
+  // ---------------- Q4 释放后重启零丢单（#427：影子对账补账） ----------------
+  rec.section_("Q4 梯尽后释放→重启零丢单（#427 影子补账绿证）");
   rmSync(join(FULL_DIR, "chaos-filler.bin"), { force: true });
   rec.assert(canaryWrite(FULL_DIR), "Q4.1 空间释放红证（canary 复写）");
   const idsAfterFree = queueIds(orgFull);
-  rec.assert(!idsAfterFree.includes(String(q3?.dispatch_id ?? "#")) && idsAfterFree.includes(String(qBase?.dispatch_id)), "Q4.2 释放后无人补写（梯已尽无 timer——满盘窗单仍缺席，文件只余健康盘期的基线单）", `ids=[${idsAfterFree.join(",").slice(0, 40)}]`);
+  rec.assert(!idsAfterFree.includes(String(q3?.dispatch_id ?? "#")) && idsAfterFree.includes(String(qBase?.dispatch_id)), "Q4.2 释放后无人补写（梯已尽无 timer——盘面仍旧态，文件只余健康盘期的基线单；补账在重启对账腿）", `ids=[${idsAfterFree.join(",").slice(0, 40)}]`);
   relay.kill9();
   await wait(500);
   const relay2 = await startRelay(spec, { extraEnv: relayEnv, label: "dq-relay2" });
   const ready2 = await waitRelayReady(spec, 25_000);
   rec.assert(ready2, "Q4.3 重启就绪（org 曾满不阻启动——读侧不受残局影响）");
   const st4 = await apiState(port, TOKEN);
-  const idsAfterRestart = queueIds(orgFull);
   // 排水竞态容忍：基线单重启后「仍在队」或「已被 boot 排水消费（重放 running/终态行）」
-  // 皆证持久化链完好（reloadDispatchQueue→drain 是队列的本职——queued 计数是瞬态）
+  // 皆证持久化链完好（reloadDispatchQueue→drain 是队列的本职——queued 计数是瞬态）。
+  // bootfast2 把数据步后台化（listen 先起）——就绪信号先于 reload，等补账落盘再读。
   const qBaseSurvives = queueItemSurvives(orgFull, qBase?.dispatch_id);
-  rec.assert(qBaseSurvives && !idsAfterRestart.includes(String(q3?.dispatch_id ?? "#")),
-    "Q4.4 重启对账：基线单存活（在队或已排水消费）＋满盘窗单蒸发（内存权威重启即灭——仅 x3 error 日志留痕）", `queued=${st4?.queued} 基线末行=${lastLedgerStatus(orgFull, String(qBase?.dispatch_id))} ids=[${idsAfterRestart.join(",").slice(0, 40)}]`);
+  // #427 核心期待（先红后绿）：满盘窗 ACK 受理的 queued 单跨梯尽重启**零丢单**——
+  // boot reconcileDispatchQueueShadow 按影子补写盘面后照常回灌（修前红证：单蒸发仅
+  // x3 error 日志留痕——docs/night-audit/chaos-baseline-2026-12-09.md ⑤ 梯尽重启丢单）。
+  const q3Survives = await waitFor(() => queueItemSurvives(orgFull, q3?.dispatch_id), 10_000);
+  const idsAfterRestart = queueIds(orgFull);
+  rec.assert(qBaseSurvives && q3Survives,
+    "Q4.4 #427 梯尽重启零丢单：基线单＋满盘窗单双双存活（在队或已排水消费——影子补账后回灌）", `queued=${st4?.queued} 基线末行=${lastLedgerStatus(orgFull, String(qBase?.dispatch_id))} 满窗末行=${lastLedgerStatus(orgFull, String(q3?.dispatch_id))} ids=[${idsAfterRestart.join(",").slice(0, 40)}]`);
+  const shadowCleaned = await waitFor(() => !existsSync(shadowPath(spec.dataDir, orgFull)), 5000);
+  rec.assert(shadowCleaned, "Q4.5 影子清账（盘面修复即删影——不留陈影复活面）", shadowPath(spec.dataDir, orgFull));
   const con2 = await ConsoleClient.connect(port, TOKEN, { name: "dq-console2" });
 
-  // ---------------- Q5 重建触顶＋健康排队（丢单对照） ----------------
-  rec.section_("Q5 重建触顶→健康排队（丢单永久可见对照）");
+  // ---------------- Q5 重建触顶＋健康排队（零丢单持续在场对照） ----------------
+  rec.section_("Q5 重建触顶→健康排队（零丢单持续在场对照）");
   const g2 = await dispatchUntilQueued(con2, port, base, g1.nextAnchor + 1, "dq-w2", 6);
   const q6 = g2.q;
   const fileHas6 = await waitFor(() => queueIds(orgFull).includes(String(q6?.dispatch_id)), 8000);
   const ids5 = queueIds(orgFull);
   rec.assert(q6?.queued === true && fileHas6, "Q5.1 重启后触顶排队链完好（健康盘排队即落盘）", `spawned=${g2.spawned} ids=[${ids5.join(",").slice(0, 60)}]`);
-  rec.assert(queueItemSurvives(orgFull, qBase?.dispatch_id) && !ids5.includes(String(q3?.dispatch_id ?? "#")), "Q5.2 基线单跨重启存活＋Q2 丢单永久缺席（重启不找回——与 Q4.4 成对红证）", `ids=[${ids5.join(",").slice(0, 60)}]`);
+  rec.assert(queueItemSurvives(orgFull, qBase?.dispatch_id) && queueItemSurvives(orgFull, q3?.dispatch_id), "Q5.2 基线单＋满盘窗单持续在场（#427 零丢单非瞬态——影子补账后的盘面即新持久化基线，与 Q4.4 成对）", `ids=[${ids5.join(",").slice(0, 60)}]`);
 
   // ---------------- Q6 梯内恢复补写（W-RESTARTDESIGN ⑥ 绿证） ----------------
   rec.section_("Q6 梯内恢复补写（首退避拍内释放→重试携 items 补写）");
