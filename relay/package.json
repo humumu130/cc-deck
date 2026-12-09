@@ -8,6 +8,7 @@
     "spike": "tsx scripts/spike.ts",
     "test:bus": "tsx tests/test-event-bus.ts",
     "test:sessions": "tsx tests/test-sessions.ts",
+    "test:sessionmutex": "tsx tests/test-sessionmutex.ts",
     "test:ws": "tsx tests/test-ws.ts",
     "test:history": "tsx tests/test-history.ts",
     "test:allow-rules": "tsx tests/test-allow-rules.ts",

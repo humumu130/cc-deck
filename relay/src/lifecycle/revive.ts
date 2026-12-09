@@ -10,6 +10,7 @@ import { truncate } from "../summarizer.js";
 import { findGroup } from "../projects.js";
 import { resumePendingWindowMs } from "../session-manager.js"; // 类侧导出单源（S5 拆分面：常量级工具，S6 可提公共件
 import { autoTierOf, recordWouldDo, observeBucket } from "../auto-tiers.js"; // observe3：revive 族三档挂档点（边界声明见 auto-tiers.ts——#PMRESUME/#36 状态恢复不入族）
+import { cliHostAlive } from "../injector.js"; // W-SESSIONMUTEX 复活重放必修点②（裁决四-2）：pid 探测映像校验同源（injector 既有 cliHostAlive——纯 fs/child_process 无环）
 
 // 样板参数：真身 SessionManager——any 网关为跨 private 成员边界（行为等价由
 // test-dispatch + parity 锁死，非类型信任面）。模块级工具（findGroup/
@@ -115,6 +116,10 @@ export function resumeLeaderAfterReboot(mgr: any): number {
   if (mgr.isRetiredMember && mgr.isRetiredMember(id)) { console.log("[pm-resume] Leader 已退休（编制除名）——不拉"); return 0; }
   if (s.resumePending && Date.now() - s.resumePending < resumePendingWindowMs()) { console.log("[pm-resume] resume 互斥窗内——本轮不拉（防双进程）"); return 0; }
   if (s.resumeCooldownUntil && Date.now() < s.resumeCooldownUntil) { console.log("[pm-resume] resume 熔断冷却中——本轮不拉（防死循环）"); return 0; }
+  // W-SESSIONMUTEX：孤儿进程面（本通道不走 reviveEligible——独立闸面补单点判据；
+  // 席位豁免不豁此道：PM 孤儿活着时拉第二实例=双值守双接活，正是撞车形态）
+  const twinWhy = sessionTwinWhy(s);
+  if (twinWhy && twinWhy !== "resume-in-flight") { console.log(`[pm-resume] 同 sid 活进程在（${twinWhy}）——不叠加实例，等其结束/重连`); return 0; }
   const wasWorking = s.state.pre_reboot_status === "WORKING";
   s.state.pre_reboot_status = undefined; // 清标防 #36 通道双拉（席位通道先跑）
   try {
@@ -281,6 +286,48 @@ export function todoStaleDays(): number {
   return Number.isFinite(n) && n >= 0 ? n : 3;
 }
 
+// W-SESSIONMUTEX（1105 晨，撞车三部曲根治——bootfast 1331/81905/2223 三活进程同
+// resume 互踩/boardpolish 孪生半成品/pmseat 双投递三实锤）：同 sid 单活进程守卫
+// 单点。判据（拦真不拦接管）：
+//   ① resumePending 窗内 = 拉起在途（原调用侧互斥统一收口到单点，纵深）
+//   ② **孤儿进程面（根因形态）**：内存无 agent（relay 重启后对象丢）但
+//      s.state.cli_pid 探测活 = 外部进程仍在工作——此刻 resume 新实例 = 双活实例
+//      并行接活写树。resumeAgent 原语义「接管杀旧」只能杀内存对象自己的 childPid，
+//      杀不到重启前遗留的孤儿——这正是 autoRevive 叠加实例的通道。
+//   内存 agent 在场（!ended）**不算孪生**：那是接管换代语义（原代码自带杀旧，
+//   renewable/reinjection 合法路径），拦了会破坏 PMRESUME/激活器。
+// 探测=cliHostAlive 映像校验（**复活重放必修点②**，裁决四-2：原 R1 裸
+// process.kill(pid,0) 无映像验证——Windows pid 回收快，回收假阳会把该会话的
+// resume 永久堵死；与 injector targetIsCliHost 同源（tasklist/ps 验 claude|node
+// 映像），回收 pid 归属无关进程即放行。macOS 生产实测 ps 路径、CI Linux 同；
+// CCR_TWIN_PROBE=0 测试逃生阀）。返回 null=可拉起；串=拦截因。
+// resumeAgent 头部+reviveSaved 头部（R1 P1-1 单点）+reviveEligible 前置+PMRESUME/
+// keepalive 调用侧四挂点全走本单点。
+export function sessionTwinWhy(s: any, now = Date.now()): string | null {
+  if (!s) return null;
+  if (s.resumePending && now - s.resumePending < resumePendingWindowMs()) return "resume-in-flight";
+  if (process.env.CCR_TWIN_PROBE === "0") return null;
+  if (!s.agent && s.state?.cli_pid) {
+    try {
+      if (cliHostAlive(s.state.cli_pid)) return `orphan-alive:${s.state.cli_pid}`;
+    } catch {
+      /* 探测异常=无孤儿，放行（fail-open：守卫堵真孤儿是防撞车，堵死拉起是事故） */
+    }
+  }
+  return null;
+}
+
+/** W-SESSIONMUTEX R1：孪生拦截 throw 统一构造——Error 带 twinBlock 标记位。
+ * dispatchWorker 熟手 catch 面以此区分「孪生拦截≠普通复活失败」（P2-2：普通失败
+ * 降级新会话=同 id 亲和续跑；孪生拦截降级=**换作者**进同单同树，与活孤儿进程的
+ * 双作者写树面未消解——树锁不拦新 sid）。两 throw 点（resumeAgent/reviveSaved
+ * 头部守卫）共用本构造，防消息漂移导致识别失效。 */
+export function twinBlockedError(twin: string): Error {
+  const err = new Error(`同 sid 已有活进程（${twin}）——拒绝叠加第二实例（W-SESSIONMUTEX）；外部实例结束或显式接管后再拉`);
+  (err as Error & { twinBlock?: boolean }).twinBlock = true;
+  return err;
+}
+
 export function reviveEligible(mgr: any, s: any): string | null {
   if (s.state.external) return "external";
   // W-RATELIMIT429：API 限流退避中不自动拉起/不喂活（429 下 revive/resume 重试风暴
@@ -289,6 +336,10 @@ export function reviveEligible(mgr: any, s: any): string | null {
   // 到点 onTurnEnd 退避定时器自清后恢复资格
   if (s.rateLimitBackoffUntil && Date.now() < s.rateLimitBackoffUntil) return "rate-limit-backoff";
   if (s.agent) return "agent-alive";
+  // W-SESSIONMUTEX：同 sid 单活守卫前置（autoRevive/#36/激活器候选研判即跳——
+  // 孤儿进程活着的会话不选入拉起名单，不浪费一轮 throw）
+  const twin = sessionTwinWhy(s);
+  if (twin) return twin === "resume-in-flight" ? "resume-in-flight" : "session-twin";
   // #26 M3 审查修正：挂起退休成员不自动拉起——组挂起=编制退休释放（板冻结）
   if (s.state.org_parked) return "org-parked";
   if (s.state.project_gid) {
