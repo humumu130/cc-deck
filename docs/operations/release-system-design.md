@@ -92,6 +92,7 @@ core 三段数值比较 → 相等时：正式 > 预发布；同为预发布取�
 | ECS 裸 IP | `http://8.133.211.170:8888` | ❌ 屏蔽 | ✅ 满速 | 无 TLS；固定名 + 版本化文件名都放；阿里云对 CF 境外回源 403（不能当 CF 的回源） |
 | CF Worker + KV | `https://cc.humumu.online` | ✅ 唯一全通 | ✅（速度波动 80KB/s~5.7MB/s） | KV 直出 ≤25MiB、Range/206 断点续传、`/dl/` attachment、`/view/` 在线预览、metadata.filename 控制下载名 |
 | GitHub Releases | `github.com/humumu130/cc-deck` | 视网络 | 慢/易超时 | 正式版档案（单一事实源之一）；手机更新链的最后兜底（懒解析 asset） |
+| CF Pages 下载口 | `https://cc-deck-dl.pages.dev` | ✅（CF 域） | ✅ | Actions 出包工件的整站镜像（见 3.1）；无 KV 25MiB 上限；test/snap 工件的主要公网出口 |
 
 CF Worker 路由要点（`cloudflare/src/worker.ts`）：
 - `/`、`/app` 主页与控制台；`/download/*` 兼容别名 → `/dl/*`。
@@ -101,6 +102,15 @@ CF Worker 路由要点（`cloudflare/src/worker.ts`）：
 - `latest.json` 主清单双镜像：CF 域 + ECS 同路径各一份（检查秒回，清单可达时整条检查链不出墙）。
 
 **已知硬约束**：KV 单值 25MiB 上限。R8 瘦身后 APK ~16MB 安全；若未来包体超限，CF 只能退 302 ECS（公司死路）——包体体积是架构级约束，需在构建侧持续控制。
+
+### 3.1 CF Pages 下载口（Actions 工件镜像，2026-12-09 工程化）
+
+`cf-dl-deploy` workflow（`.github/workflows/cf-dl-deploy.yml`）：tag push（`v*`）→ 等待 android/desktop 出包 run 成功 → 下载 artifacts → 整站镜像部署 CF Pages `cc-deck-dl`（生产分支 main，direct-upload 项目）→ curl 健康检查（manifest Content-Type + tag 断言 + 工件抽检 HEAD）。替代当日「Mac 中转手动 wrangler 部署」链路。
+
+- **站点形态**：整站恒 = 最新 tag 的工件（`android/` `win/` `mac/` 平铺原始产物名）+ `manifest.json`（机读：tag/来源 run/逐文件 size+sha256）+ `index.html`（人读下载页）+ `404.html`（**关键闸件**：无它 Pages 对未知路径回落 index 返 200，健康检查假阳）。不积历史——历史以 GitHub Releases 为档案。
+- **消费场景**：test 包不建 Release（test 分发纪律），Actions artifact 是其唯一集中处——下载口让无 GitHub 网络的机器直连 CF 拿安装包（R2 装机窗 win 机即此形态）；也是 snap/dev 通道工件的公网出口。
+- **secret**：`CLOUDFLARE_API_TOKEN` 只存 repo Actions secret（Pages:Edit 权限），不进代码/日志。
+- **约束**：非 `-nova` tag 被 desktop Nova-only 门拦红 → 本链路随红不部署（plain 退役语义）；dispatch 镜像老 tag 受 artifact retention（默认 90 天）限制；`workflow_dispatch` 支持 `dry-run`（走完等待/下载/组目录，不部署）与指定既有 `tag`。
 
 ## 4. 端上更新链
 
@@ -147,6 +157,7 @@ CF Worker 路由要点（`cloudflare/src/worker.ts`）：
 | 打 tag 前 | `release-guard.sh` | 版本漂移 / 烙印污染 / bundle 不同步 / tsc 错误 / web-console 语法 / 工作区脏 / bridge 回归 |
 | 任何构建前 | `check-bundle-sync.sh` | relay.mjs 三处不一致 / 旧产物 / bundle 语法错误 |
 | CI | android.yml / desktop.yml / relay.yml | tag 烙印 / dev 通道标识 / relay 自包含测试矩阵 |
+| tag 出包后 | cf-dl-deploy（自动） | 下载口断供/半成品（等出包 success 才部署 + 健康检查红面） |
 | 发版后 | release-publish.sh 第④步 | 清单/直链未生效（curl 实测） |
 
 ## 7. 已知约束与改进提案【未实施，待拍板】
@@ -166,3 +177,4 @@ CF Worker 路由要点（`cloudflare/src/worker.ts`）：
 - 主清单：`https://cc.humumu.online/dl/latest.json` + `http://8.133.211.170:8888/latest.json`
 - test 清单：`http://8.133.211.170:8888/latest-test.json`
 - 桌面 updater：`https://cc.humumu.online/download/tauri-latest.json`
+- Actions 工件下载口：`https://cc-deck-dl.pages.dev`（tag push 自动镜像，机读清单 `/manifest.json`；重跑/补跑：Actions 页 dispatch `cf-dl-deploy` 填 tag，演练勾 dry-run）
