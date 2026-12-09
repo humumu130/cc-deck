@@ -139,7 +139,7 @@ bump VERSION → version.mjs --write（七落点）→ build-plugin.mjs（bundle
 
 ### 3.5 跨网中继与验收单回流
 
-- **云桥链路**：relay `cloud-client`（`cloud-identity` Curve25519 密钥对）出站 WSS——端到端密文信封 `{n,c}`（tweetnacl）→ 桥双形态（ECS Node `ws://…:8790` / CF Worker `wss://cc.humumu.online/cloud`，DO 按设备 id `rl-` / `ph-` / `wb-` 点对点转发，零知识不落盘）→ 手机 / 网页同形态出站连接；配对凭 8 位一次性码（默认 5 分钟）；网页被拦环境自动降级 HTTP 长轮询（`/cloud-poll`）。
+- **云桥链路**：relay `cloud-client`（`cloud-identity` Curve25519 密钥对）出站 WSS——端到端密文信封 `{n,c}`（tweetnacl）→ 桥双形态（ECS Node `ws://…:8790` / CF Worker `wss://cc.humumu.online/cloud`，DO 按公钥派生的设备 id（`rl-`relay / `ph-`手机 / `wb-`网页 / `wt-`手表）点对点转发，零知识不落盘）→ 手机 / 网页同形态出站连接；配对凭 8 位一次性码（默认 5 分钟）；网页被拦环境自动降级 HTTP 长轮询（`/cloud-poll`）。
 - **验收单回流腿**（主链外唯一用户直接参与的腿）：`bin/acceptance` 出单（`data/acceptances/<id>.json`）→ 双链接（LAN 直提 ＋ KV 云链接 per-sheet key）→ 用户手机/网页填报 → CF Worker 校验提交入 KV（配额防烧穿闸）→ relay `startAcceptanceCloudPoll` 60s 轮询拉回 → `settleAcceptanceResult` 归因（cwd → gid 演进中，#198）→ 回填通知 ＋ 看板卡 done 联动。损失点台账见 pipeline-audit.md §10。
 
 ## 4. 部署面清单（2026-12-09 快照）
@@ -154,7 +154,7 @@ bump VERSION → version.mjs --write（七落点）→ build-plugin.mjs（bundle
 | **云端 · CF Worker** | `cc.humumu.online` / `cc-deck.humumu.online` | 云桥 `/cloud` ＋ `/cloud-poll` ＋ `/health`；网页托管（assets=web-console）；KV：更新清单 latest*.json、安装包 `/dl/`、文档预览 `/view/`、验收单云回流 | `cloudflare/wrangler.toml` ＋ `src/worker.ts` |
 | **云端 · CF Pages 下载口** | `cc-deck-dl.pages.dev` | 最新 tag 出包工件整站镜像 ＋ manifest.json（不积历史，历史版本以 GitHub Releases 为档案） | `.github/workflows/cf-dl-deploy.yml`（PR #393） |
 | **云端 · 阿里云 ECS** | `8.133.211.170` | 云桥 Node :8790 ⭕（TCP open；部署件 `deploy/cc-cloud-bridge/`）＋ APK 文件服务 :8888 ⭕（systemd `cc-apk.service`，`latest-test.json` HTTP 200；正本 `deploy/ecs-cc-apk/`） | README「进阶」；ECS 面 README |
-| **CI 面** | GitHub Actions | §2.3 五 workflow；secrets 仅 `CLOUDFLARE_API_TOKEN`（cf-dl-deploy 用，不进代码/日志） | 安全面审计 `docs/security-audit-2026-12-09.md` |
+| **CI 面** | GitHub Actions | §2.3 五 workflow；secrets：`CLOUDFLARE_API_TOKEN`（cf-dl-deploy 部署）＋ `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)`（桌面更新签名，仅经 `env:` 进 Build 步，脚本体零打印）；android.yml 零 secrets（默认 github.token 建 Release） | 安全面审计 `docs/security-audit-2026-12-09.md` CI 节 |
 
 ## 5. 新人上手路径
 
