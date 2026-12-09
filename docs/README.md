@@ -50,6 +50,7 @@ docs/
 
 | 文件 | 是什么 | 给谁看 | 状态 |
 |---|---|---|---|
+| [session-source-p2-design.md](design/session-source-p2-design.md) | 收纳来源开关二期备案：hook 按开关恢复上报＋orca 无特征会话进程亲代链识别（DEV-264/issue #358，含决策问题清单） | relay/hook 开发者 | 备案·待晋升令 |
 | [design-role-experience-reflux.md](design/design-role-experience-reflux.md) | 角色经验回流专项设计：注入+捕获+GC+迁移，三视角审查修订完 | 团队模式开发者 | 设计定稿·待实现 |
 | [design-project-card-model.md](design/design-project-card-model.md) | 项目卡与项目模型设计：快捷链接/多路径聚合/未立项分组 | 桌面前端开发者 | 设计定稿·待实现 |
 | [design-expo-07.md](design/design-expo-07.md) | expo 手机端 0.7 化设计：桌面能力移植的手机适配取舍 | 手机端开发者 | 实现进行中（0.7.0-test 批） |
