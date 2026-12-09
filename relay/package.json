@@ -24,6 +24,7 @@
     "test:dev198-s3r1-proc": "tsx tests/test-dev198-s3r1-proc.ts",
     "test:dev205-cloud-probe": "tsx tests/test-dev205-cloud-probe.ts",
     "test:dev216-turnspool": "tsx tests/test-dev216-turnspool-isolation.ts",
+    "test:dev219-turnspool-env": "tsx tests/test-dev219-turnspool-env.ts",
     "test:todo-env": "tsx tests/test-todo-env.ts",
     "test:waiting-deadlock": "tsx tests/test-waiting-deadlock.ts",
     "test:cloud": "tsx tests/test-cloud.ts",

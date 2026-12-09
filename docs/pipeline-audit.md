@@ -442,7 +442,7 @@ VERSION（唯一事实源，七落点由 version.mjs --write 派生）
 | **artifacts 索引** | data/artifacts-index.json + deliverables.json | 双写口：deliver POST（登记面）/artifacts 关联持久化（W-ART） | 落盘 ✓ | ①两索引并存语义分叉面（W-ORPH 兜底落位批处理过孤儿）②登记=意图声明制（文件移动/删除后索引悬空——无失效扫描） |
 | **events 流** | data/events.ndjson | 单写口：bus.emit（seq 单调；transient 帧不带 seq 不落盘） | append-only ✓ | ①transient 帧离线不补发（设计）②重启窗 in-flight 帧黑洞（W-INJECT 已修账本回退）③seq 回绕客户端失聪（isBeyondBuffer 单向，W-NREV-B 拍板项）④体积单调涨（17.7/41MB 实测，无轮转策略——低危） |
 | **chain-audit** | data/chain-audit.jsonl | 单写口：emitChainAudit（#199 C 四动作） | append-only ✓ | 镜像→KV 同步未挂载（P2）；与 events.ndjson 职责分工——events=会话域帧、chain-audit=链路动作审计 |
-| **turn-spool** | data/turn-spool/<sid>.jsonl | 单写口：turn-report.mjs 失败静默落（CLI 侧） | 落盘 ✓ drain 清档 | ①spool 自身无帽（长期 relay 死亡=无限涨，低危）②drain 幂等靠 uuid/指纹（P3） |
+| **turn-spool** | data/turn-spool/<sid>.jsonl | 单写口：turn-report.mjs 失败静默落（CLI 侧）；DEV-219 案 B 后托管会话写点随实例走（childEnv 下发 CCR_TURN_SPOOL_DIR=resolve(dataDir/turn-spool)，env 缺席外部会话回落家缺省） | 落盘 ✓ drain 清档 | ①spool 自身无帽（长期 relay 死亡=无限涨，低危）②drain 幂等靠 uuid/指纹（P3）③独立部署形态写读分叉（DEV-216 只修读侧）已收口（DEV-219 案 B，测试 test:dev219-turnspool-env 三腿锚）④外部会话（不经 childEnv）在独立形态断联窗仍落家无消费者（案 B 边界外，低危备案——独立形态外部桥接本非部署面） |
 | **板文件** | org/<gid>/board.json | 多写口：upsertBoardEntry/moveEntryByDispatch（裸设置器！）/对账告警 upsert/gate 翻转/依赖解锁 | 全量覆盖写 | ①**无 journal**（单点全量覆盖写——W-SSOT-C 架构级风险，建议 delta journal）②第四写口碾闸面（D2）③三账缺角靠 runLedgerRecon 事后对账 |
 | **验收单** | data/acceptances/<id>.json+.results.json | 双写口：出单 bin/acceptance（写单）/回流+云回流（写 results） | 落盘 ✓ history 帽 50 | 归因键演进中（cwd→gid，#198 W1）；results 云回流 k nonce 去重 ✓ |
 
