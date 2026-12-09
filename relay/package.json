@@ -344,6 +344,11 @@
     "test:w3-domains": "../scripts/cc-bare.sh tsx tests/test-w3-domains.ts",
     "test:stream-delta": "../scripts/cc-bare.sh tsx tests/test-stream-delta.ts",
     "test:cmode-batch2": "../scripts/cc-bare.sh tsx tests/test-cmode-batch2.ts",
+    "test:chaos-kill9": "tsx tests/chaos/chaos-kill9.ts",
+    "test:chaos-netcut": "tsx tests/chaos/chaos-netcut.ts",
+    "test:chaos-diskfull": "tsx tests/chaos/chaos-diskfull.ts",
+    "test:chaos-config": "tsx tests/chaos/chaos-config.ts",
+    "test:chaos-all": "bash tests/chaos/chaos-run.sh",
     "test:m-observ": "../scripts/cc-bare.sh tsx tests/test-m-observ.ts"  },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.241",
