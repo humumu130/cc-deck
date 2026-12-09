@@ -86,14 +86,26 @@ export function loadConfig(): RelayConfig {
   const envToken = process.env.CCR_TOKEN;
   // 插件/daemon 形态没有外部传 token：data/token 持久化（首启生成，重启不变，手机不用重配）
   const tokenFile = join(dataDir, "token");
-  let token: string;
+  let token = "";
   if (envToken && envToken.length >= 8) {
     token = envToken;
-  } else if (existsSync(tokenFile)) {
-    token = readFileSync(tokenFile, "utf-8").trim();
   } else {
-    token = randomUUID().replace(/-/g, "");
-    writeFileSync(tokenFile, token, "utf-8");
+    const fileExisted = existsSync(tokenFile);
+    const persisted = fileExisted ? readFileSync(tokenFile, "utf-8").trim() : "";
+    if (persisted) {
+      token = persisted;
+    } else {
+      // #414：token 文件存在但 trim 后为空（盘满截断/半写）＝损坏，不能吃 ""——
+      // 空 token 会让所有 (searchParams.get("token") ?? "") 比较面对无凭据请求
+      // 空对空相等=fail-open（chaos C1 定罪）。视为首启同款：重生成并回写；写失败
+      // 抛错=fail-fast（与首启同语义，不 fail-open）。已配对设备需用新 token 重新配对。
+      token = randomUUID().replace(/-/g, "");
+      writeFileSync(tokenFile, token, "utf-8");
+      if (fileExisted) {
+        // fileExisted 仅为区分「首启生成」（安静）与「空值重生成」（高危日志）两种面
+        console.error(`[config] data/token 为空（截断/损坏），已重新生成（#414）——旧 token 不可恢复，已配对设备需重新配对`);
+      }
+    }
   }
   // #293 默认工作目录三级来源：CCR_CWD 显式配置 → sticky（上次创建会话的有效目录，
   // data/last-cwd，session-manager 创建成功时写入）→ 用户主目录。守护/插件形态下
@@ -112,11 +124,19 @@ export function loadConfig(): RelayConfig {
   let bridgeToken = process.env.CCR_BRIDGE_TOKEN ?? "";
   const bridgeTokenPath = join(dataDir, "bridge-token");
   if (!bridgeToken) {
-    if (existsSync(bridgeTokenPath)) {
-      bridgeToken = readFileSync(bridgeTokenPath, "utf-8").trim();
+    // #414 同款守卫：bridge-token 文件截断为空时不能吃 ""——/bridge/hook 与
+    // /api/pair-issue 的 (headers["x-bridge-token"] ?? "") 比较同样空对空相等
+    //（虽限回环，仍属 fail-open 面）；空值视为损坏重生成，写失败=fail-fast。
+    const fileExisted = existsSync(bridgeTokenPath);
+    const persisted = fileExisted ? readFileSync(bridgeTokenPath, "utf-8").trim() : "";
+    if (persisted) {
+      bridgeToken = persisted;
     } else {
       bridgeToken = randomUUID().replace(/-/g, "");
       writeFileSync(bridgeTokenPath, bridgeToken, "utf-8");
+      if (fileExisted) {
+        console.error(`[config] data/bridge-token 为空（截断/损坏），已重新生成（#414）——hooks 桥接客户端读 data/bridge.json 自动跟新值`);
+      }
     }
   }
 

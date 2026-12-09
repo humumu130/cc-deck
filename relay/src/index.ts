@@ -66,6 +66,16 @@ if (process.env.CCR_PARENT_PID) {
 
 const cfg = loadConfig();
 
+// #414 鉴权材料非空硬闸（fail-closed 兜底）：loadConfig 对空/截断 token 已重生成
+//（正常路径恒非空），此处再兜一层——万一未来新增 token 来源把空值带回 cfg，
+// ws-server 全部 24 处比较面（22×`(searchParams.get("token") ?? "") !== cfg.token`
+// ＋2×x-bridge-token 同型）会空对空相等=无凭据放行（fail-open，chaos C1 定罪
+// 形态）。空值宁可拒启动（fail-fast），绝不带着空 token 服务。
+if (!cfg.token || !cfg.bridgeToken) {
+  console.error(`[relay] 鉴权材料为空（token=${cfg.token ? "ok" : "空"}，bridgeToken=${cfg.bridgeToken ? "ok" : "空"}）——拒绝启动（#414 fail-closed 闸）`);
+  process.exit(1);
+}
+
 // #29（A 路补刀）：进程级兜底——HTTP/WS 回调里漏网的 throw（畸形输入触发解析异常等，
 // 如 /artifacts 的 %ZZ URIError 旧例）默认行为是杀掉整个 relay，全部会话陪葬。
 // 已知 throw 点都在源头修（try/catch 400），这里只兜未枚举到的：记日志留痕继续跑。
