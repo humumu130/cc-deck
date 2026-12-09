@@ -122,7 +122,12 @@
    一处）；**值保留 8797 勿改 0**——`SessionManager` 经 `resolveEnvScope(port)` 消费
    port（8787→production、其他正口→sandbox、`<=0`→unknown），改 0 会把权限审计
    environment 从 sandbox 翻成 unknown（语义变更）；grep 8797 命中＝真绑定
-   （test-cloud）＋已标注 mock 面，噪音已自描述。
+   （test-cloud）＋已标注 mock 面，噪音已自描述。**客户端定位 env（探针目标口）同须
+   避窗**——探针口落进任何绑定窗即「连上活服务」型撞口（非 EADDRINUSE 形，静默
+   改 curl 语义）：watchagent ⑤-d 探针口原 18995 落自家窗 [18790,19289] 内，
+   pid%500==205 时 spawnSync 阻塞事件循环+curl 连自家 ws-server 无应答 → 15s
+   timeout status=null 假红（CI run 48335478877 实红，2026-12-10 定性，flake
+   台账 FK-3；迁 8898 无主口，登记表见下）。
 5. **裸跑口径一律走 `scripts/cc-bare.sh`（ccrenv-bare-harden，2026-12-04）**：跑验/复现要
    「干净 env」时 `cd relay && ../scripts/cc-bare.sh npx tsx tests/<suite>.ts`——helper exec 前
    剥掉继承 env 里**全部** `CCR_*`（worker 会话 env 实测带 10+ 只外层泄漏，`CCR_DATA_DIR`
@@ -161,6 +166,7 @@
 | 8893 | test-artifacts | watch | DEV-239 定性收编：DEV-234 直跑红经基线边界实证＝pre-#300 复现、#300-#302 单源收敛后自愈（38/0），注册入 watch |
 | 8896 | test-artifact-view | watch | DEV-234 裸件收编入 watch |
 | 8897 | test-subfanout | watch | 原行误标 matrix——实为无脚本裸件（三层皆无），DEV-234 收编入 watch 并纠行 |
+| 8898 | test-watchagent | matrix | 非绑定：⑤-d CLI 探针**目标口**（客户端定位 env，约定 4 末段「同须避窗」）；2026-12-10 迁自 18995——原值落本件自家绑定窗 [18790,19289]（18790+(pid%500)），pid%500==205 即自撞：spawnSync 同步阻塞事件循环 → curl 连自家 ws-server（内核 backlog 收下）永无应答 → 15s timeout SIGTERM status=null 假红＝CI run 48335478877 实红（12-10 00:0x 段，rerun 绿；2026-12-10 定性，flake 台账 FK-3）；8898 系 8790-8899 段无主口实勘选定（全仓 grep 零命中——engine-brand:28/session-domain.js:1391 两处系 SVG fill-opacity 数值巧合非口值）；虽非绑定仍登记：防后续套件取此口真绑定后探针语义再翻 |
 | 8941 | test-conn-stability | matrix | 原行「无脚本直跑」过时——已注册且在 matrix 层（DEV-234 盘点纠行）；spawn 真 relay；relayDir 直跑根修毕（2026-12-02 conn-stability-probe-fix：`fileURLToPath(new URL(".."))` 上溯式替换 `/scripts/` 残留正则，原 spawn ENOTDIR 直崩）；就绪/空口断言同批挂探针验身份三层腿（lock pid 活+pgid 自家组／lsof 持口者==lock pid／`/api/relay-name` 应答自家 token——约定 1 / PR #217；两轮对抗实证：竞态假绿窗与 macOS specific+wildcard 双 LISTEN 假绿面均被 token 应答腿封死） |
 | 8942 | test-tauritrust | watch | 非绑定（约定 4）实证落定——原「是否绑定待修 conn-stability 时一并核」挂起项销项（2026-12-02 conn-stability-probe-fix 复核与 r2 亲核〔互审 A P2〕一致）：全文件唯一「8942」命中＝:1 单号注释 `t-8942b92a`（非口值），实际钉口 CCR_PORT=8871（:41 startServer）——行保留为表成员计数锚；层随 8871 行 DEV-234 收编同步标 watch |
 | 18901 | test-board-persist-channel | matrix | 固定口落在随机带内（带内注记①同步列名）；原为带内注记挂名无表行——2026-12-07 DEV-240 C 批收编时补行（重件晋 matrix，登记表以绑定者为准补全）；`CCR_PORT` 缺省 18901（:17），startServer 真绑定 |
@@ -280,7 +286,8 @@ spawn 绑定）；`test-cmode-batch2.ts` 进程内 SessionManager 件（cfg 8797
   ①已登记 20 全景成员（含各随机式内 18000/19999 带界字面量）；②迁移六套件表达式
   （18000+random(2000)，非绑定，上文已销项）；③cfg/env 字面量非绑定（约定 4：permerr:78
   18999／inject-probe:36 18996／gatefix:27 18997／273-askuser:86 18973／273-askuser-e2e:28
-  18974／watchagent:199 18995 与 :309 18790 客户端定位 env／reviewfindings:237
+  18974／watchagent:207 8898（2026-12-10 FK-3 迁自 18995——客户端探针口落自家绑定窗
+  [18790,19289] 即自撞，见约定 4 末段与登记表 8898 行）与 :317 18790 客户端定位 env／reviewfindings:237
   mkCfg(18855)／dutywire:298 mkCfg(18810)）；④数值巧合非口值（ctxwm:100 18_694 token
   水位断言、268-cloud-watchdog:394 19_999 假时钟毫秒〔下划线式 2026-12-03 新命中归类〕、
   bench-read-mode:27/:35/:202 19193 行数注释〔:202=eventsDesc 描述串第三处，r2 复审 P3

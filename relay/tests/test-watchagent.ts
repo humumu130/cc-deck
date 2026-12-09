@@ -199,7 +199,12 @@ const CFG_KEY = "CCR_PATROL_DOING_STALE_MIN";
   assert(!!cli, "⑤ org CLI 物化在位");
   const spawnSync = (await import("node:child_process")).spawnSync;
   // 无监听端口（curl 0ms 拒绝 rc=7 秒回，trace 完整不挂）；剔代理+timeout 兜底
-  const cliEnv = { ...process.env, CCR_DATA_DIR: DATA, CCR_TOKEN: cfg2.token, CCR_PORT: "18995", no_proxy: "*", NO_PROXY: "*" } as Record<string, string>;
+  // 探针口=8898（8790-8899 段无主口，登记见 test-port-allocation）：不得落 18xxx 随机带——
+  // 原 18995 落在本件自家服务窗 [18790,19289]（:169 式）内，pid%500==205 即自撞：spawnSync
+  // 同步阻塞事件循环 → curl 连上自家 ws-server（内核 backlog 收下）永无应答 → 15s timeout
+  // SIGTERM status=null 假红＝CI run 48335478877 实红形貌（2026-12-10 定性，flake 台账 FK-3；
+  // 红证=强制 PORT=18995 逐字复现，绿证=迁口后同强制条件全绿）
+  const cliEnv = { ...process.env, CCR_DATA_DIR: DATA, CCR_TOKEN: cfg2.token, CCR_PORT: "8898", no_proxy: "*", NO_PROXY: "*" } as Record<string, string>;
   delete cliEnv.http_proxy; delete cliEnv.https_proxy; delete cliEnv.HTTP_PROXY; delete cliEnv.HTTPS_PROXY; delete cliEnv.all_proxy; delete cliEnv.ALL_PROXY;
   const cliRun = spawnSync("/bin/bash", ["-x", cli, "patrol-suggest", CFG_KEY, "45", "CLI 真链发卡验证"], { encoding: "utf-8" as const, env: cliEnv, timeout: 15_000 });
   const trace = cliRun.stderr ?? "";
