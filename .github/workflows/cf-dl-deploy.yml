@@ -125,21 +125,29 @@ jobs:
 
       - name: Assemble site（android/ win/ mac/ 三类目录）
         # 分类依据 = 全路径中的 artifact 名：upload-artifact v4 多路径上传按最小公共祖先
-        # 保目录结构（android 工件内是 expo-app/android/.../release/*.apk 嵌套，R2 runbook
-        # 「目录内定位 *.apk」实证），故匹配全路径：…Tauri-Mac… → mac；…Tauri… → win；
-        # 其余（CC-Deck-<tag>）→ android（desktop-tauri/src-tauri 均小写，不误匹配）。
+        # 保目录结构（实测形态各异：android 是 expo-app/.../release/ 深嵌套，mac 反而只
+        # 保 dmg/、macos/ 顶层——artifact 名是唯一稳定分类锚），故匹配全路径：
+        # …Tauri-Mac… → mac；…Tauri… → win；其余（CC-Deck-<tag>）→ android
+        # （desktop-tauri/src-tauri 均小写，不误匹配）。
         # 文件平铺保留原始产物名（与 Release/装机 run artifact 同名，可对账）；同名碰撞
-        # （desktop 双 latest.json：bundle/ 与 nsis/ 各一份）以父目录名前缀去重。
+        # 以父目录名前缀去重。android 原始 splits（app-*-release.apk）与改名分发件
+        # （CC-Deck-*.apk）在 -test/正式 tag 的 artifact 里同字节双份并存——分发件在场
+        # 则跳过原始件（sort 序 CC-Deck-* 先落盘，ls 探测可靠）；-snap tag 无改名步只
+        # 有原始件，照常保留。
         run: |
           mkdir -p site/android site/win site/mac
           find staging -type f | sort | while read -r f; do
             base=$(basename "$f")
-            [ "$base" = "DEPLOY-CHECKLIST.md" ] && continue # 部署核对表是给出包人的，非下载物
             case "$f" in
               *Tauri-Mac*) catd=mac ;;
               *Tauri*)     catd=win ;;
               *)           catd=android ;;
             esac
+            [ "$base" = "DEPLOY-CHECKLIST.md" ] && continue # 部署核对表是给出包人的，非下载物
+            if [ "$catd" = android ] && [[ "$base" == app-*-release.apk ]] \
+              && ls site/android/CC-Deck-*.apk >/dev/null 2>&1; then
+              continue
+            fi
             dst="site/$catd/$base"
             if [ -e "$dst" ]; then dst="site/$catd/$(basename "$(dirname "$f")")-$base"; fi
             cp "$f" "$dst"
@@ -183,11 +191,14 @@ jobs:
           fs.writeFileSync("site/manifest.json", JSON.stringify(manifest, null, 2) + "\n");
           const mb = (n) => (n / 1048576).toFixed(1) + " MB";
           const BASE = "https://cc-deck-dl.pages.dev";
+          // 产物名含空格（"CC Deck Nova_*.exe"）——链接必须 URL 编码（encodeURI 编空格
+          // 不动 /），显示名保持原样
+          const url = (p) => `${BASE}/${encodeURI(p)}`;
           const rows = cats.map((c) => {
             const fs2 = files.filter((f) => f.category === c.key);
             if (!fs2.length) return "";
             return `<h2>${c.label}</h2><table><tr><th>文件</th><th>大小</th><th>sha256（前 16）</th></tr>` +
-              fs2.map((f) => `<tr><td><a href="${BASE}/${f.path}">${f.name}</a></td><td>${mb(f.size)}</td><td><code title="${f.sha256}">${f.sha256.slice(0, 16)}</code></td></tr>`).join("") +
+              fs2.map((f) => `<tr><td><a href="${url(f.path)}">${f.name}</a></td><td>${mb(f.size)}</td><td><code title="${f.sha256}">${f.sha256.slice(0, 16)}</code></td></tr>`).join("") +
               `</table>`;
           }).join("\n");
           fs.writeFileSync("site/index.html", `<!doctype html>
@@ -255,8 +266,10 @@ jobs:
             || { echo "::error::manifest.json Content-Type 非 application/json（疑似 index 回落——旧部署残留？）"; exit 1; }
           TAG="$TAG" node -e 'const m=require(process.env.RUNNER_TEMP+"/manifest.json");const t=process.env.TAG;if(m.tag!==t){console.error(`manifest.tag=${m.tag} != ${t}（旧部署未覆盖？）`);process.exit(1)}console.log(`manifest OK: tag=${m.tag} files=${m.files.length}`)'
           # ③ 抽头一件实体工件 HEAD（apk/exe/dmg 任一）——下载物真实在站
+          #     路径 URL 编码同 index 链接（产物名含空格）
           FIRST=$(node -p 'require(process.env.RUNNER_TEMP+"/manifest.json").files[0].path')
-          curl -fsS -m 60 -I "$BASE/$FIRST" | head -1
+          FIRST_URL=$(node -p 'encodeURI(require(process.env.RUNNER_TEMP+"/manifest.json").files[0].path)')
+          curl -fsS -m 60 -I "$BASE/$FIRST_URL" | head -1
           {
             echo "## ✅ 下载口已更新（tag ${TAG}）"
             echo "- 站点：${BASE}/（[manifest.json](${BASE}/manifest.json) · [index](${BASE}/)）"
