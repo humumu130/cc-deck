@@ -115,7 +115,10 @@ export async function killTree(root: number): Promise<"killed" | "gone"> {
   }
   const snap = await snapshotTree();
   const tree = [...descendantsOf(snap, root)];
-  if (!alive(root) && tree.every((p) => p !== root && !alive(p))) return "gone";
+  // gone 判定：树内（含 root——descendantsOf 以 root 为种子）无任何活口即「本来就没」。
+  // 原谓词 `p !== root && !alive(p)` 把恒在集合里的 root 当排除项，every 恒 false，
+  // gone 分支不可达、已死树误报 killed（#418）；树内有活口（含残留孤儿后代）则照走击杀。
+  if (!tree.some(alive)) return "gone";
   for (const pid of tree) {
     try {
       process.kill(pid, "SIGTERM");

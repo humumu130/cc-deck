@@ -7,7 +7,8 @@
 //   §B descendantsOf/treeCpuMs 合成快照（链/旁支/环安全/pid 缺席按 0）。
 //   §C snapshotTree 真机冒烟（ps/PowerShell 两路解析出口，自 pid 必在表）。
 //   §D killTree 真进程树（parent→child 双进程，SIGTERM→死透；win32 走 taskkill /T /F）
-//      ＋已死 pid 现行为（gone 分支不可达＝bug 记档）。
+//      ＋已死树 gone 语义（#418 修后锁正确行为：posix 区分 gone/killed＋零信号发送；
+//      win32 分支无回探恒 killed＝平台契约不翻）。
 // 沙盒：mkdtemp 临时脚本件，无口绑定、无 CLI 依赖；直跑 npx tsx tests/test-proc-tree.ts
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -134,16 +135,33 @@ try {
     }
   }
   // 已死 pid（真死进程收尸后的空号——不用 -1：posix kill(-1,·) 是进程组广播语义，
-  // root 下＝自爆，非合法 pid 入参域）：win32 taskkill 无回探（恒 killed）。posix
-  // 现行为同 killed——「gone」分支不可达（bug 记档 coverage-gap-2026-12-09 §bug1：
-  // tree 恒含 root，p!==root 使 every 恒 false——疑似本意 !tree.some(alive)）；
-  // 修复单落地后本断言应改期待 gone。
+  // root 下＝自爆，非合法 pid 入参域）。#418 修后锁正确行为：posix 已死树（root 死
+  // 且无活后代）报 gone 且零真实信号发送（探活 sig 0 不算；修前红＝误报 killed 且
+  // 对空号盲发 SIGTERM——coverage-gap-2026-12-09 §4 bug1 原记档形态）；win32 分支
+  // 无回探（taskkill 盲发恒 killed，平台契约不翻）。
   {
     const dead = spawn(process.execPath, ["-e", "process.exit(0)"]);
     const deadPid = dead.pid!;
     await new Promise<void>((r) => dead.once("exit", () => r()));
-    const ghost = await killTree(deadPid);
-    ok(ghost === "killed", `已死 pid 现行为 killed（gone 分支不可达＝bug 记档；win32 本就无回探）（实际 ${ghost}）`);
+    // 零信号计数：临时包 process.kill 计真实信号面（sig 0 探活除外），finally 必还原
+    const origKill = process.kill;
+    let realSignals = 0;
+    process.kill = ((pid: number, sig?: string | number) => {
+      if (sig !== 0) realSignals++;
+      return origKill(pid, sig as string | number);
+    }) as typeof process.kill;
+    let ghost: "killed" | "gone";
+    try {
+      ghost = await killTree(deadPid);
+    } finally {
+      process.kill = origKill;
+    }
+    if (WIN) {
+      ok(ghost === "killed", `已死 pid win32 平台契约 killed（taskkill 盲发无回探）（实际 ${ghost}）`);
+    } else {
+      ok(ghost === "gone", `已死树报 gone（#418：本来就没≠被我杀）（实际 ${ghost}）`);
+      ok(realSignals === 0, `gone 判定零真实信号发送（SIGTERM/SIGKILL 未发）（实际 ${realSignals}）`);
+    }
   }
 } finally {
   try { rmSync(T, { recursive: true, force: true }); } catch {}
