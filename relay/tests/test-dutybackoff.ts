@@ -3,7 +3,9 @@
 // test.97 三陈回执重复投喂 38h+）。
 // 三组（fake timer/短 env——无真实 sleep 长等待）：
 //   A 刀1：lastRealUserMessageAt 双源（真实 user_message 命中/[值守喂活] 注入排除/无消息
-//     null）+dutyUserActiveSkip 行为（活跃→true，超窗→false）
+//     null）+dutyUserActiveSkip 行为（活跃→true，超窗→false）；A5-A7 [CHAOS-G2] 分流
+//     红绿证——严格面 lastRealUserUtteranceAt（patrol 判据）排除八类机制注入回显族、
+//     含回执面 lastRealUserMessageAt（feedPM 判据）语义不变、句中引用词头不误伤
 //   B 刀2：dutyNoProgressDelayMs 级数表（5→15→30→60 封顶）+feedPM 无进展退避审计行
 //     （同 top 连喂→第 2 轮起 sleep·no_progress_backoff；top 变化复位）
 //   C 刀3：readDutyReviewed/markDutyReviewed 持久化往返+pendingAcceptanceReceipts 过滤
@@ -51,6 +53,50 @@ const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " +
   appendFileSync(ev, JSON.stringify({ type: "SESSION_LOG", session_id: "pm-2", ts: now - 15 * 60_000, payload: { kind: "user_message", text: "旧的" } }) + "\n");
   const at2 = lastRealUserMessageAt(DATA, "pm-2");
   ok(at2 !== null && now - at2 >= dutyUserActiveMin() * 60_000, "A4 15min 前消息出窗（不活跃）");
+}
+
+// ---------- A5-A7 [CHAOS-G2]（chaos 三轮 finding，2026-12-10）：失败回执×patrol 活跃判据分流 ----------
+// 修前缺陷：[派单失败回执] 等机制注入经 resumeAgent 落 kind=user_message，刀1 判据把
+// 它当「真实用户消息」→ 每条失败回执把 patrol runFull 静音 CCR_DUTY_USER_ACTIVE_MIN
+//（缺省 10min）——失败风暴=巡检全暗（刀2 TTL 撤单等治理链全延迟）。修向=分流：
+// patrol 面（dutyUserActiveSkip）走严格变体 lastRealUserUtteranceAt（机制注入族全排）；
+// feedPM 面维持 lastRealUserMessageAt（含派单回执——P2② 值守让位反双轰炸语义零波及）。
+{
+  const ev = join(DATA, "events.ndjson"); // A 块同源 events 文件（追加面）
+  const dutyFeedStrict = (await import("../src/duty-feed.js") as { lastRealUserUtteranceAt?: (d: string, s: string) => number | null }).lastRealUserUtteranceAt;
+  ok(typeof dutyFeedStrict === "function", "A5前置 严格面导出在（lastRealUserUtteranceAt——CHAOS-G2 分流落点，duty-feed.ts）");
+  if (dutyFeedStrict) {
+    const now5 = Date.now();
+    const sidG2 = "pm-target-g2";
+    // 机制注入回显族八类（session-manager 注入面同账——isSystemInjectedEcho 前缀锚定）
+    const injectedEchoes = [
+      "[派单失败回执] 你派的 轻立项 单（ab12cd34）失败：worker 撞墙\n请决定重派 / 换人接替 / 放弃，并同步任务板。",
+      "[派单 blocked 回执·待重排] 你派的 轻立项 单（ab12cd34）blocked 待重排：依赖未就绪",
+      "[派单 question 回执·escalation 指名] 你派的 轻立项 单（ab12cd34）需拍板：方向二选一",
+      "[worker 已交付] 轻立项单 ab12cd34 · 回执 /path/w-x.md\n回执摘要：结果：交付完毕",
+      "[PM 上线补投 · 交付回调 2 单未达（你离场/重启窗内交付）]\n· 轻立项单 ab12cd34（via stop-hook）",
+      "[唤醒卡 · v8 W2 条件唤醒] 2 条规则成立：\n· [task_ref:e1] pr 全绿——可收割",
+      "【审批路由 ab12cd34】worker「w1」请求使用 Bash：rm -rf tmp\n作为 PM 请代批",
+      "（Leader 上岗引导，系统消息）你已被创建为常驻团队的 Leader。请只做一件事：阅读本目录的 CLAUDE.md",
+    ];
+    appendFileSync(ev, JSON.stringify({ type: "SESSION_LOG", session_id: sidG2, ts: now5 - 30_000, payload: { kind: "user_message", text: "这个问题怎么看（真实话语）" } }) + "\n");
+    for (let i = 0; i < injectedEchoes.length; i++) {
+      appendFileSync(ev, JSON.stringify({ type: "SESSION_LOG", session_id: sidG2, ts: now5 - 25_000 + i * 1000, payload: { kind: "user_message", text: injectedEchoes[i] } }) + "\n");
+    }
+    const strictAt = dutyFeedStrict(DATA, sidG2);
+    ok(strictAt !== null && Math.abs(strictAt - (now5 - 30_000)) < 5,
+      `A5 严格面机制注入族全排除（实 ${strictAt}≈${now5 - 30_000}——八类回显不计，最近真实话语仍是 30s 前那条；修前=末条回执 ts〔红〕）`);
+    // A6 含回执面（feedPM）语义不变：同数据下回执仍算「活跃」——值守让位反双轰炸（P2②）
+    const inclAt = lastRealUserMessageAt(DATA, sidG2);
+    ok(inclAt !== null && Math.abs(inclAt - (now5 - 18_000)) < 5,
+      `A6 含回执面语义不变（实 ${inclAt}≈${now5 - 18_000}——回执仍入活跃窗，feedPM 值守让位零波及）`);
+    // A7 前缀锚定误伤面：句中引用词头（非 startsWith）=真实话语，两面同计
+    appendFileSync(ev, JSON.stringify({ type: "SESSION_LOG", session_id: "pm-g2-quote", ts: now5 - 20_000, payload: { kind: "user_message", text: "关于刚才那条 [派单失败回执] 我再说两句" } }) + "\n");
+    const qa = dutyFeedStrict(DATA, "pm-g2-quote");
+    const qb = lastRealUserMessageAt(DATA, "pm-g2-quote");
+    ok(qa !== null && Math.abs(qa - (now5 - 20_000)) < 5 && qb !== null && Math.abs(qb - (now5 - 20_000)) < 5,
+      "A7 句中引用不误伤（两面同计——前缀 startsWith 锚定，正常用户话语判据不变）");
+  }
 }
 
 // ---------- B 刀2：级数表 ----------

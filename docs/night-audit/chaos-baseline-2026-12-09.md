@@ -332,11 +332,13 @@ diskfull 16/config 23/dqfull 27/cloudb 24/heartbeat 14 零回归）。
 | id | 级 | 内容 | 建议落点 |
 |---|---|---|---|
 | CHAOS-G1 | **P2（已修——本批随场景两面放行）** | **cap-set 组帽上调在 WS 咽喉与 HTTP 白名单双双不放行**（orgAction case 自 #125 就在，外部全收 `unsupported org action: cap-set`——源码自嘲的 #212 坑第 N+2 犯）：生产全部「先调 headcount_cap」指引文案（addMember 触顶拒语/队列满 200 拒语）实际无路可走，唯 CCR_ORG_HEADCOUNT_CAP env 重启。红绿证=GC1.3/GC3.1（修前 unsupported→修后受理＋调帽排水）。headcount-trim 同族（boot/定时有覆盖）本批未动 | 已修：session-manager WS 直通清单＋ws-server ORG_HTTP_ACTIONS 各加一行（member-add 同信任级——可逆执行动作＋case 内自带排水） |
-| CHAOS-G2 | P2 | **失败回执注入被当「真实用户话语」**：`[派单失败回执]` 注入 Leader 落 kind=user_message，W-DUTYBACKOFF 刀1 据此判「PM-用户对话活跃」→**每条失败回执把 patrol runFull 整轮静音 10min**（缺省窗）——失败风暴=巡检全暗（刀2 TTL 撤单等治理链全部延迟）。场景内以 CCR_DUTY_USER_ACTIVE_MIN=1＋计时窗烧穿取证（GC5.2 诊断直方图：leader_um×1 且文本=失败回执） | `duty-feed.ts:115` 排除表扩「[派单*回执]」前缀族（与「[值守喂活]」同款——系统注入非用户话语） |
+| CHAOS-G2 | **P2（已修——2026-12-10 修批，GC5b 红绿证随批）** | **失败回执注入被当「真实用户话语」**：`[派单失败回执]` 注入 Leader 落 kind=user_message，W-DUTYBACKOFF 刀1 据此判「PM-用户对话活跃」→**每条失败回执把 patrol runFull 整轮静音 10min**（缺省窗）——失败风暴=巡检全暗（刀2 TTL 撤单等治理链全部延迟）。场景内以 CCR_DUTY_USER_ACTIVE_MIN=1＋计时窗烧穿取证（GC5.2 诊断直方图：leader_um×1 且文本=失败回执）。**已修：判据按消费面分流——patrol 面（`dutyUserActiveSkip`）改严格变体 `lastRealUserUtteranceAt`（`duty-feed.ts` isSystemInjectedEcho 八类机制注入回显族全排除：派单失败/blocked/question 回执＋[worker 已交付]＋[PM 上线补投＋[唤醒卡＋【审批路由＋（Leader 上岗引导），前缀 startsWith＋派单回执正则锚定）；feedPM 刀1 维持含回执面 `lastRealUserMessageAt`（worker_done 边值守让位反双轰炸——test-pm-duty-product P2② 语义零波及，A6 锚）。红绿证=GC5b（member-retire→在途单 failed 收口→回执落 Leader um→观察窗内「活跃窗跳过」行计数）：修前容器跑 43 ok/1 red（唯一红=GC5b.2，GC5b.1 注入面红证非空转）→修后 44 ok/0 red；gcap 总时长 78.9s→36.2s（刀2 自 boot 可达——上岗引导窗不再延迟撤单）。单测锚 test-dutybackoff A5-A7** | 已修：严格面排除表（新增机制注入须同步登记 isSystemInjectedEcho——与 session-manager 注入面同账） |
 | CHAOS-G3 | P3（记录性） | **紧帽（cap=席位数）下的排水竞速**：收口边的 drain 微任务与「failed 回执注入→resumeAgent 复活 Leader」同边（注入在 closeOpenDispatches 内、drain 在其后微任务），复活者同步置 WORKING 先占帽口→单发排水恒错过；sweep 关（测试态 CCR_NO_DISPATCH_SWEEP=1）时排队单无事件出口，生产 5min 周期 sweep 兜底（W-DRAINFIX 双触发语义实证）。附带：kill 边排水同为单发早火（当口帽未真释放即错过）——净事件边=回合收口 | 接受口径（sweep 兜底在）；如要治=排水延迟一拍重试或回执注入异步化 |
 
 ## 三轮遗留（四轮候选）
 
-- CHAOS-G2/G3 修复面（上表建议落点）——非阻塞，四轮对象化。
+- ~~CHAOS-G2 修复面~~ **已修（2026-12-10 修批）**：判据按消费面分流（patrol 严格面
+  lastRealUserUtteranceAt / feedPM 含回执面维持）——见上表 G2 行红绿证（GC5b＋
+  test-dutybackoff A5-A7）。CHAOS-G3 修复面仍留四轮对象化。
 - headcount-trim 外部面死路同族（CHAOS-G1 邻面，boot/定时有覆盖故低急）。
 - 手机端退避表（expo-app）仍留端上线（首轮备案原样）。

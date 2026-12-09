@@ -24,6 +24,10 @@
 //   GC5 排队超时：patrol 刀2 TTL（CCR_UNCLAIMED_TTL_H 加速口径 ~29s，缺省 6h 只压阈值
 //     不改编排）→ 台账 failed「未认领超时撤单」＋evictQueuedDispatch 驱逐＋boardtruth
 //     审计帧落 DATA 面。
+//   GC5b 失败回执×patrol 活跃窗（CHAOS-G2 红绿证，2026-12-10 修批随场景）：member-retire
+//     在途单 failed 收口→[派单失败回执] 注入 Leader 落 user_message——修前被 dutyUserActiveSkip
+//     当「真实用户话语」逐拍静音 runFull（失败风暴=巡检全暗）；修后判据分流（严格面
+//     lastRealUserUtteranceAt），回执落后观察窗零「活跃窗跳过」行。
 //   GC6 帽面×ORG 盘满：ORG 落限额 tmpfs 榨至 ENOSPC → 撞组帽仍 ACK queued（内存权威）
 //     ＋写穿退避梯 warn＋盘上恒旧态＋1s 首拍内释放补写（衔接二轮 dqfull 同梯，聚焦
 //     帽层面）＋台账/队列韧性不对称红证（补写只救队列文件，台账行无人补——CHAOS-Q2）。
@@ -245,9 +249,11 @@ async function main(): Promise<number> {
     CHAOS_LOG: join(base, "fake-cli.log"),
     CCR_PATROL_FULL_MS: "2500", // GC5：TTL 撤刀所在 runFull 拍加速（缺省 30min）
     CCR_UNCLAIMED_TTL_H: "0.005", // GC5：~18s 超时窗（缺省 6h——只压阈值不改编排）
-    CCR_DUTY_USER_ACTIVE_MIN: "1", // W-DUTYBACKOFF 刀1 活跃窗压到下限 1min：Leader 上岗
-    // 引导（用户消息形态）会让 runFull 整轮早退（「PM-用户对话活跃窗内跳过」）——刀2
-    // 在 runFull 中段，窗内永不可达；1min 后窗口过期刀2 恢复（GC5 计时含此窗）。
+    CCR_DUTY_USER_ACTIVE_MIN: "1", // W-DUTYBACKOFF 刀1 活跃窗压到下限 1min（真用户话语
+    // 仍静音 runFull——GC5b.2 的对照语义面）。[CHAOS-G2 修后口径] 上岗引导与派单回执
+    // 均不再静音 patrol（严格面 lastRealUserUtteranceAt 排除机制注入族）：刀2 自 boot
+    // 即可达（~TTL 到点撤单）。修前形态（引导/回执各静音 1min、GC5 计时含窗）见
+    // docs/night-audit/chaos-baseline-2026-12-09.md G2 行存档。
     CCR_PM_DUTY: "0", // 值守喂活链关（场景隔离：feedPM 对 Leader 的续拉回占是驻留席
     // 机制面的另一特性，混入会污染帽算术红证——LD 段用显式 COMMAND_MESSAGE 验证换代）
     CCR_PM_KEEPALIVE: "0", // #287 PM 常驻保活关（同上隔离：Leader 流死后 3s 自动拉回
@@ -345,6 +351,34 @@ async function main(): Promise<number> {
   con.send("PING", {});
   const pong = await con.waitEnv((e) => e.type === "PONG" && con.envelopes.indexOf(e) >= pongSince, 3000);
   rec.assert(relay.alive() && !!pong, "GC5.5 撤单拍服务连续性（relay 不崩＋PONG 到）");
+
+  // ---------------- GC5b 失败回执×patrol 活跃窗（CHAOS-G2 红绿证） ----------------
+  // 修前缺陷（三轮 finding G2）：[派单失败回执] 注入 Leader 落 kind=user_message，runFull
+  // 的 dutyUserActiveSkip 把它当「真实用户话语」→ 每条失败回执静音整轮全量巡检
+  // CCR_DUTY_USER_ACTIVE_MIN（缺省 10min）——失败风暴=巡检全暗（刀2 TTL 撤单等治理链
+  // 全延迟）。修向=判据分流：patrol 面走严格变体（机制注入族全排除），feedPM 面维持
+  // 含回执（值守让位反双轰炸，test-pm-duty-product P2② 在锁）。红绿证在本段：
+  // 红=修前回执落后 4s 观察窗内每拍（2.5s）必落「PM-用户对话活跃窗内…跳过」日志；
+  // 绿=分流后零跳过行（runFull 照跑）。
+  rec.section_("GC5b 失败回执×patrol 活跃窗（CHAOS-G2）");
+  const roster5 = rosterOf(orgFull);
+  const retiree2 = roster5[0]; // GC4 后 roster=[w1,w2,q2worker]——w1 在途单（actor=leader）failed 收口的确定性触发口
+  const rr5 = await orgAction(con, { action: "member-retire", gid, sid: retiree2 });
+  const t5 = Date.now();
+  const receiptUm = await waitFor(() => readEvents(spec.dataDir).some((e) =>
+    e.session_id === leaderSid1 && e.payload?.kind === "user_message" &&
+    String(e.payload?.text ?? "").startsWith("[派单失败回执]") && Number(e.ts ?? 0) > t5 - 2000), 15_000);
+  rec.assert(rr5?.ok === true && !!receiptUm, "GC5b.1 失败回执注入面红证（member-retire→在途单 failed 收口→Leader 落 [派单失败回执] user_message——G2 缺陷的注入源在案，非空转断言）",
+    `retire=${rr5?.ok ? "ok" : String(rr5?.error ?? "?").slice(0, 40)} um=${receiptUm ? "在" : "15s 缺"}`);
+  const logCut5 = relay.logs.length;
+  await wait(4200); // ≥1 个 runFull 拍（2500ms）——观察窗内回执 um 恒新鲜（窗 1min ≫ 窗口）
+  const newSkips = relay.logs.slice(logCut5).filter((l) => l.includes("PM-用户对话活跃窗内")).length;
+  rec.assert(newSkips === 0, "GC5b.2 patrol 不被失败回执静音绿证（CHAOS-G2 分流：回执 um 落后 4.2s 观察窗零「活跃窗跳过」行——修前每拍必跳〔红证形态 newSkips≥1〕，修后 runFull 照跑、刀2 治理链不受回执延迟）",
+    `新增跳过行=${newSkips}（修前形态：≥1）`);
+  // GC6 前提复位：retire 腾出编制位——cap-set 回 2 保持帽满（GC6.2 需 seats-busy 排队路径）
+  const capr2b = await orgAction(con, { action: "cap-set", gid, cap: 2 });
+  rec.assert(capr2b?.ok === true, "GC5b.3 GC6 前提复位（cap-set 2——retire 腾位后回帽满，GC6.2 排队路径在）",
+    JSON.stringify((capr2b?.ok ? capr2b.data : capr2b?.error ?? {}) as Record<string, unknown>).slice(0, 60));
 
   // ---------------- GC6 帽面×ORG 盘满（组帽排队写穿） ----------------
   rec.section_("GC6 帽面×ORG 盘满（组帽排队写穿）");

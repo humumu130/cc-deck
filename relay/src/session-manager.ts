@@ -50,7 +50,7 @@ import { projectBoard, clearBoardProjectionCache } from "./board-projection.js";
 import { chainBaseSlug, findContCard, harvestKeyOf } from "./board-recon.js"; // W-CARDLIFE-R2：slug 锚（同链前代卡寻址——pr-report MERGED 闭链）；W-ORPHANCARD 刀一/刀二（chainBaseSlug 基族扩展+findContCard 续跑复用）
 import { supersededChainPrs, branchBaseOf, type OpenPrSnap } from "./board-truth.js"; // W-BOARDTRUTH 刀1：同链 PR 收割即闭判定（纯函数）
 import { ghRepoFlag, ghSpawnEnv } from "./gh-repo.js"; // W-RELDEATH：gh pr list/close 显式 -R（治内嵌 cwd 非 git 仓库的裸 stderr）；v8-M3-S3：ghSpawnEnv 代理 env 单源
-import { appendDutyFeedLog, dutyActivityWindowMin, lastFrameAtFromEvents, sessionActiveByEvents, lastRealUserMessageAt, dutyUserActiveMin, dutyNoProgressDelayMs, type DutyFeedKind } from "./duty-feed.js"; // [W-DUTYWIRE] 纯函数底座（org.ts 同纪律：无环纯 fs）；W-DUTYBACKOFF：三刀数据面
+import { appendDutyFeedLog, dutyActivityWindowMin, lastFrameAtFromEvents, sessionActiveByEvents, lastRealUserMessageAt, lastRealUserUtteranceAt, dutyUserActiveMin, dutyNoProgressDelayMs, type DutyFeedKind } from "./duty-feed.js"; // [W-DUTYWIRE] 纯函数底座（org.ts 同纪律：无环纯 fs）；W-DUTYBACKOFF：三刀数据面（CHAOS-G2 分流：utterance=patrol 严格面）
 import { classifyDispatchFailure, isTransientFailure, scheduleTransientRetry, backoffDelayMs, type DispatchFailureReason, type DispatchOutcome } from "./dispatch-retry.js"; // #G5 失败分类+瞬态重试（S1：type 供收口行显式 failure_reason 透传）；W-RATELIMIT429 backoffDelayMs 限流指数退避；v8-M2 E5 DispatchOutcome=收口 outcome 四值（词表权威在彼处注释）
 import { archiveDispatchPrompt } from "./dispatch-run-archive.js"; // M1 run 留档①任务书快照（multica 借①）
 import type { CommandRole, DispatchTier, ForbiddenCommandAck } from "./org.js";
@@ -7390,11 +7390,16 @@ ${lines.join("\n")}
 
   /** W-DUTYBACKOFF 刀1 只读口（patrol 巡检抑制共用判据）：PM 值守目标最近
    * CCR_DUTY_USER_ACTIVE_MIN（缺省 10min）内有真实用户消息（排除值守注入回显）。
-   * true=对话进行中（巡检/喂活该让位）。 */
+   * true=对话进行中（巡检/喂活该让位）。
+   * [CHAOS-G2 分流]（2026-12-10）：本口改判**严格面** lastRealUserUtteranceAt——机制
+   * 注入（[派单失败回执]/[worker 已交付]/唤醒卡/审批路由/上岗引导族）不再构成
+   * 「用户活跃」，patrol runFull 不被回执静音（修前每条失败回执静音全量巡检 10min、
+   * 失败风暴=巡检全暗）；feedPM 刀1 维持含回执面 lastRealUserMessageAt（worker_done
+   * 边值守让位反双轰炸，P2② 语义零波及）。 */
   dutyUserActiveSkip(): boolean {
     const targetId = this.dutyTargetId();
     if (!targetId) return false;
-    const at = lastRealUserMessageAt(this.cfg.dataDir, targetId);
+    const at = lastRealUserUtteranceAt(this.cfg.dataDir, targetId);
     return at !== null && Date.now() - at < dutyUserActiveMin() * 60_000;
   }
 
@@ -7869,6 +7874,9 @@ ${lines.join("\n")}
     // W-DUTYBACKOFF 刀1（1106 用户实锤「一直在对话中还巡什么检」）：PM-用户对话活跃窗
     // 内（最近真实 user_message <CCR_DUTY_USER_ACTIVE_MIN 缺省 10min，**排除值守注入
     // 回显**）本轮跳过——不注入不唤醒，窗口过后自然恢复。审计 sleep·reason=user_active。
+    // [CHAOS-G2 分流]：本面（feedPM）**维持含派单回执**（lastRealUserMessageAt）——
+    // worker_done/failed 边回执直达后值守让位不叠轰炸（P2②）；patrol 面走严格变体
+    // lastRealUserUtteranceAt（见 dutyUserActiveSkip）——回执不再静音巡检。
     if (!opts?.continuation) { // K=3 退避续办不受活跃窗拦（到点即评估——两退避不互踩）
       const lastUser = lastRealUserMessageAt(this.cfg.dataDir, targetId);
       if (lastUser !== null && from0 - lastUser < dutyUserActiveMin() * 60_000) {
