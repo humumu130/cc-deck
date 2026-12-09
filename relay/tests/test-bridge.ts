@@ -814,6 +814,13 @@ await wait(150);
   );
   await hook({ event: "UserPromptSubmit", session_id: "cli-28d2", prompt: "水合重放回合", cli_pid: process.pid, transcript_path: T });
   await hook({ event: "PostToolUse", session_id: "cli-28d2", tool_name: "Bash", tool_response: "ok", transcript_path: T });
+  // FLAKE-MATRIX 12-09 修⑤（flake 台账 FK-1 定量闭合）：水合建 call_histbg 条目时
+  // started_at 取转录行时刻（now-58s，恒过去）且历史场景无子 Agent 转录 → sweepSubagents
+  // 回落 started_at 判 TTL 恒超 RUN_TTL(3s)，3s 巡检 tick 落进「hook 建条→:819 断言」
+  // 窗即清条目 → hb undefined 假红（本扫 r8 实证，flake-ledger FK-1「28d-2 负载调制」
+  // 的机械定性）。种子活性账本＝DEV-302（a007e7e1，PR #381）28d 同款惯例：「回执已到、
+  // 等 notification 重放收尾」的缺位事实补位，清扫按活性放行——断言不弱化、零产品代码。
+  (bridge as unknown as { subagentAlive: Map<string, number> }).subagentAlive.set(`${sid}:call_histbg`, Date.now());
   assert(!subsOf().some((x) => x.id === "call_histfg"), "28d-2 hydration skips finished foreground history (ghost guard)");
   const hb = subsOf().find((x) => x.id === "call_histbg");
   assert(hb?.bg === true && hb.ended_at === undefined, "28d-2 hydration keeps running background history");
