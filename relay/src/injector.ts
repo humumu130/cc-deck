@@ -83,6 +83,9 @@ export type InjectResult = { ok: boolean; error?: string };
 // 假注入器（CCR_INJECT_CMD，测试）用任意 pid，跳过校验。
 // 调用方已做平台门控（injectSupported），这里只需 Windows tasklist 路径。
 const VALID_TARGET = /^(claude|node)(\.exe)?$/i;
+// #390 P2②：启动时间锚比对容差——POSIX ps lstart 秒级精度（记录/复核同截断，抖动≤1s），
+// 容差 2s 足够吸收格式抖动；pid 回收再利用的实际间隔（旧主死+新主起）远大于窗
+const CLI_HOST_START_TOLERANCE_MS = 2000;
 
 function targetIsCliHost(pid: number): boolean {
   if (process.env.CCR_INJECT_CMD) return true;
@@ -352,15 +355,49 @@ function macTargetIsCliHost(pid: number): boolean {
 // CLI 宿主进程存活探测（bridge 状态收口用）：pid 已退出/映像不再是 claude|node → false。
 // 与注入前校验同源的 PID 复用防护语义。注意这里做"真实"探测：不吃 CCR_OSASCRIPT_CMD
 // 逃生门（假 osascript 只测注入脚本结构，不代表进程真死活），Windows 假注入器除外（无真实进程语义）。
-export function cliHostAlive(pid: number): boolean {
+// #390 P2②：可选 expectStart（启动时间锚，记录边捕获见 setExternalCliPid）——映像校验
+// 的残余假阳窗：Windows pid 回收快，回收 pid 落到**另一个 node.exe** 时映像同款仍判活，
+// 该会话的 resume 被堵到那个进程退出。锚不符（启动时间变了）= pid 已易主，按死处理；
+// 探测不可得/无锚（升级前旧记录）= 回落映像级判定（fail-open：堵死拉起是事故）。
+export function cliHostAlive(pid: number, expectStart?: number): boolean {
   if (process.platform === "win32") {
-    return process.env.CCR_INJECT_CMD ? true : targetIsCliHost(pid);
+    if (process.env.CCR_INJECT_CMD) return true;
+    if (!targetIsCliHost(pid)) return false;
+  } else {
+    try {
+      const out = execFileSync("ps", ["-p", String(pid), "-o", "comm="], { encoding: "utf8", timeout: 5000 });
+      if (!VALID_TARGET.test(out.trim().split("/").pop() ?? "")) return false;
+    } catch {
+      return false;
+    }
   }
+  if (expectStart !== undefined) {
+    const nowStart = procStartTime(pid);
+    if (nowStart !== null && Math.abs(nowStart - expectStart) > CLI_HOST_START_TOLERANCE_MS) return false;
+  }
+  return true;
+}
+
+// #390 P2②：进程启动时间探测（epoch ms；null=不可得——调用方按无锚回退）。Windows 走
+// PowerShell CIM CreationDate（亚秒精度），POSIX 走 ps lstart（秒精度——记录/复核同法
+// 同抖动，比对容差吸收）。不变量：同一 pid 的启动时间在其生命期内恒定——「记录时 ≠
+// 复核时」即 pid 已被回收再利用（现占主是另一进程）。
+export function procStartTime(pid: number): number | null {
   try {
-    const out = execFileSync("ps", ["-p", String(pid), "-o", "comm="], { encoding: "utf8", timeout: 5000 });
-    return VALID_TARGET.test(out.trim().split("/").pop() ?? "");
+    if (process.platform === "win32") {
+      const out = execFileSync(
+        "powershell.exe",
+        ["-NoProfile", "-Command", `[DateTimeOffset]::new((Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CreationDate).ToUnixTimeMilliseconds()`],
+        { encoding: "utf8", timeout: 5000, windowsHide: true },
+      );
+      const n = Number(out.trim());
+      return Number.isFinite(n) && n > 0 ? n : null;
+    }
+    const out = execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", timeout: 5000 });
+    const t = Date.parse(out.trim());
+    return Number.isFinite(t) ? t : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

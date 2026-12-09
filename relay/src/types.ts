@@ -280,6 +280,11 @@ export interface SessionState {
   external?: boolean;         // true = 用户自开 CLI 会话（hooks 桥接），仅单向可见 + 远程审批
   remote_mode?: boolean;      // external 会话的远程审批开关（默认关）
   cli_pid?: number;           // external 会话的 CLI 进程 pid（终端按键注入用）
+  // #390 P2②：cli_pid 的进程启动时间锚（epoch ms，setExternalCliPid 记录边捕获，
+  // procStartTime 同源）。映像校验的残余假阳窗根治：回收 pid 落到另一 node 进程时
+  // 映像同款仍判活（resume 被堵死）；启动时间不符=pid 已易主，按死处理。undefined=
+  // 旧记录无锚（升级前状态）回落映像级判定。随 pid 帧落盘+回放还原（history.ts）。
+  cli_pid_started_at?: number;
   // DEV-254 收纳来源开关：建卡时一次判定定终身（"orca"/"multica"=第三方客户端，
   // "cli"=终端 CLI 兜底桶——R1 未知归 CLI）。随 SESSION_CREATED 首帧流经事件流，
   // 重启回放还原（history.ts reduceHistory）；隐藏集派生判据（isThirdPartyClientSource）。
@@ -875,8 +880,9 @@ export interface ArtifactChunkPayload {
 
 // #7 看门狗动作观测：stall_detected=超窗起疑 →（cpu_active=树在烧 CPU 误杀排除/
 // zombie_confirmed=两轮采样整树空闲）→ recover_start/ok/fail=杀树重拉 → gave_up=防风暴上限
+// recover_twin_block（#390 P2①）=恢复被孪生守卫拦（同 sid 活进程在，让位不记失败账）
 export interface WatchdogPayload {
-  action: "stall_detected" | "cpu_active" | "zombie_confirmed" | "recover_start" | "recover_ok" | "recover_fail" | "gave_up";
+  action: "stall_detected" | "cpu_active" | "zombie_confirmed" | "recover_start" | "recover_ok" | "recover_fail" | "recover_twin_block" | "gave_up";
   lane: "slow" | "fast";
   stalled_ms?: number;
   cpu_delta_ms?: number;
@@ -1644,6 +1650,7 @@ export const CHAIN_AUDIT_ACTIONS = [
   "dispatch-close", "gate-release", "transition-illegal", "recon-autoclose",
   "xmsg-send", "xmsg-recv", "xmsg-reject", "xmsg-inject", "xmsg-ack", "xmsg-first-contact",
   "harvest-violation", "worktree-busy", "worktree-lock-race", "hold-overtime", "hold-release", "zombie-retire", "receipt-drop", "wt-guard", "session-twin-blocked", "session-twin-detected", "rate-limit-backoff", "worker-cap", "duty-receipt-accept", "duty-receipt-action", "duty-receipt-missing", "group-dissolve",
+  "session-twin-replace", // #390 P1：renewable 换代接管——活孤儿先杀后拉审计（agent=null 面杀旧此前 no-op=叠实例无审计）
   "continuity-disclose", // C-MODE-B2 模块5：续接断链披露（resume 失败/对准退役/上下文不可用→新会话承接时 prompt 注入连续性声明）
   "plan-queue-release", // v8-M3-S1（t-b563dc2a）：上游规划队列放行审计（released/blocked/受理失败逐单口径——对账 release 与台账派发行）
   "plan-queue-corrupt", // v8-M3-S1 r-fix（t-9f318b29，C P2-2）：队列文件损坏审计（坏 JSON 告警+备份 .bad-<epoch>——空态起步不再无声覆盖，loadPq 统一入口发射）

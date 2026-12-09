@@ -20,14 +20,24 @@
 // 复活重放适配（dev 两月漂移）：B 夹具从裸 anchor 派单改 gid 组派（dev 锚校验
 // startsWith("/") 为 POSIX 面——组派锚取 g.anchor_dir 跨平台；test-dispatchfix 同款），
 // 补 DEV-217 第四口闸的 CCR_ARTIFACTS_DIR 钉（dispatch 终态归档解析 artifactsDir()）。
+// #390 后验批（P1×1+P2×2，承 PR #386 审查）：
+//   E P1：renewable 换代对活孤儿做实——agent=null 面杀旧此前 no-op（killTree 不发+
+//     零审计=叠第二实例），修后先 killTree(state.cli_pid) 再拉+session-twin-replace 审计
+//   F P2①：recoverFromStall catch 对孪生拦截分类——twinBlockedError 此前与真失败同权
+//     （翻 ERROR+noteResumeFailure 熔断记账），修后保持现态+recover_twin_block 观测帧
+//     （守卫 throw 到达 catch 的 seam=reviveSaved 实例替身：当前调用图内 14636 让位闸
+//     前置拦截 agent=null 形态，被测面是 catch 的分类记账本身）
+//   G P2②：回收 pid 映像同款假阳——cliHostAlive 只验 claude|node 映像，回收 pid 落另一
+//     node 进程仍判 orphan-alive（resume 永久堵死）；修后启动时间锚（cli_pid_started_at，
+//     记录边捕获+随 pid 帧落盘）不符=按死放行；真孤儿/无锚旧记录语义回归锁
 // 直跑：env -u CCR_DATA_DIR -u CCR_ORG_DIR -u CCR_PORT npx tsx tests/test-sessionmutex.ts
 for (const k of ["CCR_DATA_DIR", "CCR_ORG_DIR", "CCR_PORT", "CCR_PARENT_PID", "CCR_RELAY_CHILD", "CCR_CWD"]) delete process.env[k];
 import { mkdtempSync, mkdirSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { spawn } from "node:child_process";
-import { sessionTwinWhy, reviveEligible } from "../src/lifecycle/revive.js";
+import { spawn, execFileSync } from "node:child_process";
+import { sessionTwinWhy, reviveEligible, twinBlockedError } from "../src/lifecycle/revive.js";
 import { writeWorktreeLock, readWorktreeLock, acquireWorktreeLock } from "../src/dispatch-lock.js";
 import { createGroup, setGroupStatus } from "../src/projects.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
@@ -91,6 +101,37 @@ const { EventBus } = await import("../src/event-bus.js");
 const cfg = (await import("../src/config.js")).loadConfig();
 const bus = new EventBus({ persistPath: join(DATA, "events.ndjson") });
 const mgr = new SessionManager(bus, cfg as never);
+// #390：链路审计观测面（E 组 session-twin-replace 断言源）
+const chainAudits: { action: string; detail: string }[] = [];
+bus.subscribe((e) => {
+  const env = e as { type?: string; payload?: { action?: string; detail?: string } };
+  if (env.type === "NOTIFY_CHAIN_AUDIT" && env.payload?.action) chainAudits.push({ action: env.payload.action, detail: env.payload.detail ?? "" });
+});
+// #390：WATCHDOG 观测帧收集（F 组 recover_twin_block 断言源）
+const wdEvents: { sid: string; action: string }[] = [];
+bus.subscribe((e) => {
+  const env = e as { type?: string; session_id?: string; payload?: { action?: string } };
+  if (env.type === "WATCHDOG" && env.payload?.action) wdEvents.push({ sid: env.session_id ?? "", action: env.payload.action });
+});
+// 测试本地启动时间探针（产品 procStartTime 的独立同法实现——测试自己的 oracle，
+// 不 import 产品符号：红证阶段产品面尚不存在该锚）
+function testProcStartTime(pid: number): number | null {
+  try {
+    if (process.platform === "win32") {
+      const out = execFileSync("powershell.exe", ["-NoProfile", "-Command",
+        `[DateTimeOffset]::new((Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CreationDate).ToUnixTimeMilliseconds()`],
+        { encoding: "utf8", timeout: 5000, windowsHide: true });
+      const n = Number(out.trim());
+      return Number.isFinite(n) && n > 0 ? n : null;
+    }
+    const out = execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", timeout: 5000 });
+    const t = Date.parse(out.trim());
+    return Number.isFinite(t) ? t : null;
+  } catch { return null; }
+}
+type Wrapper = { agent: unknown; state: { session_id: string; cli_pid?: number; cli_pid_started_at?: number; relay_session_id?: string; status?: string }; unacked: unknown[]; resumeFailStreak?: number };
+const wrapOf = (sid: string): Wrapper | undefined =>
+  (mgr as unknown as { sessions: Map<string, Wrapper> }).sessions.get(sid);
 let spawnAttempts = 0;
 let initSeq = 0;
 mgr.setAgentFactory(((_cwd: string, _m: string, cb: AgentCallbacks): AgentLike => {
@@ -232,6 +273,108 @@ mgr.setAgentFactory(((_cwd: string, _m: string, cb: AgentCallbacks): AgentLike =
   const held = worktreeHeldByOther(dir, "d-other");
   ok(held?.cli_pid === 12345 && held?.session_id === "s-sm", "C3 异单读锁见 sid+pid（孪生裁决身份可见——显式接管走 treegc takeover 口）");
   rmSync(dir, { recursive: true, force: true });
+}
+
+// ---------- E #390 P1：renewable 换代对活孤儿做实（先杀后拉+审计） ----------
+{
+  // 活孤儿 fixture：真 node 子进程（映像校验过；watchdogProcs 已换记录桩——不被真杀）
+  const orphanProc = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  await wait(200); // 进程注册落位（ps 可见窗）
+  const killedByStub: number[] = [];
+  (mgr as unknown as { setWatchdogProcs: (p: unknown) => void }).setWatchdogProcs({
+    snapshotTree: async () => new Map(),
+    killTree: async (pid: number) => { killedByStub.push(pid); return "killed" as const; },
+  });
+  const anchorE2 = P(join(ORG, "anchor-sm-e"));
+  mkdirSync(anchorE2, { recursive: true });
+  const cgE = createGroup({ name: "sessionmutex E 组", anchor_dir: anchorE2, tier: "轻立项" });
+  const gidE = cgE.ok && cgE.group ? cgE.group.id : "";
+  ok(!!gidE, `E0 组就绪（gid=${gidE.slice(0, 8)}）`);
+  if (gidE) setGroupStatus(gidE, "active");
+  const spawnBeforeE = spawnAttempts;
+  const rE = mgr.dispatchWorker({ anchor: anchorE2, gid: gidE, prompt: "E 夹具会话", title: "sm-e" });
+  ok(rE.ok === true, `E1 夹具单派出（实 ${JSON.stringify(rE).slice(0, 60)}）`);
+  await wait(80);
+  const sidE = mgr.snapshot().find((x) => x.title?.includes("sm-e"))?.session_id;
+  ok(!!sidE, "E2 夹具会话在册");
+  const wE = sidE ? wrapOf(sidE) : undefined;
+  ok(!!wE && !!wE!.state.relay_session_id, `E3 夹具 init 落位（sdk=${wE?.state.relay_session_id?.slice(0, 10)}）`);
+  ok(typeof wE!.state.cli_pid === "number", `E4 夹具 pid 真链在册（${wE?.state.cli_pid}）`);
+  // 91905 活僵尸形态：流断翻 ERROR/DONE 后 relay 重启丢内存（agent=null）但外部进程仍在跑
+  wE!.agent = null;
+  wE!.state.cli_pid = orphanProc.pid!;
+  wE!.state.cli_pid_started_at = testProcStartTime(orphanProc.pid!) ?? undefined;
+  const auditsBeforeE = chainAudits.length;
+  try {
+    (mgr as unknown as { resumeAgent: (w: unknown, m: string, i?: unknown, e?: unknown, r?: unknown, o?: { renewable?: boolean }) => void }).resumeAgent(wE, "[t] renewable 换代", undefined, undefined, undefined, { renewable: true });
+    ok(true, "E5 renewable 换代放行（有意换代不 throw）");
+  } catch (e) {
+    ok(false, `E5 renewable 误拦：${e instanceof Error ? e.message : String(e)}`);
+  }
+  ok(killedByStub.includes(orphanProc.pid!), `E6 活孤儿先杀后拉（killTree 收到 pid=${orphanProc.pid}——#390 P1：agent=null 面杀旧此前 no-op=叠实例）`);
+  ok(chainAudits.length > auditsBeforeE && chainAudits.slice(auditsBeforeE).some((a) => a.action === "session-twin-replace" && a.detail.includes(sidE!.slice(0, 12))), `E7 换代审计行在（session-twin-replace，实 ${JSON.stringify(chainAudits.slice(auditsBeforeE).map((a) => a.action))}）`);
+  ok(spawnAttempts === spawnBeforeE + 2, `E8 换代后新实例拉起（spawn ${spawnBeforeE + 1}→${spawnAttempts}）`);
+  orphanProc.kill();
+  // 注：记录桩保持挂载穿过 F 组——F 的 recoverFromStall 会 killTree(childPid)（夹具
+  // 假 agent 的 childPid=本测试进程 pid），真实现会反杀测试进程自身（首次红跑实锤）
+}
+
+// ---------- F #390 P2①：recoverFromStall catch 对孪生拦截分类（不进失败账） ----------
+{
+  const anchorF = P(join(ORG, "anchor-sm-f"));
+  mkdirSync(anchorF, { recursive: true });
+  const cgF = createGroup({ name: "sessionmutex F 组", anchor_dir: anchorF, tier: "轻立项" });
+  const gidF = cgF.ok && cgF.group ? cgF.group.id : "";
+  ok(!!gidF, `F0 组就绪（gid=${gidF.slice(0, 8)}）`);
+  if (gidF) setGroupStatus(gidF, "active");
+  const rF = mgr.dispatchWorker({ anchor: anchorF, gid: gidF, prompt: "F 夹具会话", title: "sm-f" });
+  ok(rF.ok === true, "F1 夹具单派出");
+  await wait(80);
+  const sidF = mgr.snapshot().find((x) => x.title?.includes("sm-f"))?.session_id;
+  const wF = sidF ? wrapOf(sidF) : undefined;
+  ok(!!sidF && !!wF && !!wF!.state.relay_session_id, "F2 夹具就绪（init 落位）");
+  // 看门狗接管语境：WORKING 停摆 + 空账（→ reviveSaved 分支）
+  wF!.state.status = "WORKING";
+  wF!.unacked = [];
+  // 孪生拦截注入：reviveSaved 头守卫（session-manager :5173 邻域）的等价 throw。当前
+  // 调用图内 agent=null 形态被 recoverFromStall 的让位闸（!s.agent → recover_abandon）
+  // 前置拦截、到不了 resume 调用点——被测面是 catch 面对 twinBlockedError 的分类记账
+  // （翻 ERROR＋noteResumeFailure 与否），实例替身是该 throw 到达 catch 的 seam。
+  const hackF = mgr as unknown as { reviveSaved?: (w: unknown) => void };
+  hackF.reviveSaved = () => { throw twinBlockedError("orphan-alive:424242"); };
+  await (mgr as unknown as { recoverFromStall: (w: unknown, lane: string, stalled: number, cpu: number) => Promise<void> }).recoverFromStall(wF, "slow", 60000, 0);
+  delete hackF.reviveSaved;
+  ok(wF!.state.status !== "ERROR", `F3 孪生拦截不翻 ERROR（互斥正常生效≠恢复失败；实 ${wF?.state.status}）`);
+  ok(!wF!.resumeFailStreak, `F4 不进熔断账（resumeFailStreak 实 ${wF?.resumeFailStreak ?? "无"}）`);
+  ok(wdEvents.some((w) => w.sid === sidF && w.action === "recover_twin_block"), `F5 观测帧 recover_twin_block 在（实 ${JSON.stringify(wdEvents.filter((w) => w.sid === sidF).map((w) => w.action))}）`);
+  (mgr as unknown as { setWatchdogProcs: (p: unknown) => void }).setWatchdogProcs(null);
+}
+
+// ---------- G #390 P2②：回收 pid 映像同款假阳（启动时间锚） ----------
+{
+  const recycled = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  await wait(200);
+  const actualStart = testProcStartTime(recycled.pid!);
+  ok(actualStart !== null, "G0 前置：启动时间探针可得（ps lstart / CIM CreationDate）");
+  ok(sessionTwinWhy({ resumePending: undefined, agent: null, state: { cli_pid: recycled.pid, cli_pid_started_at: (actualStart ?? 0) - 60_000 } }) === null,
+    "G1 回收 pid×锚不符=放行（残余假阳根治——回收 pid 落另一 node.exe 不再堵死 resume）");
+  ok(sessionTwinWhy({ resumePending: undefined, agent: null, state: { cli_pid: recycled.pid, cli_pid_started_at: actualStart ?? 0 } }) === `orphan-alive:${recycled.pid}`,
+    "G2 锚相符=真孤儿仍拦（启动时间锚不放过真形态）");
+  ok(sessionTwinWhy({ resumePending: undefined, agent: null, state: { cli_pid: recycled.pid } }) === `orphan-alive:${recycled.pid}`,
+    "G3 无锚（升级前旧记录）回落映像级判定（fail-open 不堵死）");
+  recycled.kill();
+  // 记录边真链：onInit→setExternalCliPid 捕获锚+随 pid 帧落盘（重启回放源）
+  const wtdirG = P(mkdtempSync(join(tmpdir(), "sm-wt-g-")));
+  const sidG = (mgr as unknown as { create: (c: string, p: string) => string }).create(wtdirG, "");
+  await wait(60); // factory 0ms 定时器 → onInit → 记录边
+  const wG = wrapOf(sidG);
+  ok(!!wG && typeof wG!.state.cli_pid === "number", `G4 前置：pid 记录边在位（${wG?.state.cli_pid}）`);
+  const anchorG = wG?.state.cli_pid_started_at;
+  const actualG = wG?.state.cli_pid ? testProcStartTime(wG.state.cli_pid) : null;
+  ok(typeof anchorG === "number" && actualG !== null && Math.abs(anchorG - actualG) <= 2000, `G4 记录边捕获启动时间锚（记录 ${anchorG} vs 实测 ${actualG}，容差 2s）`);
+  const ndjsonG = readFileSync(join(DATA, "events.ndjson"), "utf8");
+  ok(ndjsonG.includes("cli_pid_started_at"), "G5 锚随 pid 帧落盘 events.ndjson（重启回放源——history.ts W-INJECT 链）");
+  rmSync(wtdirG, { recursive: true, force: true });
 }
 
 console.log(`\n== test-sessionmutex 汇总：${pass} ok / ${fail} FAIL ==`);
