@@ -61,6 +61,9 @@ jobs:
     timeout-minutes: 90 # 等待上限 75min（android 出包 timeout 60min）+ 下载/部署/检查
     env:
       GH_TOKEN: ${{ github.token }}
+      # 2026-12-11 演练实录修复①：本 workflow 无 checkout，gh 不读 Actions 的 GITHUB_REPOSITORY
+      # ——不显式给仓库，run list / run download 每拍 "failed to determine base repo"（首演 150 拍实录）
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Resolve target tag
         env:
@@ -83,14 +86,17 @@ jobs:
         # 注册，故轮询（NONE 不算失败，30s 间隔）。任一出包 run 非 success 即红：
         # 半成品不上下载口（含非 -nova tag 被 Nova-only 门拦下的形态）。
         run: |
+          set -eo pipefail # 2026-12-11 演练实录修复②：默认 bash -e 无 pipefail——gh 失败被 jq（空 stdin=空流 exit 0）吞掉，150 拍静默空转到 75min 死线
           deadline=$((SECONDS + 4500))
           RUN_ANDROID="" RUN_DESKTOP=""
           for WF in android desktop; do
             while :; do
               LINE=$(gh run list -w "${WF}.yml" --branch "$TAG" --event push --limit 10 \
                 --json databaseId,status,conclusion,headBranch \
-                | jq -r --arg t "$TAG" 'map(select(.headBranch == $t)) | .[0] | if . == null then "NONE - -" else "\(.databaseId) \(.status) \(.conclusion // "-")" end')
+                | jq -r --arg t "$TAG" 'map(select(.headBranch == $t)) | .[0] | if . == null then "NONE - -" else "\(.databaseId) \(.status) \(.conclusion // "-")" end' || true)
+              # 演练实录修复③：|| true 防瞬断（429/网络抖动）红步——死线才是调速器；可见性交心跳行
               set -- $LINE
+              echo "[$(date -u +%H:%M:%SZ)] ${WF}: ${LINE:-<empty>}"
               if [ "$1" != "NONE" ] && [ "$2" = "completed" ]; then
                 if [ "$3" != "success" ]; then
                   echo "::error::${WF}.yml 的 tag ${TAG} 出包 run #$1 结论=$3——工件不完整（非 -nova tag 会被 Nova-only 门拦红，属预期），不部署"
@@ -144,6 +150,13 @@ jobs:
               *)           catd=android ;;
             esac
             [ "$base" = "DEPLOY-CHECKLIST.md" ] && continue # 部署核对表是给出包人的，非下载物
+            # CF Pages 单文件 25MiB 硬限（2026-12-11 演练实录：snap 原始 universal APK 31.5MB
+            # 顶死整次部署）——超限件跳过＋警告留痕，不砖下载口；arm64/v7a 精简件照常镜像
+            size=$(stat -c%s "$f")
+            if [ "$size" -gt 26214400 ]; then
+              echo "::warning::跳过超限文件 $f（$((size / 1048576))MB > CF Pages 单文件 25MiB 上限）"
+              continue
+            fi
             if [ "$catd" = android ] && [[ "$base" == app-*-release.apk ]] \
               && ls site/android/CC-Deck-*.apk >/dev/null 2>&1; then
               continue
@@ -235,7 +248,9 @@ jobs:
           npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy site \
             --project-name="${PAGES_PROJECT}" --branch="${PAGES_BRANCH}" --commit-dirty=true \
             | tee deploy.log
-          DEPLOY_URL=$(grep -oE 'https://[a-z0-9-]+\.pages\.dev' deploy.log | tail -1 || true)
+          # 2026-12-11 演练实录：字符类缺 `.`——preview 部署 URL 形如 <hash>.cc-deck-dl.pages.dev
+          # （双标签）提不到，DEPLOY_URL 恒空（生产单标签域不踩，但提取器无谓地脆）
+          DEPLOY_URL=$(grep -oE 'https://[a-z0-9.-]+\.pages\.dev' deploy.log | tail -1 || true)
           echo "部署完成：${DEPLOY_URL:-（wrangler 输出未解析到部署 URL，以日志为准）}"
 
       - name: Dry-run notice（不部署）
