@@ -248,7 +248,9 @@ jobs:
           npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy site \
             --project-name="${PAGES_PROJECT}" --branch="${PAGES_BRANCH}" --commit-dirty=true \
             | tee deploy.log
-          DEPLOY_URL=$(grep -oE 'https://[a-z0-9-]+\.pages\.dev' deploy.log | tail -1 || true)
+          # 2026-12-11 演练实录：字符类缺 `.`——preview 部署 URL 形如 <hash>.cc-deck-dl.pages.dev
+          # （双标签）提不到，DEPLOY_URL 恒空（生产单标签域不踩，但提取器无谓地脆）
+          DEPLOY_URL=$(grep -oE 'https://[a-z0-9.-]+\.pages\.dev' deploy.log | tail -1 || true)
           echo "部署完成：${DEPLOY_URL:-（wrangler 输出未解析到部署 URL，以日志为准）}"
 
       - name: Dry-run notice（不部署）
