@@ -73,10 +73,22 @@
 | ③ | **慢腿治理**：test:bridge 346s（真定时器退避/心跳等待，设计态）与 test:dev198-s3r1-proc 215s 单独审视——bridge 按场景拆键（拆 3-4 键并行化）或 fake-timer 化改造；dev198 查等待锚 | 尾部 −2~4min（取决于拆分数）；对 wall 的收益在 P1① 落地前最直接 | 测试代码改动（非 workflow），拆键要进 ci.json＋过自包含双证；fake-timer 化动断言语义，需 owner 评审 |
 
 ### P2 低优先（备忘）
-
 1. **android gradle build-cache**：现 setup-java `cache: gradle` 只缓存依赖+wrapper，不含增量编译产物；换 `gradle/actions/setup-gradle`（自带 build-cache 接线）预期 gradle 步 543-676s→~300-450s。改动在 release 线上、PR CI 验证不到——须 tag 出包验证后再收。
 2. **desktop/android relay 重建步 npm ci 离线化**：与 P0 同款一行 flag（本 PR 未动这两个 tag-only workflow——PR CI 验证不到，避免未验证改动上 release 线；随手批可带）。
 3. **matrix-guard checkout `fetch-depth: 0`（7s）**：理论可换 shallow+显式 base fetch，但迁出闸 merge-base 语义敏感（浅历史无关时 merge-base 失败=闸假红），7s 收益不值得冒闸可靠性风险——**明确不做**，仅记录评估结论。
+
+### P1③ 落地记录（2026-12-10，慢键拆解 PR）
+
+**test:bridge 346s → 拆五键（test:bridge-a/b/c/d/e，拆键路线）**。耗时画像（本地 Windows 全量 profile 276s 至 47b 段 + CI 三 run 腿读数 339-343s）：大头是 §45 防抢发守门族（9×8s 相位窗＋6×5.6s settle ≈ 115s，窗宽=产品 3s 主循节律的相位余量，文件内 2026-09 起多轮 flake 加固史——压缩窗宽=重开 flare 面，不取）、§36 无 hook 状态机（~52s，5s 轮询窗×6）、§29 看门狗（4×6.5s「无补发」证伪窗）、§39 发送可靠性（2×~10s）。**fake-timer 化被否**：3s 主循（bridge.ts:1465，用户可见转轮刷新率）与 15s scheduleStuckFail 宽限均硬编码无 env 旋钮，动它们=产品面触碰＋断言语义弱化（审计明示需 owner 评审）；拆键零产品触碰、零 assert 文本改动。
+
+- 拆法：同文件 `--seg=` 段门切执行流（a=§0-28d2 协议/审批/队列/子代理；b=§29-33 看门狗/双端作答；c=§34-44 孤儿扫描/无 hook/晋升过滤/注入器；d=§45 守门族；e=§46-189 pin/liveness/归档/恢复）。段界只落自含式切口：a 段整段持有 cli-1 生命周期；b 段起各段自种（b/c/e 段首各补一行状态对齐——c 段收掉 preamble ws 对齐「§33 尾零客户端进 §34」、e 段种一张 cli-1 供 46b pin/47 段 notify 消费；均为全量口径既有状态的显式重建，非新行为）。
+- 等价证明：断言集五段并集 ≡ 拆前全量——①机械面：504 条 assert 文本零改动（段门只包 `{}`）；②实证面：拆前 CI 腿（run 48423617948 test:bridge，504 ok）断言序列 vs 五段本地跑并集逐条 diff 为空（a=128＝基线前缀逐字同、b=42＝基线 [128:170] 逐字同、c/d/e 见 PR 正文 CI 腿复核）；③tsc 全量把关跨段标识符（pendOf 跨段引用即被抓住提升共享）。
+- 注册面：ci.json matrix 一进五出（196 键期口径 → 拆后五键）；原 test:bridge npm 键**整键退役**（check-ci-layers matrix→void 三居其一的合法路，闸日志点名可见）——全量本地回归＝`npx tsx tests/test-bridge.ts` 无参直跑（缺省 all 段）。端口台账 8798 行同步（五键同钉同口，CI 五腿独立 runner 无互撞，本地并行走 CCR_TEST_PORT）。
+
+**test:dev198-s3r1-proc 215s → 加速时钟（CCR_CLOUD_HB_MS=300，零产品触碰）**。容器内基线 profile：199.2s 里 **S1B 黑洞检出 138.9s（70%）**——三轮 ×（~42s 心跳判死等待）＝主耗时源；恢复/切换/重启各指标全部亚秒-2s。产品侧已有测试旋钮 `CCR_CLOUD_HB_MS`（cloud-client.ts:684 注释明示「可收紧（测试用）」；test:cloud 用例 24 对哑链路判死即用它＝仓内先例）。收紧后判死节律＝5s tick×3 连窗 ≈ 12-15s/轮，「连续 N 窗零回包才断」的等待结构与非 close 路径断言不变（chaos heartbeat CCR_WS_HEARTBEAT_MS=400 同款加速口径）；健康期真桥照常回 hb_ack（cloud-bridge/src/index.ts:275）零误杀，S1A/S2/S3/S4 全场景不受触（它们走 close/RST 路径）。预期 199s → ~110s（S1B 三轮省 ~90s）。**语义边界（PR 正文记 owner 知悉）**：生产节律下黑洞判死先走协议层 pong-miss（24s×N=2≈48s）分支，加速后改走应用层 3×hb 分支——pong-miss 生产窗宽的行为锚收窄至 test:cloud-hbthrottle（pongMissLimit 单元＋接线锚）；若 owner 要求保留行为级真节律锚，后续可仿 chaos-heartbeat 加容器档真节律腿（~65s 量级）。
+
+**wall 读数（PR #433 run 48494142020 实收）**：拆前分片 CI（三 dev run）wall 6.5-7.5min、两慢键腿 339-343s/208-215s；拆后 **wall 3.1min（185s）**，五 bridge 腿并行 47/60/92/131/86s（max=d 131s），dev198 腿 116s（S1B 检出 med 12.0s，141 ok/0 fail），55 checks 全绿；等价证明 CI 实证收口——五腿并集 504 条 vs 拆前 504 条逐位比对，唯一差异两处断言消息内嵌实测时间戳（111 毫秒值/157 epoch 值，运行间天然漂移）。耗时表随 PR 刷新（fetch-ci-durations 6-run 窗口）。
+
 
 ## 5. 一句话总结
 

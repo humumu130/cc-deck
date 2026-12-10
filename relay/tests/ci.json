@@ -7,7 +7,8 @@
     "watch 键的运行腿＝本地闸：relay 目录 `npm run sweep:watch` 顺序全量跑 watch 键，任一红 exit 1（CI 不跑——含 test:ws 等需真 CLI 键，且避免矩阵分片时长增量）。键回绿稳定后由 leader 审入 matrix 即可从 watch 摘除（晋矩阵=更强的盯守）。",
     "增删矩阵键只改本文件 matrix 数组；新键必须同时在 relay/package.json scripts 注册（matrix-guard 校验拼写向）。quarantine 键同样须保持注册（测试仍在本地可跑，只是不进 CI）。watch 键同样须保持注册（本地 sweep 依赖）。三层键两两互斥（同键只属一层）。",
     "DEV-55（2026-11-28）80 键「三层皆无」分类收口：73 键经双轴审计晋 matrix（本机 sweep 绿＋剥净 HOME 复跑绿＝自包含双证，详见 docs/night-audit/ci-key-audit-2026-11-28.md）；4 红键入 quarantine 定罪（锚漂移/行为红/断链）；3 真 CLI 键（sessions/273-askuser-e2e/worker-plugins-e2e）补位 watch（本地绿、CI 无凭据不可跑——test:ws 同类先例）；死键 0（80 键文件全在位、断言全活、无别名重复——退役通道本批未用）。",
-    "DEV-55 补闸三件（挂 relay/scripts/check-ci-layers.mjs）：①test:* 反向注册——package.json 每个 test 键必须三层居其一，新键从创建起必须登记（80 键盲区成因类堵死）；②minMatrix 地板——matrix 键数不得低于本文件显式 minMatrix 值，删键/漏键本地裸跑也红，合法降级须显式下调地板（reviewed diff 可见）；③matrix 出层反向差集——键离开 matrix 必须降级 quarantine/降级 watch/连 npm 注册退役，三居其一（CI 盯守面不可静默缩水）。"
+    "DEV-55 补闸三件（挂 relay/scripts/check-ci-layers.mjs）：①test:* 反向注册——package.json 每个 test 键必须三层居其一，新键从创建起必须登记（80 键盲区成因类堵死）；②minMatrix 地板——matrix 键数不得低于本文件显式 minMatrix 值，删键/漏键本地裸跑也红，合法降级须显式下调地板（reviewed diff 可见）；③matrix 出层反向差集——键离开 matrix 必须降级 quarantine/降级 watch/连 npm 注册退役，三居其一（CI 盯守面不可静默缩水）。",
+    "P1③ 慢键拆解（ci-speed-audit 2026-12-09）：test:bridge（CI 中位 346s，真定时器设计态）按语义拆五键 test:bridge-a/b/c/d/e——同一文件 tests/test-bridge.ts 按 --seg= 段门切执行流（a=§0-28d2 协议/审批/队列/子代理、b=§29-33 看门狗/双端作答、c=§34-44 孤儿扫描/无 hook 状态机/晋升过滤、d=§45 防抢发守门、e=§46-189 pin/liveness/归档/恢复），断言集五段并集与拆前全量恒等（文件头注三条拆分纪律）；原 test:bridge npm 键随拆退役（全量本地回归=npx tsx tests/test-bridge.ts 无参直跑）。新键未入 ci-durations.json 时按保守慢道单腿调度。"
   ],
   "matrix": [
     "test:alivelamp",
@@ -23,7 +24,11 @@
     "test:277-team-create-redesign",
     "test:artifacts-dead",
     "test:autorevive",
-    "test:bridge",
+    "test:bridge-a",
+    "test:bridge-b",
+    "test:bridge-c",
+    "test:bridge-d",
+    "test:bridge-e",
     "test:stuckwindow",
     "test:conn-stability",
     "test:bus",
