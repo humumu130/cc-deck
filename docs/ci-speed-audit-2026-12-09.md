@@ -87,7 +87,7 @@
 
 **test:dev198-s3r1-proc 215s → 加速时钟（CCR_CLOUD_HB_MS=300，零产品触碰）**。容器内基线 profile：199.2s 里 **S1B 黑洞检出 138.9s（70%）**——三轮 ×（~42s 心跳判死等待）＝主耗时源；恢复/切换/重启各指标全部亚秒-2s。产品侧已有测试旋钮 `CCR_CLOUD_HB_MS`（cloud-client.ts:684 注释明示「可收紧（测试用）」；test:cloud 用例 24 对哑链路判死即用它＝仓内先例）。收紧后判死节律＝5s tick×3 连窗 ≈ 12-15s/轮，「连续 N 窗零回包才断」的等待结构与非 close 路径断言不变（chaos heartbeat CCR_WS_HEARTBEAT_MS=400 同款加速口径）；健康期真桥照常回 hb_ack（cloud-bridge/src/index.ts:275）零误杀，S1A/S2/S3/S4 全场景不受触（它们走 close/RST 路径）。预期 199s → ~110s（S1B 三轮省 ~90s）。**语义边界（PR 正文记 owner 知悉）**：生产节律下黑洞判死先走协议层 pong-miss（24s×N=2≈48s）分支，加速后改走应用层 3×hb 分支——pong-miss 生产窗宽的行为锚收窄至 test:cloud-hbthrottle（pongMissLimit 单元＋接线锚）；若 owner 要求保留行为级真节律锚，后续可仿 chaos-heartbeat 加容器档真节律腿（~65s 量级）。
 
-**wall 读数**：拆前分片 CI（三 run 实测）wall 6.5-7.5min，两慢键腿 340s/210s 为尾部 gate；拆后预期 wall ~2.5-3min（五 bridge 腿 max ≈ §45 族 ~2min＋dev198 ~110s＋排队波次），PR CI 腿实测读数见 PR 正文（收 PR 后 fetch-ci-durations.mjs 刷新耗时表，新键归位慢道）。
+**wall 读数（PR #433 run 48494142020 实收）**：拆前分片 CI（三 dev run）wall 6.5-7.5min、两慢键腿 339-343s/208-215s；拆后 **wall 3.1min（185s）**，五 bridge 腿并行 47/60/92/131/86s（max=d 131s），dev198 腿 116s（S1B 检出 med 12.0s，141 ok/0 fail），55 checks 全绿；等价证明 CI 实证收口——五腿并集 504 条 vs 拆前 504 条逐位比对，唯一差异两处断言消息内嵌实测时间戳（111 毫秒值/157 epoch 值，运行间天然漂移）。耗时表随 PR 刷新（fetch-ci-durations 6-run 窗口）。
 
 
 ## 5. 一句话总结
