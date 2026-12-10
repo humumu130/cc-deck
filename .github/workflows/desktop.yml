@@ -89,7 +89,7 @@ jobs:
         working-directory: relay
         shell: bash
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --ignore-scripts # E1: v13 prebuilds 随包零脚本需求；npm 10 对包内 binding.gyp 仍隐式 node-gyp rebuild（无工具链 runner 必炸，npm 11 已废），ignore-scripts 纯解包（chaos Dockerfile 同口径）
           node scripts/build-plugin.mjs
 
       - name: Verify better-sqlite3 prebuild form（win32-x64 PE 闸）
@@ -339,7 +339,7 @@ jobs:
         working-directory: relay
         shell: bash
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --ignore-scripts # E1: v13 prebuilds 随包零脚本需求；npm 10 对包内 binding.gyp 仍隐式 node-gyp rebuild（无工具链 runner 必炸，npm 11 已废），ignore-scripts 纯解包（chaos Dockerfile 同口径）
           node scripts/build-plugin.mjs
 
       - name: sqlite prebuild guard（E1 N-API 语义翻新，DEV-25 谱系）

@@ -112,7 +112,7 @@ jobs:
       # 与 fund 查询（android.yml 同位步同款写法）。×每腿 ×2 install 的固定场租减负
       #（P1① 分片后腿数 196→~38，install 重复面随之收敛）。
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund --prefer-offline
+        run: npm ci --no-audit --no-fund --ignore-scripts --prefer-offline # E1: v13 prebuilds 随包零脚本需求；npm 10 对包内 binding.gyp 仍隐式 node-gyp rebuild（无工具链 runner 必炸，npm 11 已废），ignore-scripts 纯解包（chaos Dockerfile 同口径）
 
       # relay 的 tests/test-cloud.ts 进程内 import ../cloud-bridge 源码，
       # tsc/tsx 都会从 cloud-bridge 向上解析 ws —— 必须同装其依赖
@@ -153,7 +153,7 @@ jobs:
             cloud-bridge/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund --prefer-offline
+        run: npm ci --no-audit --no-fund --ignore-scripts --prefer-offline # E1: v13 prebuilds 随包零脚本需求；npm 10 对包内 binding.gyp 仍隐式 node-gyp rebuild（无工具链 runner 必炸，npm 11 已废），ignore-scripts 纯解包（chaos Dockerfile 同口径）
         working-directory: relay
 
       # relay 的 tests/test-cloud.ts 进程内 import ../cloud-bridge 源码，tsc 会从
