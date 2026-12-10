@@ -126,8 +126,10 @@ const lastRow = (kind, afterTs) => [...ledger()].reverse().find((r) => r.kind ==
 // ---------- relay 实例（生产工件 bundle + 生产 env 形态） ----------
 const SBX = join(ROOT, "sbx");
 mkdirSync(join(SBX, "node_modules"), { recursive: true });
-// externals 运行时闭包随包携带（镜像 app 位布局：bundle 同目录 node_modules）
-for (const m of ["better-sqlite3", "bindings", "file-uri-to-path"]) {
+// externals 运行时闭包随包携带（镜像 app 位布局：bundle 同目录 node_modules）。
+// E1 v13 形态：better-sqlite3 单包闭包（lib+package.json+prebuilds 随包本体），
+// v11 时代的 bindings/file-uri-to-path 已出闭包
+for (const m of ["better-sqlite3"]) {
   await import("node:fs").then((fs) => fs.cpSync(join(RELAY_DIR, "node_modules", m), join(SBX, "node_modules", m), { recursive: true }));
 }
 const bundleInSbx = join(SBX, "relay.mjs");

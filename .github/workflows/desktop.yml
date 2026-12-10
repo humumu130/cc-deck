@@ -52,7 +52,12 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # E1（2026-12-10）：20→22——better-sqlite3 v13 engines node>=22（N-API，
+          # prebuilds 随包本体分发，win32-x64 纯解包无编译）。原 DEV-33 持 20 的理由
+          # （用户 Windows 机系统 node 未核实前不盲切）已被 v13 消解：N-API 二进制跨
+          # node 档通用，win 包不再依赖 runner 档位与用户机档位一致。与 mac job/
+          # relay.yml/android.yml 的 node 22 同源对齐。
+          node-version: 22
           cache: npm
           # W-RELAYFRESHCI：relay lock 入缓存键（重建步在 relay 目录 npm ci）
           cache-dependency-path: |
@@ -79,51 +84,38 @@ jobs:
         # resources/relay.mjs 拷贝）。与下方 freshness gate 配对：重建缺失/
         # 静默失效/忘 bump 任一形态必红，零静默通过。
         # ⚠ 顺序约束（#158）：本步 gatherClosure 会重汇集 resources/node_modules
-        #   （.node 为当前 runner 平台二进制），下方 prebuild-install 覆盖步在
-        #   本步之后（build-plugin → native 件覆盖），反序则覆盖被闭包重汇集冲掉。
+        #   （prebuilds/<platform>.node 按当前 runner 平台裁剪），下方 PE 形态闸在
+        #   本步之后（build-plugin → native 件形态核验），反序则核验对象被重汇集。
         working-directory: relay
         shell: bash
-        # DEV-33：显式声明本 job 期望 ABI=115（node 20）——#158 拍板 Windows job 持 20
-        # （用户 Windows 机系统 node 未核实前不盲切 22，win 包二进制按 runner 档现场
-        # 物化），#164 给 build-plugin.mjs 加缺省 127 的 abi-gate 后两决策交叉，本腿
-        # 首次 tag 出包（test.36 run 46097998924）在闸上假红。覆盖≠豁免：①档位断言
-        # 仍跑（115≠115 才放行），②dlopen 往返仍跑——只是把「期望档」说出口。
-        env:
-          CC_DECK_EXPECT_ABI: "115"
         run: |
           npm ci --no-audit --no-fund
           node scripts/build-plugin.mjs
 
-      - name: Replace better-sqlite3 binary with win32-x64 prebuilt
-        # #158（2026-10-08）：better_sqlite3.node 平台形态闸。W-RELAYFRESHCI 后
-        # 闭包由上方重建步在**本 runner** 上当场汇集（relay npm ci 拉的就是
-        # win32-x64 prebuilt），此步由「dev 机 Mach-O 覆盖」转为幂等纵深防御
-        # （历史上 0.7.0-test.3 闭包携 darwin-arm64 Mach-O 进包，dlopen 即炸，
-        # 8787 永不监听）——闭包再汇集/依赖面变动时仍保证 PE 形态，且必须
-        # 排在重建步之后（build-plugin → native 件覆盖，反序被闭包重汇集冲掉）。
-        # relay 侧另有纵深防御（驱动可失败加载+读面降级 json 档）。
+      - name: Verify better-sqlite3 prebuild form（win32-x64 PE 闸）
+        # E1（2026-12-10）v13 N-API：原「Replace better-sqlite3 binary」步退役——
+        # v13 npm 包本体携带全平台 prebuilt（安装=纯解包，无 install 脚本），上方
+        # 重建步在 win runner 上 npm ci 拉的闭包即 win32-x64 形态，prebuild-install
+        # 网络覆盖步已无意义。保留 #158 的平台形态硬闸（历史事故：0.7.0-test.3
+        # 闭包携 darwin-arm64 Mach-O 进 Windows 包，dlopen 即炸，8787 永不监听）：
+        # 闭包 prebuild 必须存在且为 PE（MZ 头），Mach-O/ELF 即 fail-fast。relay
+        # 侧另有纵深防御（驱动可失败加载+读面降级 json 档）。
         working-directory: desktop-tauri/src-tauri/resources/node_modules/better-sqlite3
         shell: bash
         run: |
-          # 主路：闭包目录内直接 prebuild-install（闭包含 package.json，name/version 足其选包）
-          if ! npx --yes prebuild-install; then
-            # 回落：临时目录整包安装（npm install 自动跑包内 install 脚本=prebuild-install），
-            # 再拷二进制——闭包被裁过（无 deps/src），prebuild-install 缺文件时兜底
-            echo "prebuild-install 直跑失败，回落临时目录整包安装"
-            VER=$(node -p "require('./package.json').version")
-            TMP=$(mktemp -d)
-            (cd "$TMP" && npm install --no-audit --no-fund --no-save "better-sqlite3@$VER")
-            cp "$TMP/node_modules/better-sqlite3/build/Release/better_sqlite3.node" build/Release/better_sqlite3.node
-            rm -rf "$TMP"
-          fi
-          # 验证：PE 头两字节必须 4D 5A（"MZ"）——非 win32 PE 即 fail-fast，杜绝 Mach-O/ELF 再进包
           node -e '
-            const b = require("fs").readFileSync("build/Release/better_sqlite3.node");
-            if (b[0] !== 0x4d || b[1] !== 0x5a) {
-              console.error(`better_sqlite3.node 非 win32 PE（头字节 ${b[0].toString(16)} ${b[1].toString(16)}），中止构建`);
+            const fs = require("fs");
+            const p = "prebuilds/win32-x64.node";
+            if (!fs.existsSync(p)) {
+              console.error(`闭包缺 ${p}（gatherClosure 平台裁剪漂移——E1 v13 形态）`);
               process.exit(1);
             }
-            console.log(`better_sqlite3.node = win32 PE（${(b.length / 1024 / 1024).toFixed(1)} MB）`);
+            const b = fs.readFileSync(p);
+            if (b[0] !== 0x4d || b[1] !== 0x5a) {
+              console.error(`${p} 非 win32 PE（头字节 ${b[0].toString(16)} ${b[1].toString(16)}），中止构建`);
+              process.exit(1);
+            }
+            console.log(`${p} = win32 PE（${(b.length / 1024 / 1024).toFixed(1)} MB，better-sqlite3 ${require("./package.json").version}）`);
           '
 
       - name: Embedded relay freshness gate（W-RELAYFRESHCI 新鲜度硬闸）
@@ -340,31 +332,33 @@ jobs:
 
       - name: Rebuild embedded relay bundle（W-RELAYFRESHCI 出包强制重建）
         # 同 Windows job（test.98/99 陈账事故治本）：包内嵌 relay 恒为 checkout
-        # 源码的当场构建。macos-14 = arm64：relay npm ci 拉的 better-sqlite3
-        # prebuilt 恰为 dmg 目标形态（aarch64-apple-darwin），无需 Windows 侧的
-        # prebuild-install 覆盖步（#158 平台来源注记：闭包二进制=构建机平台）。
+        # 源码的当场构建。macos-15 = arm64：relay npm ci 的 better-sqlite3 v13
+        # prebuilds/darwin-arm64.node 恰为 dmg 目标形态（aarch64-apple-darwin），
+        # 无需 Windows 侧的形态核验外的任何覆盖步（#158 平台来源注记：闭包
+        # 二进制=构建机平台；E1 v13 闭包按平台裁剪自包本体 prebuilds）。
         working-directory: relay
         shell: bash
         run: |
           npm ci --no-audit --no-fund
           node scripts/build-plugin.mjs
 
-      - name: sqlite ABI guard（DEV-25 治标回归闸）
-        # 闭包 better_sqlite3.node 的 ABI 必须与生产运行时系统 node（v22.x=ABI 127）
-        # 一致——node pin 对齐 22 后，此处三重实证防再漂移：
-        # ①构建 node 确为 22 档（防 setup-node 静默解析漂移/后人误把 pin 改回低版）；
-        # ②驱动在本 node 真实 dlopen+读写（防 npm 缓存陈旧 ABI 制品/坏编译件进包）；
-        # ③resources 闭包二进制与 relay 安装件逐字节一致（防 gather 漂移——包内
-        #   二进制非本 node 构建件）。对齐 Windows job 的 PE 形态闸（#158）：mac 侧
-        # 此前无任何 native 闸。
+      - name: sqlite prebuild guard（E1 N-API 语义翻新，DEV-25 谱系）
+        # E1（2026-12-10）v13 N-API：原「ABI==127 等值」闸降级为环境漂移信号
+        # （prebuilt 二进制跨 node 大版本通用），三重实证防再漂移：
+        # ①构建 node 满足 v13 engines（node>=22；防 setup-node 静默解析漂移/
+        #   后人误把 pin 改回低版）；
+        # ②驱动在本 node 真实 dlopen+读写（防坏件/错平台 prebuild 进包）；
+        # ③resources 闭包 prebuild 与 relay 安装件逐字节一致（防 gather 漂移——
+        #   包内二进制非本 runner 汇集件）。macos-15=arm64：闭包件即 darwin-arm64
+        #   Mach-O（magic cffaedfe），与 dmg 目标 aarch64-apple-darwin 一致。
+        # 对齐 Windows job 的 PE 形态闸（#158）。
         working-directory: relay
         shell: bash
         run: |
           node -e '
-            const EXPECT_ABI = 127; // node 22 系列 MODULE_VERSION（生产运行时 v22.23.4 同档）
-            const abi = Number(process.versions.modules);
-            if (abi !== EXPECT_ABI) {
-              console.error("ERR: CI node ABI " + abi + " != " + EXPECT_ABI + "（node 22 档）——pin 漂移，先对齐生产运行时系统 node 再出包");
+            const major = Number(process.versions.node.split(".")[0]);
+            if (!(major >= 22)) {
+              console.error("ERR: CI node " + process.version + " 不满足 better-sqlite3 v13 engines（node>=22）——pin 漂移，先对齐再出包");
               process.exit(1);
             }
             const Database = require("better-sqlite3");
@@ -375,13 +369,18 @@ jobs:
             if (row.x !== 42) { console.error("ERR: sqlite 读写断言失败"); process.exit(1); }
             db.close();
             const fs = require("fs");
-            const rel = fs.readFileSync("node_modules/better-sqlite3/build/Release/better_sqlite3.node");
-            const clo = fs.readFileSync("../desktop-tauri/src-tauri/resources/node_modules/better-sqlite3/build/Release/better_sqlite3.node");
+            const p = "prebuilds/darwin-arm64.node";
+            const rel = fs.readFileSync("node_modules/better-sqlite3/" + p);
+            const clo = fs.readFileSync("../desktop-tauri/src-tauri/resources/node_modules/better-sqlite3/" + p);
             if (!rel.equals(clo)) {
-              console.error("ERR: resources 闭包 better_sqlite3.node 与 relay 安装件不一致（gather 漂移——包内二进制非本 node 22 构建件）");
+              console.error("ERR: resources 闭包 " + p + " 与 relay 安装件不一致（gather 漂移——包内二进制非本 runner 汇集件）");
               process.exit(1);
             }
-            console.log("OK: node " + process.version + " ABI " + abi + "；better-sqlite3 dlopen+读写通过；闭包二进制逐字节一致（" + (rel.length / 1024).toFixed(0) + " KB）");
+            if (clo.subarray(0, 4).toString("hex") !== "cffaedfe") {
+              console.error("ERR: 闭包 " + p + " 非 Mach-O arm64（magic " + clo.subarray(0, 4).toString("hex") + "），中止构建");
+              process.exit(1);
+            }
+            console.log("OK: node " + process.version + "（v13 N-API，engines>=22）；better-sqlite3 dlopen+读写通过；闭包 Mach-O arm64 逐字节一致（" + (rel.length / 1024).toFixed(0) + " KB）");
           '
 
       - name: Embedded relay freshness gate（W-RELAYFRESHCI 新鲜度硬闸）
@@ -452,10 +451,11 @@ jobs:
           echo "stamped: $V"
 
       - name: Build dmg
-        # #158 两平台二进制来源注记：resources/node_modules 的 better_sqlite3.node 由
-        # dev 机（macOS arm64）汇集，对 mac dmg 目标恰好正确，故本 job 无需替换步；
-        # Windows job（上方 build-tauri）由 prebuild-install 步现场重拉 win32-x64 覆盖。
-        # 改动汇集逻辑（relay/scripts/build-plugin.mjs 2b）时两平台都要顾。
+        # #158 两平台二进制来源注记（E1 v13 更新）：resources/node_modules 闭包由上方
+        # 重建步在本 runner（macos arm64）现场汇集，prebuilds/darwin-arm64.node 恰为
+        # dmg 目标形态，无需替换步；Windows job（上方 build-tauri）同理由 win runner
+        # 现场汇集＋PE 形态闸。改动汇集逻辑（relay/scripts/build-plugin.mjs 2b）时
+        # 两平台都要顾。
         working-directory: desktop-tauri
         shell: bash
         env:

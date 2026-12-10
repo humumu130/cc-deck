@@ -41,10 +41,14 @@ let driverOverride: SqliteDriverLoad | undefined;
  * 解析；bundle 从同目录 node_modules 闭包解析（build-plugin.mjs 汇集）。原生二进制
  * 缺失/平台不匹配在此变成可消费的失败结果，而非进程级异常。
  *
- * 注意 v11 的原生 addon 是**构造器内惰性 require**（lib/database.js 的 DEFAULT_ADDON）
- * ——require 成功≠二进制可载，dlopen 失败（Windows 携 Mach-O 的真实失败点）要到
- * new Database 才现形。故成功路径补 :memory: 开合一次实测 dlopen：ok=true 从此=
- * 「已验证可载」。正常路径一次性毫秒级开销、零副作用（内存库不留文件）。
+ * 注意原生 addon 的解算在**构造器内**才发生（v11=lib 里 DEFAULT_ADDON 惰性 require；
+ * E1 v13=lib/binding.js getBinding 延迟调用，加载序：显式路径→build/Debug→
+ * build/Release→prebuilds/<platform>-<arch>.node）——require 成功≠二进制可载，
+ * 失败要到 new Database 才现形：v13 缺 prebuild=MODULE_NOT_FOUND（落在 build/Release
+ * fallback 路径的报错上），错平台二进制=ERR_DLOPEN_FAILED。故成功路径补 :memory:
+ * 开合一次实测 dlopen：ok=true 从此=「已验证可载」。正常路径一次性毫秒级开销、
+ * 零副作用（内存库不留文件）。v13 N-API 二进制跨 node 大版本通用（engines>=22），
+ * ABI 档位不再是失败面，平台错配仍是。
  */
 export function loadSqliteDriver(): SqliteDriverLoad {
   if (driverOverride !== undefined) return driverOverride;

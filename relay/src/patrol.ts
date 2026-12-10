@@ -207,7 +207,7 @@ export class PatrolModule {
     try {
       const m = buildRuntimeMatch();
       if (m.match === "mismatch") {
-        alerts.push({ key: "abi-mismatch", text: `构建烙印 node ${m.buildNode} ABI ${m.buildAbi} ${m.buildPlatform} vs 运行 node ${m.runtimeNode} ABI ${m.runtimeAbi} ${m.runtimePlatform}（错配面 ${m.mismatchKeys.join("/")}）——sqlite 恒降级事故形态，换构建档位 node 或重出包` });
+        alerts.push({ key: "abi-mismatch", text: `构建烙印 node ${m.buildNode} ABI ${m.buildAbi} ${m.buildPlatform} vs 运行 node ${m.runtimeNode} ABI ${m.runtimeAbi} ${m.runtimePlatform}（错配面 ${m.mismatchKeys.join("/")}）——E1 v13 N-API 后 abi 错配=环境漂移信号（platform 错配仍是 sqlite 降级失败面），对齐构建档位 node 或重出包` });
       } else {
         alerts.push({ key: "abi-mismatch", text: "" });
       }

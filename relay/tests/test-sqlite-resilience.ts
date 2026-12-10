@@ -56,13 +56,27 @@ const setMode = (m: string | undefined): void => {
   if (m === undefined) delete process.env.CCR_STORAGE_READ_MODE;
   else process.env.CCR_STORAGE_READ_MODE = m;
 };
-/** 注入「win32 撞 darwin 二进制」同型失败（错误码对齐 0.7.0-test.3 实锤）。 */
+/** 注入「win32 撞 darwin 二进制」同型失败（错误码对齐 0.7.0-test.3 实锤）。
+ * E1 v13 注记：错平台二进制放进 prebuilds/<platform>.node 的失败形态仍是
+ * ERR_DLOPEN_FAILED（require 时 dlopen 抛），报错文本随包形态更新。 */
 const injectDlopenFailure = (): void => {
   const bad: SqliteDriverLoad = {
     ok: false,
     ctor: null,
-    error: "Could not locate the bindings file: ... \\build\\Release\\better_sqlite3.node（was loaded with: win32-x64）",
+    error: "Was compiled for a different Node.js version / invalid binary: ... \\prebuilds\\win32-x64.node（dlopen 失败——平台形态错配注入模拟）",
     code: "ERR_DLOPEN_FAILED",
+  };
+  resetSqliteDriverForTest(bad);
+};
+/** 注入「prebuild 缺失」失败（E1 v13 新失败面：lib/binding.js 解算序终点落
+ * build/Release fallback 路径报 MODULE_NOT_FOUND——纯解包安装被裁掉 prebuilds
+ * 时的真实形态，2026-12-10 v13.2.0 实测）。 */
+const injectMissingPrebuildFailure = (): void => {
+  const bad: SqliteDriverLoad = {
+    ok: false,
+    ctor: null,
+    error: "Cannot find module '...\\node_modules\\better-sqlite3\\build\\Release\\better_sqlite3.node'",
+    code: "MODULE_NOT_FOUND",
   };
   resetSqliteDriverForTest(bad);
 };
@@ -112,6 +126,15 @@ try {
   injectDlopenFailure();
   const shGroups = listGroups(orgDir);
   assert(shGroups.length === 1 && shGroups[0].id === "g-1", "shadow 档+驱动失败：返回值仍 json 侧（对比面无库可对，直接降级）");
+
+  // 1b：E1 v13 新失败面——prebuild 缺失（MODULE_NOT_FOUND），降级路径同型触发
+  setMode("sqlite");
+  resetReadModeForTest();
+  injectMissingPrebuildFailure();
+  errors.length = 0;
+  const mpGroups = listGroups(orgDir);
+  assert(mpGroups.length === 1 && mpGroups[0].id === "g-1", "sqlite 档+prebuild 缺失（MODULE_NOT_FOUND）：降级 json 侧返回（不抛）");
+  assert(errors.some((l) => l.includes("MODULE_NOT_FOUND")), "横幅含错误码 MODULE_NOT_FOUND（v13 缺件真实形态）");
 
   setMode("json");
   resetReadModeForTest();

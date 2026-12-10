@@ -181,8 +181,8 @@ export function summarizeLinks({
   }
   // 进程 + ABI 装载（W2-5 健康三查的后两查，收进链路段）
   bits.push(procLines?.length ? `  ✓ relay 相关进程 ${procLines.length} 条：\n${procLines.map((l) => `    ${l}`).join("\n")}` : `  ✗ 进程表无 relay 相关进程`);
-  if (abiLoadOk === true) bits.push(`  ✓ 依赖 ABI 对：better-sqlite3 在 node ${process.version}（ABI ${process.versions.modules}）下加载成功`);
-  else if (abiLoadOk === false) bits.push(`  ✗ 依赖 ABI 不对（或安装残缺）：better-sqlite3 加载失败——${abiLoadError}（重装 relay 依赖或对齐 node 版本）`);
+  if (abiLoadOk === true) bits.push(`  ✓ 依赖装载对：better-sqlite3 在 node ${process.version}（ABI ${process.versions.modules}）下 dlopen+读写往返通过（E1 v13 N-API）`);
+  else if (abiLoadOk === false) bits.push(`  ✗ 依赖装载不对（prebuild 缺失/平台错配/安装残缺）：better-sqlite3 探针失败——${abiLoadError}（重装 relay 依赖或核对平台）`);
   else bits.push(`  · 依赖 ABI 装载探针：repo 缺席，跳过`);
   return bits.join("\n");
 }
@@ -385,7 +385,13 @@ async function gatherSources(repoRoot, errTailLines, fetchImpl = fetch) {
     try {
       const { createRequire } = await import("node:module");
       const req = createRequire(join(repoRoot, "relay", "package.json"));
-      req("better-sqlite3");
+      // E1（v13 N-API）：require 成功不再证明二进制可载（addon 解算在构造器内），
+      // 探针升级为 :memory: 开合+建表读写往返——与 build-plugin abi-gate ② 同法
+      const D = req("better-sqlite3");
+      const probe = new D(":memory:");
+      probe.exec("create table doctor_probe(x)");
+      probe.prepare("insert into doctor_probe values (?)").run("ok");
+      probe.close();
       s.abiLoadOk = true;
       s.abiLoadError = null;
     } catch (e) {
