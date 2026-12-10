@@ -127,7 +127,7 @@ try {
       const DATA3 = mkdtempSync(join(tmpdir(), "ccr-settings-legacy-"));
       process.env.CCR_DATA_DIR = DATA3;
       try {
-        const cfg4 = loadConfig();
+        loadConfig();
         writeFileSync(join(DATA3, "events.ndjson"), "\n", "utf-8"); // 有过会话的存量
         const cfg5 = loadConfig();
         assert(cfg5.freshInstall === false, "存量 freshInstall=false");

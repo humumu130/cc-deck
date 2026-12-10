@@ -29,13 +29,6 @@ import {
   type CmdCaps,
 } from "./ListScreen";
 
-// 任务模板：点击填入提示词（不自动提交）
-const PRESETS: { label: string; text: string }[] = [
-  { label: "修复构建", text: "运行构建，分析报错并修复，直到构建通过。" },
-  { label: "跑测试", text: "运行测试套件，修复所有失败的测试。" },
-  { label: "代码审查", text: "审查最近的改动（git diff），指出问题并给出改进建议。" },
-  { label: "继续未完成", text: "查看当前工作状态，继续完成未完成的任务。" },
-];
 
 // enginemobile-R1 P3-1（A 审指认）：ENGINE_STATE_COLOR 常量退役——R1 徽章词表接管后
 // 零引用（原 75-E 时代配裸拼 engState 用，engState 删后成死键；色轴语义已并入

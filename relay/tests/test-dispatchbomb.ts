@@ -26,7 +26,7 @@ async function main(): Promise<void> {
 
   console.log("B. 行为：>2MB 双未变 → 快进不清域（全域行数不变）");
   {
-    const { ensureStore } = await import("../src/storage/read-mode.js");
+    await import("../src/storage/read-mode.js");
     const { importDispatchLesson } = await import("../src/storage/import-dispatch-lesson.js");
     const { createSqlitePort } = await import("../src/storage/sqlite.js");
     const { runMigrations } = await import("../src/storage/migrator.js");
@@ -61,7 +61,7 @@ async function main(): Promise<void> {
 
       // 真 append（变更）→ 正常增量
       appendFileSync(logFile, row(999999) + "\n", "utf8");
-      const r3 = importDispatchLesson(port, { dispatchLogFile: logFile, boardsDir: join(orgDir, "boards") });
+      importDispatchLesson(port, { dispatchLogFile: logFile, boardsDir: join(orgDir, "boards") });
       const count3 = n("SELECT COUNT(*) AS n FROM dispatch");
       assert(count3 > count2, `真变更（append）正常增量导入（${count2}→${count3}——短路不误伤变更路径）`);
 
@@ -121,7 +121,7 @@ async function main(): Promise<void> {
 
       // D3：行数缩减（截断）→ appendOnly 兜底失效 → 全量重放（前缀已变语义保留）
       writeFileSync(logFile, Array.from({ length: 30 }, (_, i) => row(i)).join("\n") + "\n", "utf8");
-      const r3 = importDispatchLesson(port, { dispatchLogFile: logFile, boardsDir: join(orgDir, "boards") });
+      importDispatchLesson(port, { dispatchLogFile: logFile, boardsDir: join(orgDir, "boards") });
       const after3 = n("SELECT COUNT(*) AS n FROM dispatch");
       assert(after3 === 30, `行数缩减兜底重放（${after3}=30——前缀已变不增量）`);
 

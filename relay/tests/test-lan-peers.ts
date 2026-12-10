@@ -21,7 +21,7 @@ import {
   LAN_CONNECT_COOLDOWN_MS, LAN_PEERS_MAX, type LanAdmitView,
 } from "../src/lan-peers.js";
 import { clearAdminMarks, adminVerdict, getAdminState } from "../src/device-admin.js";
-import { confirmDevice, getDeviceTrust, trustStore, trustVerdict, unRevokeDevice, upsertFirstSeen } from "../src/device-trust.js";
+import { getDeviceTrust, trustStore, trustVerdict, unRevokeDevice, upsertFirstSeen } from "../src/device-trust.js";
 import { decideConfirm, listPendingConfirms } from "../src/projects.js";
 import { loadConfig } from "../src/config.js";
 import { EventBus } from "../src/event-bus.js";
@@ -341,7 +341,7 @@ const mgr = new SessionManager(bus, cfg);
   const browser = new FakeBrowser();
   let onUp: ((s: unknown) => void) | null = null;
   // biome-ignore lint: 测试替身
-  const FakeBonjour = function FakeBonjourCtor(this: unknown, _o?: unknown, err?: (e: Error) => void) {
+  const FakeBonjour = function FakeBonjourCtor(this: unknown, _o?: unknown) {
     return {
       find: (_opts: unknown, cb: (s: unknown) => void) => {
         onUp = cb;

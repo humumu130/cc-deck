@@ -6,7 +6,7 @@
 // 总开关关闭路径 + org CLAUDE.md 规则库引导段 + 雇员家轻种子。
 // 隔离口径：CCR_ORG_DIR/CCR_CONFIG_FILE/CCR_STORAGE_READ_MODE=json 三钉（experience 同缝），
 // store 面直接传 dir 参数，绝不触生产 ~/.cc-deck。
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";

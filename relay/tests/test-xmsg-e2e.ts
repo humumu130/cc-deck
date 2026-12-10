@@ -318,7 +318,6 @@ const devX = devId(kpX.publicKey, "rl");
 const wsX = new WebSocket(`ws://127.0.0.1:${BRIDGE_PORT}/cloud?token=${TOKEN}&dev=${devX}&rk=${encodeURIComponent(kpX.publicKey)}`);
 wsX.on("error", () => undefined);
 await new Promise((r) => wsX.once("open", r));
-const dbB = join(B.dataDir, "cc-deck.sqlite3");
 {
   const port = createSqlitePort({ dataDir: B.dataDir });
   port.open();

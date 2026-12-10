@@ -36,7 +36,7 @@ import { gracefulExitLines } from "./graceful-exit.js"; // W-RELDEATH：SIGTERM/
 import { rotateBootMarkers, writeCleanExit } from "./exit-marker.js"; // F6 首启自检（DEV-115）：上次退出证据链（写面仅生命周期钩子）
 import { readPluginConfig, readQuotaThresholds } from "./plugin-config.js";
 import { QuotaWatchModule } from "./quota-watch.js"; // W2-1 用量额度哨兵（DEV-71）
-import { bootReplayFile, compactEvents, compactEventsFile, loadEvents, reduceHistory, rewriteFile, rewriteFileArchiving } from "./history.js";
+import { bootReplayFile, compactEventsFile, rewriteFile, rewriteFileArchiving } from "./history.js";
 import { loadOrCreateIdentity } from "./cloud-identity.js";
 import { CloudClient } from "./cloud-client.js";
 import { createPairingCodes } from "./pairing.js";

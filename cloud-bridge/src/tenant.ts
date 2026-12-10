@@ -380,7 +380,7 @@ export class TenantService {
     return v.dev;
   }
 
-  private async onTenantOp(connId: string, from: string, data: Record<string, unknown>): Promise<void> {
+  private async onTenantOp(connId: string, _from: string, data: Record<string, unknown>): Promise<void> {
     await this.ready;
     const op = typeof data.op === "string" ? data.op : "";
     const args = (data.args ?? {}) as Record<string, unknown>;
@@ -464,7 +464,7 @@ export class TenantService {
       if (op === "device-list") {
         return done({
           devices: Object.entries(this.db.devices)
-            .filter(([dev, d]) => d.tenant === tenant)
+            .filter(([, d]) => d.tenant === tenant)
             .map(([dev, d]) => ({ dev, pubkey: d.pubkey.slice(0, 8) + "…", joined_at: d.joined_at, revoked: d.revoked_at !== null, imported: !!d.imported, name: d.name, owner: this.db.tenants[tenant].owner_dev === dev })),
         });
       }

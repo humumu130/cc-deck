@@ -24,7 +24,6 @@ interface ModuleHooks {
   resolve?(specifier: string, context: unknown, nextResolve: (s: string, c: unknown) => ResolveResult): ResolveResult;
   load?(url: string, context: unknown, nextLoad: (u: string, c: unknown) => LoadResult): LoadResult;
 }
-const RN_STUB = "const noop = () => {}; module.exports = new Proxy({}, { get: (t, k) => (k === '__esModule') ? true : noop });";
 const hooks: ModuleHooks = {
   resolve(specifier, context, nextResolve) {
     if (specifier === "react" || specifier === "react-native" || specifier === "react-native-svg"

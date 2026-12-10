@@ -29,7 +29,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { killTree } from "./proc-tree.js";
 import { childEnv, mapActivityState, type ActivityTaskSources, type AdapterPreflightResult, type MappedStatusDock } from "./agent-adapter.js";

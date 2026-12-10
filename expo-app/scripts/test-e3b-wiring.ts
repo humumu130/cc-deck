@@ -99,7 +99,7 @@ const hooks: ModuleHooks = {
 registerHooks(hooks);
 
 // ---------- 被测模块与 fixture ----------
-import type { SessionState, WaitingPayload, NotificationItem, ArtifactItem, ActivityCapabilities } from "../src/protocol.ts";
+import type { SessionState, WaitingPayload, NotificationItem, ArtifactItem } from "../src/protocol.ts";
 
 let tests = 0;
 const check = (condition: unknown, msg = "assertion failed"): void => {

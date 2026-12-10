@@ -5,7 +5,7 @@
 // 断言时间一律注入 NOW 定值（禁两个独立取时点的 Date.now 比对，N1② 教训）。
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ENGINE_JSONL_PROFILES, mapJsonlActivity, mapJsonlStream, preflightEngine } from "../src/agent-jsonl.js";
+import { ENGINE_JSONL_PROFILES, mapJsonlStream, preflightEngine } from "../src/agent-jsonl.js";
 import { preflightClaude } from "../src/agent-adapter.js";
 import { mapCodexActivity, preflightCodex } from "../src/agent-codex.js";
 import { mapTraeActivity } from "../src/agent-trae.js";

@@ -10,7 +10,7 @@
 //   R5 档位零变化：count 钳 1..3（上限=审查档位上限，档位决策仍在 PM——工具不代定档）
 //   回归面：dispatch 无新参数行为不变由 test-dispatch 全量套件承担（本套件零改动旧路径）
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";

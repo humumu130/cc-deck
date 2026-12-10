@@ -113,7 +113,7 @@ ok(r0.state.state === "fail" && r0.state.log[0].includes("未知引擎"), "⑤ �
 // 已装跳过（本机 codex 已装——npm ls 秒回；若 npm 不可用该断言降级跳过不红）
 const npmOk = spawnSync("npm", ["ls", "-g", "codex", "--depth=0"], { encoding: "utf-8" }).status === 0;
 if (npmOk) {
-  const r1 = engdista.startEngineInstall("codex");
+  engdista.startEngineInstall("codex");
   await new Promise((res) => setTimeout(res, 3000));
   const st = engdista.getEngineInstall("codex");
   ok(!!st && st.state === "done" && st.log.some((l: string) => l.includes("已安装") || l.includes("新装")), "⑤ codex 安装状态机终态 done（已装跳过/新装任一路径）", JSON.stringify(st?.log?.slice(0, 3)));

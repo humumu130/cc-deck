@@ -160,7 +160,6 @@ async function main(): Promise<void> {
   const tdSrc = srcOf("../src/screens/TeamDetailPage.tsx");
   const orgSrc = srcOf("../src/screens/OrgTabs.tsx");
   const notifSrc = srcOf("../src/screens/NotifCenterPage.tsx");
-  const detailSrc = srcOf("../src/screens/DetailScreen.tsx");
   const partsSrc = srcOf("../src/components/detail-parts.tsx"); // W-SPLIT-S1D 锚跟改：AskBanner 滑切面外迁 // W-SWIPEASK：AskBanner 滑切锚目标
   const listSrc = srcOf("../src/screens/ListScreen.tsx");
   const appSrc = srcOf("../App.tsx");

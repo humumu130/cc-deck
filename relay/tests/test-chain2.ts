@@ -1,6 +1,6 @@
 // #199 W-CHAIN2 断言件：A 钩子/B 补盲六件/C spool+镜像+端点/D 三账对账。
 // 直跑：env -u CCR_ORG_DIR -u CCR_PORT npx tsx tests/test-chain2.ts
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

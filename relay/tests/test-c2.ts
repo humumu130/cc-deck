@@ -170,10 +170,10 @@ console.log("§S 串行化（test-brm S0/S1 时序重放 50 轮）：");
     // 钉回 setGroupStatus 落盘的 mtime（同毫秒），再做一次等长翻转 active→parked（7↔6 不等长——用 pending 组做 pending→active 等长 7 字符翻转更贴 B 探针；此处用 parked 翻转亦可验证 ns 腿）
     const pf = join(DIR, "projects.json");
     const fixMs = (rf(pf) && (await import("node:fs")).statSync(pf).mtimeMs) || Date.now();
-    const act2 = setGroupStatus(gn, "parked", undefined, DIR);
+    setGroupStatus(gn, "parked", undefined, DIR);
     // 手工把文件 mtime 钉回第一次写的毫秒（模拟同毫秒碰撞——ns 不同 ms 相同）
     utimesSync(pf, new Date(fixMs), new Date(fixMs));
-    const act3 = setGroupStatus(gn, "active", undefined, DIR);
+    setGroupStatus(gn, "active", undefined, DIR);
     const portN = ensureStore(resolveDirs());
     await drainShadow(); // 假 checkpoint 拦掉重灌时栅栏空转，库停碰撞前态=红
     const rowN = portN.query<{ status: string }>('SELECT status FROM "group" WHERE id = ?', [gn]);

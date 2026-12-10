@@ -39,10 +39,6 @@ const q = query({
         setTimeout(() => {
           if (!pendingResolve) return;
           console.log(`\n=== 机制 ${mechanism}: 触发 ===`);
-          const label = (i: number) => {
-            const qs = (input as any).questions ?? [];
-            return qs[0]?.options?.[i]?.label ?? ANSWER;
-          };
           switch (mechanism) {
             case "allow-plain":
               resolve({ behavior: "allow", updatedInput: input });

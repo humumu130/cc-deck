@@ -189,7 +189,7 @@ async function main() {
     appendDispatch({ ts: Date.now() - 73 * 3600_000, id: subDid, tier: "正经立项", target: "x", status: "dispatched", session_id: "s-s", project_anchor: anchor });
     appendDispatch({ ts: Date.now() - 73 * 3600_000 + 1000, id: subDid, tier: "正经立项", target: "x", status: "done", session_id: "s-s", project_anchor: anchor });
     const subCard = upsertBoardEntry(gid, { text: "boardlife 审查卡（converge 不碾对照）", status: "submitted", review_required: true, dispatch_id: subDid }) as { ok: boolean; entry?: { id: string } };
-    const convR = convergeBoardsWithDispatchLog();
+    convergeBoardsWithDispatchLog();
     const subAfter = loadBoard(gid).entries.find((e) => e.id === subCard.entry?.id);
     assert(subAfter?.status === "submitted", `submitted 复核态保护（实 ${subAfter?.status}——72h 台账 done 在场也不碾，done 出口=过审收割面）`);
     // 审后修正负例（review-w-boardlife-a-1103 P1）：submitted 被人工 board-move 退
@@ -213,7 +213,6 @@ async function main() {
     appendDispatch({ ts: Date.now() - 73 * 3600_000 + 1000, id: tcDid, tier: "正经立项", target: "x", status: "done", session_id: "s-tc", project_anchor: anchor });
     upsertBoardEntry(gid, { text: "boardlife 真陈卡对照（无候选行照翻）", status: "claimed", dispatch_id: tcDid });
     const tcId = loadBoard(gid).entries.find((e) => e.dispatch_id === tcDid)!.id;
-    const tcPre = loadBoard(gid).entries.find((e) => e.dispatch_id === tcDid);
     // 手术：把 claimed 行保留、status 置 backlog（模拟旧裸设/out-of-board 8 卡真实形态）
     const boardPath2 = join(ORG, "boards", `${gid}.json`);
     const rawB2 = JSON.parse(readFileSync(boardPath2, "utf8")) as { entries: { id: string; status?: string }[] };

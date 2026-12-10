@@ -11,14 +11,14 @@
 // 派单前预置回执（test-boardlife 同款范式）；刀2 的 72h 台账强翻走 ledger 不经
 // 回执闸（无需回执）。
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync, writeFileSync } from "node:fs";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { appendDispatch, readDispatchLog } from "../src/org.js";
-import { createGroup, findGroup, loadBoard, upsertBoardEntry } from "../src/projects.js";
+import { loadBoard, upsertBoardEntry } from "../src/projects.js";
 import { convergeBoardsWithDispatchLog } from "../src/projects.js";
 import type { RelayConfig } from "../src/config.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";

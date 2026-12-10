@@ -5,7 +5,7 @@
 //   I2 终态单回落分诊（对照）I3 直通目标不在册回落 I4 裸消息启发式不变（回归锚）
 //   I5 直通双留痕（送达 user-note+审计 subfanout 条目）与审计幂等。
 // 环境隔离口径同 test-artifacts（独立 data/org/端口——CCR_PORT 必须错开生产 8787）。
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";

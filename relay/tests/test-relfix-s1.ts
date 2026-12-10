@@ -6,7 +6,7 @@
 //   G4 词表面：org-schema 校验接受 failure_reason=zero_output（旧词表拒写=闸行落不了账）
 // 环境隔离：CCR_ORG_DIR/CCR_PORT/CCR_STORAGE_READ_MODE 显式钉（worker 会话自带生产 env——坑实录）。
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";

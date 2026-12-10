@@ -11,7 +11,6 @@ import { homedir } from "node:os";
 import { readFileSync } from "node:fs";
 import { ensureStore } from "./storage/read-mode.js";
 import { loadSqliteDriver } from "./storage/sqlite.js";
-import { orgDir } from "./org.js";
 import type { StoragePort } from "./storage/port.js";
 import { resolveDirs } from "./storage/read-mode.js"; // #292R 审查 A-P0-1：audit 与主链同源解析
 

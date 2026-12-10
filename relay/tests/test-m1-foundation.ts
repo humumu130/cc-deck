@@ -243,8 +243,8 @@ try {
   // 金值快照（轴③④⑤⑥ 的等价基准=一次性全量导入终态）
   const gold = snapshotData(port);
   const goldLoss = lossSet(port, root);
-  const goldCpA = cpSet(port, root);
 
+  cpSet(port, root);
   // ---------- 轴② 迁移幂等：已迁库重跑零变化 + 空库直跑全量 DDL ----------
   console.log("轴② 迁移幂等:");
   const masterBefore = JSON.stringify(port.query("SELECT name, sql FROM sqlite_master ORDER BY name"));
@@ -269,7 +269,6 @@ try {
   portC.open();
   runMigrations(portC, migrations);
   importOrg(portC, orgDir); // 预置归因锚（否则续跑侧 session 归因与金值结构不等——实验场 setup）
-  let sheetInserts = 0;
   const fault = new FaultPort(portC, (sql, params) => sql.startsWith("INSERT OR REPLACE INTO session") && params?.[0] === "s-3");
   // bootfast3：importSessionTask async 化（批间让出）——同步 try/catch 罩不住 promise
   // 拒绝（unhandled rejection 直接杀进程），改 await + try/catch 捕拒绝面

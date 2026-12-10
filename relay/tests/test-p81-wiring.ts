@@ -442,7 +442,7 @@ try {
     assert(ackB.ok === true && typeof ackB.session_id === "string", `前置：codex 旧值卡建成（ok=${ackB.ok} err=${"error" in ackB ? ackB.error : "-"}）`);
     spawned[spawned.length - 1]?.cb?.onInit("sdk-p81r2", "test-model", "bypassPermissions"); // CLI 回报 bypass=伪装时代镜像（unverified 下 CLI 从未真实生效）
     if (spawned[spawned.length - 1]?.agent) spawned[spawned.length - 1].agent!.ended = true; // 流死→resumeAgent（codex 非 reinjection 族走主读点）
-    const lgB2 = legacyBefore();
+    legacyBefore();
     mgr.handleCommand({ command_id: "p81-r2m", type: "COMMAND_MESSAGE", payload: { session_id: ackB.session_id!, text: "resume 触发降档" }, ts: Date.now() } as unknown as Command, "web-d");
     const lastB = spawned[spawned.length - 1];
     assert(lastB.permissionMode === "acceptEdits" && lastB.engine === "codex", "JSONL×state bypass resume：spawn 实参 acceptEdits（声称从未真实生效——§6.3 降档对齐）");

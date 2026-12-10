@@ -49,11 +49,6 @@ function killGroup(g: { pid: number; proc: ReturnType<typeof spawn> }): void {
   try { process.kill(-g.pid, "SIGKILL"); } catch { try { g.proc.kill("SIGKILL"); } catch {} }
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn: () => boolean, ms = 10000, every = 100): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) { if (fn()) return true; await wait(every); }
-  return fn();
-}
 function portListening(port: number, host = "127.0.0.1"): Promise<boolean> {
   // connect 探（非 listen 绑）：listen 成功=端口空闲（探针自己绑上）会误报就绪。
   // 仅作「口通」观察腿——验不了身份（口被他人持有时探针假绿，11-30 夜 272 实锤），

@@ -3,7 +3,7 @@ import { AppState, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import { getRandomBytes } from "expo-crypto";
-import { hasActivityCapability, normalizeActivityCapabilities, normalizeAuthFlow, normalizeNotifications, normalizeSnapshotPayload, parseSessionActivityPayload, reduceSessionActivity } from "./protocol";
+import { normalizeAuthFlow, normalizeNotifications, normalizeSnapshotPayload, parseSessionActivityPayload, reduceSessionActivity } from "./protocol";
 import type { AllowRule, AuthRequiredPayload, CloudPairInfo, CommandAck, DispatchReceipt, EmployeeHomeSettings, Envelope, ExperienceEntry, LogEntry, NotificationItem, NotificationsUpdatedPayload, PairedDeviceInfo, ProjectBoard, ProjectGroup, OrgConfirm, RoutingPoolEntry, RuleEntry, SessionState, SnapshotPayload, SourceCapabilities } from "./protocol";
 export { hasActivityCapability, normalizeActivityCapabilities, normalizeNotifications, normalizeSnapshotPayload, parseSessionActivityPayload, reduceSessionActivity } from "./protocol";
 import { uuid } from "./fmt";

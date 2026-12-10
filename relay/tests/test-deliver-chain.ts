@@ -6,7 +6,7 @@
 // ④问题0 python 探测器 python3→python→py（org CLI e23e6bf4 模式复用）
 // ⑤附带 同 sid+path 复登幂等（大小写不敏感）+ 响应 deduped 标记
 // 直跑：node --import tsx/esm tests/test-deliver-chain.ts（在 relay/ 下）
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync, realpathSync } from "node:fs";
+import { rmSync, mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";

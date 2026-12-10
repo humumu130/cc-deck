@@ -369,7 +369,7 @@ export class PrTruthModule {
       }
       const interval = this.intervalMs();
       const queue = [...uniq.entries()]
-        .filter(([u, at]) => {
+        .filter(([u]) => {
           const f = this.cache.fails?.[u];
           if (!f) return true;
           const backoff = Math.min(f.count, 6) * interval; // 1..6 拍线性退避封顶（5min 档=30min）

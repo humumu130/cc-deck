@@ -4,7 +4,7 @@
 // 约束：只用 opacity/transform（bridgeless 下原生驱动安全，见 0.2.26 闪退记录），
 // 时长统一 120-200ms，宁少勿滥。
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Pressable, Vibration, View, type StyleProp, type ViewStyle } from "react-native";
+import { Animated, Pressable, Vibration, type StyleProp, type ViewStyle } from "react-native";
 
 // 原生端 Animated 透传载体：Animated.Value 进「普通 Pressable」的 style 在 new-arch
 // 原生上不被插值，transform 收到原始节点对象直接 Render Error（web 端无感——首次

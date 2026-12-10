@@ -7,13 +7,13 @@
 // 直跑：cd relay && env -u CCR_ORG_DIR -u CCR_TOKEN CCR_INJECT_PROBE_MS=150 \
 //   node --import tsx/esm tests/test-inject-probe.ts
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { Bridge } from "../src/bridge.js";
-import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
+import type { AgentLike } from "../src/agent-adapter.js";
 import type { RelayConfig } from "../src/config.js";
 
 let pass = 0, fail = 0;
@@ -39,7 +39,7 @@ const cfg: RelayConfig = {
   cloudUrls: [], cloudUrl: "", cloudToken: "", employeeConfigDir: null, accountToken: "",
 };
 const mgr = new SessionManager(bus, cfg);
-mgr.setAgentFactory((_c: string, _m: string, cb: AgentCallbacks): AgentLike => ({
+mgr.setAgentFactory((_c: string, _m: string): AgentLike => ({
   id: randomUUID(), startedAt: Date.now(), ended: false,
   sendMessage: () => {}, allow: () => false, deny: () => false, answer: () => false,
   stop: async () => {}, setPermissionMode: async () => {},

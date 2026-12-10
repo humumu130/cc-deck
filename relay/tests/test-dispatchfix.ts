@@ -25,7 +25,7 @@ import type { Envelope } from "../src/types.js";
 import { SessionManager } from "../src/session-manager.js";
 import { appendDispatch, readDispatchLog } from "../src/org.js";
 import type { DispatchTier } from "../src/org.js";
-import { createGroup, findGroup, setGroupStatus } from "../src/projects.js";
+import { createGroup, setGroupStatus } from "../src/projects.js";
 import { loadDispatchQueue } from "../src/dispatch-queue.js";
 import { loadBoard, upsertBoardEntry } from "../src/projects.js";
 type QueuedDispatchLike = { dispatch_id: string; enqueued_at: number; input: Record<string, unknown> };
@@ -198,7 +198,7 @@ async function main() {
       setGroupStatus(gid3, "active");
       const qcap = mgr.orgAction("cap-set", { gid: gid3, cap: 1 });
       assert(qcap.ok, "夹具：cap=1");
-      const rq1 = mgr.dispatchWorker({ anchor: anchor3, gid: gid3, prompt: "占位单", title: "SQ1" }) as { ok: boolean; session_id?: string; dispatch_id?: string };
+      mgr.dispatchWorker({ anchor: anchor3, gid: gid3, prompt: "占位单", title: "SQ1" });
       await wait(30);
       const rq2 = mgr.dispatchWorker({ anchor: anchor3, gid: gid3, prompt: "排队单", title: "SQ2", slug: "dup-queux" }) as { ok: boolean; queued?: boolean; dispatch_id?: string };
       assert(rq2.ok && rq2.queued === true && (ledOf(rq2.dispatch_id ?? "")?.slug === "dup-queux"), "夹具：SQ2 排队（queued 行带 slug）");

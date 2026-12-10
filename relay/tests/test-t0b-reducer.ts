@@ -2,12 +2,12 @@
 // applyOrgChange 四 kind 的拒写面（schema 外字段/坏枚举/坏类型/必需缺失）+ 放行面
 // （合法新数据/STAGE 词表 custom. 前缀/drill 标记）+ 写入口接线生效（appendDispatch
 // 拒写/搬卡第四写口过闸）。直跑：cd relay && env -u CCR_ORG_DIR node --import tsx/esm tests/test-t0b-reducer.ts
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyOrgChange, STAGE_BASE, stageStageOk } from "../src/org-schema.js";
 import { appendDispatch, readDispatchLog } from "../src/org.js";
-import { createGroup, upsertBoardEntry, moveEntryByDispatch, loadBoard, setLightConfirmTrusted } from "../src/projects.js";
+import { createGroup, upsertBoardEntry, loadBoard, setLightConfirmTrusted } from "../src/projects.js";
 
 process.env.CCR_STORAGE_READ_MODE = "json";
 // [org-pin-sweep]（DEV-274＝DEV-270 新发现转产）CCR_ARTIFACTS_DIR 第四钉：本件直调

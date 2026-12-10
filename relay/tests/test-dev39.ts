@@ -4,7 +4,7 @@
 //   C. build-info（清单3）：unstamped 缺席语义 + 烙印比对 ok/mismatch 两态。
 //   D. events 归档位（清单2）：压缩丢弃段整段入档、seq 连续性、缺省 off 零行为。
 //   E. 接线锚：index 首位 import / /health 两段 / patrol 两键 / bundle defines。
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 

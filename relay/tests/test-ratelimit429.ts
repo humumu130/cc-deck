@@ -7,7 +7,7 @@
 //   B 并发帽：8 单帽 6→2 排队（queued:true+队列长度+台账 queued 行）→空位放行（drain 后
 //     队列减一+新单真派出）。
 // 环境：CCR_ORG_DIR 沙盒+CCR_WORKER_CONCURRENCY_CAP=6+CCR_RATE_LIMIT_BASE_MS=50（短退避）。
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, appendFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -90,7 +90,6 @@ const fix = spawned[0];
   // A3 首次 429 → 退避态
   fix.agent.fire429();
   await wait(30);
-  const s = mgr.getExternal("") ?? null; // managed 会话不经 getExternal——直接看 mgr 内部：
   // managed 会话在 sessions：找 title 含 rl-a
   const snap = mgr.snapshot();
   const target = snap.find((x) => x.title?.includes("rl-a") || x.action_summary?.includes("限流退避中"));

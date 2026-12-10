@@ -16,7 +16,7 @@ import { isDataDirIsolated } from "./config.js";
 import { assertTestNotTouchingProd } from "./test-data-guard.js"; // DL-P1-9：测试隔离硬闸（org 面拦截）
 import { artifactsDir } from "./artifacts.js"; // DEV-217：第四口闸咽喉前置（appendDispatch 终态钩子——artifacts 面解析）
 import { archiveDispatchTerminal } from "./dispatch-run-archive.js"; // M1 run 留档终态钩子（模块无环：只依赖 node/config/artifacts）
-import { readDispatchFromDbCached, resolveDirs, viaReadMode, dispatchEntriesFromDb, advanceOrgSourceCheckpoint } from "./storage/read-mode.js";
+import { readDispatchFromDbCached, resolveDirs, viaReadMode, advanceOrgSourceCheckpoint } from "./storage/read-mode.js";
 import { writeDispatchToDb } from "./storage/write-dispatch.js"; // #292 cutover 批1 v2：append 后同步落库
 import { atomicWriteJson } from "./fs-safe.js";
 import { applyOrgChange } from "./org-schema.js";

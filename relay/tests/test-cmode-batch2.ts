@@ -5,7 +5,7 @@
 //   模块10 复拉优先于新开（高分熟手 count≥CCR_REVIVE_MIN_COUNT 有空位自动回编）
 // 惯例对齐 test-org-defects：fake agentFactory / CCR_ORG_DIR+CCR_DATA_DIR 隔离 / 断言累计。
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
@@ -91,7 +91,6 @@ async function main() {
     const r0 = mgr.ensureLeader();
     assert(r0.ok === true, "环境就绪（Leader 首建）");
     await waitFor(() => mgr.snapshot().some((s) => s.done_reason === "success"));
-    const m = mgr as any;
 
     // ================= 模块8：per-turn blocks 后置（结构纯函数面） =================
     console.log("模块8 prompt 结构（MUL-5377 同款后置）:");
@@ -127,9 +126,6 @@ async function main() {
     recordRoutingResult(gid, sidA, "done", "历史单1");
     recordRoutingResult(gid, sidA, "done", "历史单2");
     recordRoutingResult(gid, sidA, "done", "历史单3");
-    // （场景修正：第二锚单也落 A=单熟手形态——routing 唯一高分席，对照角色退役；
-    //  亲和断言聚焦「同锚回 A+Since 块内容」，漂移对照由模块8 纯函数面+复拉场景覆盖）
-    const anchor2 = anchor1;
 
     // ================= 模块7：issue 亲和复用+差异喂给 =================
     console.log("模块7 issue 亲和+Since your last run:");

@@ -11,7 +11,6 @@ import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { loadConfig } from "../src/config.js";
 import { PatrolModule } from "../src/patrol.js";
-import type { Envelope } from "../src/types.js";
 
 let failures = 0;
 function assert(cond: boolean, msg: string): void {

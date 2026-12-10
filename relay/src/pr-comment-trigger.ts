@@ -19,7 +19,7 @@
 // 对 in_review 行 stringly 比对（dispatch-log 该值恒不出现 → 轮询集恒空 = 优雅空转，
 // prreview 收编即活，无耦合序要求）。
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { orgDir, readDispatchLogFile } from "./org.js";
 import { autoTierOf, recordWouldDo } from "./auto-tiers.js";

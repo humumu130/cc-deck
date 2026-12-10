@@ -143,7 +143,7 @@ function loadRules(dir?: string): LoadedStore {
   }
 }
 
-function corruptAndRefuse(p: string, dir: string | undefined, why: string): LoadedStore {
+function corruptAndRefuse(p: string, _dir: string | undefined, why: string): LoadedStore {
   const renamed = `${p}.corrupt-${Date.now()}`;
   try {
     renameSync(p, renamed);

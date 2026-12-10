@@ -37,7 +37,6 @@ import { appendDispatch, readDispatchLog, orgDir } from "./org.js"; // W-CMDIMPL
 import { runFirstbootCheck } from "./firstboot-check.js"; // F6 首启自检（DEV-115）：/api/firstboot-check 数据源（只读扫描）
 import { projectBoard } from "./board-projection.js"; // W-BOARDV2：看板读时投影（/api/board-projection 数据源）
 import { subFanTarget } from "./subfanout.js"; // W-SUBFANOUT：订阅直通判定单点（架构升级期一①）
-import { harvestCheck } from "./harvest.js";
 import { reviewSeatSnapshotPayload } from "./review-seat.js"; // W-REVIEWSEAT：SNAPSHOT.review_seat 数据源 // W-CMDIMPL ①：收割机器闸
 import { ReleaseModule } from "./release.js"; // W-CMDIMPL ③：发版编排
 import { listExperience } from "./experience.js"; // W-EXPP2：SNAPSHOT.experience 锚定帧数据源
@@ -50,7 +49,7 @@ import { workerConcurrencyCap } from "./session-manager.js"; // W-RATELIMIT429�
 import { SNAPSHOT_LOGS_LAN } from "./session-manager.js"; // W-INJECT④：LAN 快照宽窗（云端 CF 安全默认不动）
 import type { RelayConfig } from "./config.js";
 import { Bridge, parseGateTools } from "./bridge.js";
-import { SNAPSHOT_SCHEMA_VERSION, type BridgeEvent, type Command, type CommandAckPayload, type Envelope } from "./types.js";
+import { SNAPSHOT_SCHEMA_VERSION, type BridgeEvent, type Command, type Envelope } from "./types.js";
 
 /** W-SRC2 #134：SNAPSHOT 会话自报 relay_source（本 relay 显示名；空名=零注入原样）。
  * per-session 打标根修——聚合端（web/expo）此前靠客户端三处补丁拼标，存量卡漏标

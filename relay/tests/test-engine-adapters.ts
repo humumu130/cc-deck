@@ -19,7 +19,7 @@ import {
   splitUtf8Lines,
 } from "../src/agent-jsonl.js";
 import { CODEBUDDY_ACTIVITY_CAPABILITIES, CODEBUDDY_CAPABILITIES, CodeBuddyAgentSession, mapCodeBuddyActivity, preflightCodeBuddy } from "../src/agent-codebuddy.js";
-import { QWEN_ACTIVITY_CAPABILITIES, QWEN_CODE_CAPABILITIES, QwenCodeAgentSession, mapQwenCodeActivity, preflightQwen } from "../src/agent-qwen.js";
+import { QWEN_CODE_CAPABILITIES, QwenCodeAgentSession, mapQwenCodeActivity, preflightQwen } from "../src/agent-qwen.js";
 import { TRAE_ACTIVITY_CAPABILITIES, TRAE_CAPABILITIES, TraeAgentSession, mapTraeActivity, preflightTrae } from "../src/agent-trae.js";
 import { preflightZCode } from "../src/agent-zcode.js";
 import { createRegisteredEngine, getEngineDefinition, isReinjectionEngine } from "../src/engine-registry.js";

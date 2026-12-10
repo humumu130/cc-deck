@@ -159,7 +159,6 @@ try {
     assert(u8.effective_mode === "ask" && u8.reason === "unknown_policy_source", "未知 policy_source+requested 缺席→ask 保守（不猜不升权）");
     const e1 = evaluatePermission({ ...BASE, requested_mode: "ask", policy_source: "nonsense" as string });
     assert(e1.effective_mode === "ask" && e1.reason === "unknown_policy_source", "未知 policy_source+requested 在场→仍保守 ask（source 词表严格）");
-    const x = evaluatePermission({ ...BASE, requested_mode: "ask" });
     assert(e1.requested_mode === "ask" && e1.normalized_mode === "ask", "未知 source 出口仍归一 requested 留审计（事实保留）");
 
     // 幂等纯函数：同输入两次调用 JSON 深等

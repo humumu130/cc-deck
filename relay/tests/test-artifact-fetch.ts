@@ -81,10 +81,7 @@ mgr.registerDeliverable("ext-af-1", okFile);
   // 客户端口径重组：按 seq 归位（模拟乱序到达）
   const slots = new Array<number>(total).fill(-1);
   for (const c of dataFrames) slots[c.env.seq!] = c.ts;
-  assert(dataFrames.length === total && slots.every((t, i) => t > 0), `S3 全部 ${total} 块到达且 seq 连续`);
-  const reassembled = Buffer.concat(
-    [...dataFrames].sort(() => Math.random() - 0.5).map((c) => Buffer.from(c.env.b64 ?? "", "base64")),
-  );
+  assert(dataFrames.length === total && slots.every((t) => t > 0), `S3 全部 ${total} 块到达且 seq 连续`);
   // 乱序拼接按 b64 原文顺序错了没关系——客户端按 seq 归位后再拼，这里按 seq 排序模拟
   const ordered = [...dataFrames].sort((a, b) => a.env.seq! - b.env.seq!).map((c) => Buffer.from(c.env.b64 ?? "", "base64"));
   const reassembledOrdered = Buffer.concat(ordered);

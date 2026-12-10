@@ -9,16 +9,14 @@
 //   A2 已注册孤儿卡重扫：不重复建卡、零状态触碰（政体归轮询，收养面不越权）
 //   A3 hook 驱动卡（模拟事件建的卡）收养面零触碰
 // 直跑：cd relay && env -u CCR_ORG_DIR npm run test:alive
-import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, utimesSync, writeFileSync, appendFileSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { Bridge } from "../src/bridge.js";
 import { loadConfig } from "../src/config.js";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 let pass = 0, fail = 0;
 function ok(cond: boolean, name: string): void {
   if (cond) { pass++; console.log("  ok " + name); }

@@ -11,15 +11,14 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
-import type { Envelope, EventType } from "../src/types.js";
+import type { Envelope } from "../src/types.js";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { loadConfig } from "../src/config.js";
 import { loadEvents, reduceHistory } from "../src/history.js";
 import { CodexAgentSession, CodexEventMapper, resetCodexCliCache } from "../src/agent-codex.js";
 import type { AgentCallbacks } from "../src/agent-adapter.js";
-import type { FileChangeStats, TokenUsage } from "../src/types.js";
+import type { TokenUsage } from "../src/types.js";
 
 let pass = 0, fail = 0;
 function assert(cond: unknown, name: string) {
@@ -231,7 +230,7 @@ echo '{"type":"turn.started"}'
 echo "{\\"type\\":\\"turn.failed\\",\\"error\\":{\\"message\\":\\"model overloaded\\"}}"
 exit 0`);
   // 挂死桩：dump 后长眠（C 段 fresh-重放路径的 init 看门狗触发源）
-  const hang = mkStub("codex-hang", `
+  mkStub("codex-hang", `
 D="$CCR_STUB_DIR"; N=\`cat "$D/seq" 2>/dev/null || echo 0\`; N=\`expr $N + 1\`; echo $N > "$D/seq"
 echo "$@" > "$D/argv-$N.txt"; cat > "$D/stdin-$N.txt"
 sleep 30

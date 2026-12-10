@@ -271,7 +271,6 @@ let relayOnlineSeen = 0;
 let pairReqSent = 0;
 let isPaired = false; // 配对完成前不发 hello（relay 对未配对 dev 的 hello 无意义）
 let dupSeq = 0;
-let replayWindows = 0; // 补发窗计数：每恢复点最多重放 20 帧（cloud-client.ts:644 回退口径）
 let lastSeq = 0;
 const phoneUrl = (host = "127.0.0.1"): string => `ws://${host}:${BRIDGE_PORT}/cloud?token=${encodeURIComponent(BRIDGE_TOKEN)}&dev=${phoneDev}`;
 const phoneHello = (ws: WebSocket): void =>

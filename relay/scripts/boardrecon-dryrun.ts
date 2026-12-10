@@ -42,7 +42,7 @@ const log: ReconDispatchRow[] = readDispatchLogFile(ORG, 20_000).map((x) => ({ i
 
 console.log(`[dryrun] boards=${boards.length} sessions(events 尾窗代理)=${sessions.size} 台账行=${log.length} 宽限=${ORPHAN_GRACE_MS / 60000}min`);
 console.log("— 旧判定（不在册即孤儿）清单:");
-for (const { gid, board } of boards) for (const e of board.entries) {
+for (const { board } of boards) for (const e of board.entries) {
   if (e.status !== "claimed" || !e.owner_session) continue;
   if (!sessions.has(e.owner_session)) console.log(`  OLD-JUDGE ${e.id}「${String(e.text).slice(0, 24)}」owner ${e.owner_session.slice(0, 8)} 不在册→归位`);
 }

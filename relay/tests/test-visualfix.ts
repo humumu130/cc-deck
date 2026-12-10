@@ -2,7 +2,6 @@
 //   关键核验反转：审查裁片=旧构建产物（P1-1 卡越界/无省略号、P1-3 角标悬浮两 tab 间——
 //   当前树实测 W-MOBILE-SWIPE 钳制与 .mobile-nav .tag absolute 均已在位）；实修=残余真项。
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 let pass = 0, fail = 0;
 function assert(cond: boolean, name: string) {

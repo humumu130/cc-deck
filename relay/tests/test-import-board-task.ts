@@ -5,7 +5,7 @@
 // C2 手搓范式）。
 // 归因锚桩（project/group/session 行）：域归 C1/D1，本件 fixture 直插最小行作锚——导入器
 // 对这些域只读不写（D2 同款）。
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSqlitePort } from "../src/storage/sqlite.js";
@@ -152,7 +152,7 @@ assert(st.skipped === false, "CLI 域导入跑过（task 域重灌触发）");
 assert(qCount() === 4 && qCount("origin = 'user'") === 0, "CLI 域重灌后板分区 4 行原样（origin='user' 分区清灌不越界）");
 port.exec(`INSERT INTO task (id, project_id, group_id, session_id, origin, task_ref, title, description, depends_on_json, review_required, status, ts)
   VALUES ('task-cli-fake', NULL, NULL, NULL, 'user', 'sid-1/tid-1', 'CLI 假行', '', '[]', 0, 'backlog', 1)`);
-const cardF = upsertBoardEntry(GID, { text: "卡F 触发板域重灌", status: "backlog" }, fx);
+upsertBoardEntry(GID, { text: "卡F 触发板域重灌", status: "backlog" }, fx);
 const r5 = run();
 assert(r5.regranted === true && r5.count === 5, "板文件变=板域全量重灌（5 卡）");
 assert(qCount("origin = 'user'") === 1, "板域重灌不碾 CLI 域行（origin='user' 生存）");

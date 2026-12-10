@@ -8,11 +8,11 @@ import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  appendExperience, listExperience,
+  appendExperience, 
   type ExperienceEntry,
 } from "../src/experience.js";
 import {
-  appendRule, retireRule, listRules,
+  appendRule, listRules,
   type RuleEntry,
 } from "../src/team-rules.js";
 import { SessionManager } from "../src/session-manager.js";
@@ -73,7 +73,7 @@ function mkManager(tag: string) {
 // ---------- S1 direct append 广播：首帧全量无 delta，次帧带 delta ----------
 section("\nS1 rule-append direct 广播（首帧锚定/次帧 delta）");
 {
-  const { ORG, mgr, ruleFrames } = mkManager("s1");
+  const { mgr, ruleFrames } = mkManager("s1");
   const r1 = mgr.orgAction("rule-append", { text: "全员红线第一条", audience: "all", scope: "team", direct: true, created_by: "user" });
   assert(r1.ok === true, "direct rule-append ok");
   const f1 = ruleFrames()[0];
@@ -172,7 +172,7 @@ section("\nS4 orgCommand WS rule-* 直通");
 // ---------- S5 总开关关：注入停但面板读写不受限（拍板口径：用户 CLI/面板直写不拦） ----------
 section("\nS5 rules 总开关关：广播照发（面板可视即库真值）");
 {
-  const { ORG, mgr, ruleFrames } = mkManager("s5");
+  const { mgr, ruleFrames } = mkManager("s5");
   writeFileSync(pluginConfigPath(), JSON.stringify({ rules: false }) + "\n");
   const from = ruleFrames().length;
   const r = mgr.orgAction("rule-append", { text: "开关关仍可管", audience: "all", scope: "team", direct: true, created_by: "user" });

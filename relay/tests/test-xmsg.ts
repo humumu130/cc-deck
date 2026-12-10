@@ -1,7 +1,7 @@
 // X1 密封 xmsg 单元测试：域核心（xmsg.ts 账本/校验/限速/标注）+ device_trust 表（schema v7）。
 // 纯单元面（无桥无会话）；全链双机沙盒见 test-xmsg-e2e.ts。
 // 跑法：env -u CCR_TOKEN -u CCR_ORG_DIR -u CCR_DATA_DIR -u CCR_PORT -u CCR_STUB_MODE npx tsx tests/test-xmsg.ts
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateKeyPair, devId } from "../src/e2e.js";

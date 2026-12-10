@@ -23,7 +23,7 @@ import { startServer } from "../src/ws-server.js";
 import { Bridge } from "../src/bridge.js";
 import { SNAPSHOT_LOGS_LAN } from "../src/session-manager.js";
 import { buildDoScriptExpr, buildCaptureScript, mapAppleError } from "../src/injector.js";
-import type { BridgeEvent, Command, Envelope } from "../src/types.js";
+import type { Command, Envelope } from "../src/types.js";
 
 function assert(cond: boolean, msg: string): void {
   if (!cond) {
@@ -39,7 +39,6 @@ const waitLog = async (pred: () => boolean, ms = 5000): Promise<void> => {
   while (Date.now() < end && !pred()) await wait(80);
 };
 
-const HERE = fileURLToPath(new URL("./", import.meta.url));
 const DATA = fileURLToPath(new URL("../data/test-inject-revive/", import.meta.url));
 rmSync(DATA, { recursive: true, force: true });
 mkdirSync(DATA, { recursive: true });

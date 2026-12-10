@@ -15,7 +15,7 @@
 //
 // 沙盒：test-dutywire 同款（CCR_ORG_DIR/CCR_DATA_DIR/CCR_ARTIFACTS_DIR 隔离）。
 // 跑法：cd relay && env -u CCR_ORG_DIR -u CCR_TOKEN -u CCR_STUB_MODE npx tsx tests/test-reviewfindings.ts
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
@@ -24,7 +24,7 @@ import { startServer } from "../src/ws-server.js";
 import { writeCollabMode } from "../src/settings.js";
 import { appendDispatch } from "../src/org.js";
 import {
-  parseReviewFindings, buildReviewReworkMessage, buildDegradedReworkMessage,
+  parseReviewFindings, buildDegradedReworkMessage,
   resolveReviewReworkTarget, readReviewReworkCursor, appendReviewReworkCursor,
 } from "../src/review-findings.js";
 import type { RelayConfig } from "../src/config.js";

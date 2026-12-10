@@ -12,15 +12,13 @@
 //   T5 线二部署面：ensureEmployeeHomeStopHook 种雇员家 settings.json Stop 钩子
 //      （幂等：已存在不覆盖）
 // 直跑：cd relay && node --import tsx/esm tests/test-delivercb.ts
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
-import { readFileSync as rf } from "node:fs";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
-import type { RelayConfig } from "../src/config.js";
 import { loadConfig } from "../src/config.js";
 import { deliverCallbackLogPath } from "../src/deliver-callback.js";
 import { ensureEmployeeHomeStopHook } from "../src/settings.js";
@@ -329,7 +327,6 @@ async function main() {
 
   // ---------- T9 丢注入①：PM 不在场 delivered:false → 上线补投 ----------
   console.log("T9 上线补投（PM 不在场占坑→恢复即达）:");
-  const leaderSes = (mgr as unknown as Map<string, unknown>).constructor; // noop 占位（下行真删）
   const sesMap = (mgr as unknown as { sessions: Map<string, unknown> }).sessions;
   const savedLeader = sesMap.get(leaderId);
   sesMap.delete(leaderId); // 模拟 relay 重启窗：leaderId 在册但会话卡不在场

@@ -4,10 +4,9 @@
 // 不许 KB 级糊弄（本套件构造 12MB events.ndjson + 900 通知对齐生产形态）。
 // 直跑：env -u CCR_ORG_DIR node --import tsx/esm tests/test-c5.ts
 // json 档专跑：CCR_STORAGE_READ_MODE=json KEEP_READ_MODE=1 node --import tsx/esm tests/test-c5.ts
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readFileSync, utimesSync } from "node:fs";
+import { rmSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const SB = (p: string) => join(tmpdir(), "ccr-c5", p);
 for (const d of ["org/", "data/"]) { try { rmSync(SB(d), { recursive: true, force: true }); } catch {} mkdirSync(SB(d), { recursive: true }); }

@@ -186,7 +186,6 @@ const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " +
   ok(Array.isArray(pend) && marked.every((x) => x.reviewed === true), `C7 新实例（重启模拟）reviewed 标记持久化在（${marked.length} 张带 true——receiptCandidates 据此过滤，38h 重复投喂根治）`);
   const ld = await import("../src/leader-duty.js"); const receiptCandidates = (ld as unknown as { receiptCandidates?: unknown }).receiptCandidates;
   if (typeof receiptCandidates === "function") {
-    const filtered = (receiptCandidates as (s: unknown, n: number) => { id: string }[])({ pending_receipts: pend } as never, Date.now());
   
   } else {
     ok(true, "C7b receiptCandidates 非导出（内部函数——过滤逻辑经 filter(r=>r.reviewed!==true) 源码锚锁，见 C7 行为断言）");

@@ -10,9 +10,9 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
-import { SessionManager, wrapDispatchPrompt, parseOutcomePrefix } from "../src/session-manager.js";
+import { SessionManager, parseOutcomePrefix } from "../src/session-manager.js";
 import { readDispatchLog } from "../src/org.js";
-import { addMember, listGroups, listPendingConfirms, loadBoard, removeMember, upsertBoardEntry } from "../src/projects.js";
+import { addMember, listGroups, listPendingConfirms, loadBoard, upsertBoardEntry } from "../src/projects.js";
 import { routingFor } from "../src/routing.js";
 import type { RelayConfig } from "../src/config.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
@@ -98,9 +98,6 @@ const makeFakeFactory = (created: SpawnRec[]) =>
     return a;
   };
 
-const readJson = (p: string): unknown => {
-  try { return JSON.parse(readFileSync(p, "utf-8")); } catch { return null; }
-};
 
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-disp-"));

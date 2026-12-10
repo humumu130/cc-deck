@@ -111,7 +111,6 @@ const check = (condition: unknown, msg = "assertion failed"): void => {
 // ---------- 被测模块（计算拼接串：relay tsc 不顺图谱查 expo 侧 TS） ----------
 const STORE_TS = "../../expo-app/" + "src/store.ts";
 const LIST_TSX = "../../expo-app/" + "src/screens/ListScreen.tsx";
-const MODAL_TS = "../../expo-app/" + "src/screens/NewSessionModal.tsx";
 const LIST_PATH = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..", "expo-app", "src", "screens", "ListScreen.tsx");
 const MODAL_PATH = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..", "expo-app", "src", "screens", "NewSessionModal.tsx");
 
@@ -393,7 +392,7 @@ async function main(): Promise<void> {
 
     // 旧 relay：null 池 conn 永不为 owner（owner 扫描 ?? [] 跳过），无主 key →
     // 拒发+onDone 报错不崩（降级语义；用独占 key 避免落到 srcB 池）
-    const { conn: legacy } = makeConn("srcLegacy");
+    makeConn("srcLegacy");
     const done4: { ok: boolean; err: string | null }[] = [];
     const sent4 = store.ackNotification("kNone", "handled", (r) => done4.push(r));
     check(sent4 === false && done4.length === 1 && done4[0].ok === false,

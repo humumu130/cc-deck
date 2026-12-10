@@ -50,10 +50,9 @@ const REPORT_DIR = process.env.CHAOS_REPORT_DIR ?? join(tmpdir(), "chaos-reports
 type BridgeMode = "route" | "blackhole" | "miss";
 class StubBridge {
   private wss = new WebSocketServer({ noServer: true });
-  private server = createServer((req, res) => { res.writeHead(404).end("chaos stub bridge"); });
+  private server = createServer((_req, res) => { res.writeHead(404).end("chaos stub bridge"); });
   private conns = new Map<WebSocket, string>(); // ws → dev
   private byDev = new Map<string, WebSocket>();
-  private nextConn = 0;
   mode: BridgeMode = "route";
   delayMs = 0;
   listening = false;
@@ -234,7 +233,6 @@ async function main(): Promise<number> {
 
   // ---------------- CB2 断连降级（terminateAll） ----------------
   rec.section_("CB2 桥硬掐连接（部署踢连接形态）→降级面");
-  const eventsBefore = phone.inbox.length;
   const dropWait = relay.waitForLog(/\[cloud\] bridge disconnected/, 10_000);
   bridge.terminateAll();
   const dropLog = await dropWait;

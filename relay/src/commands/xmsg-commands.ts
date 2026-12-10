@@ -14,7 +14,7 @@ import type { CommandAckPayload } from "../types.js";
 import { addConfirm, listPendingConfirms } from "../projects.js";
 import { confirmDevice, getDeviceTrust, listDeviceTrust, revokeDevice, trustStore, trustVerdict, upsertFirstSeen } from "../device-trust.js";
 import {
-  annotateBody, isXmsgWire, isXackWire, openXmsgStores, spkMatchesDev, validateXmsgInner,
+  annotateBody, isXmsgWire, openXmsgStores, spkMatchesDev, validateXmsgInner,
   XMSG_BODY_MAX, XMSG_TTL_DEFAULT_MS, xmsgEnabled, XmsgRateGate,
   type XackInner, type XmsgHeldItem, type XmsgInner, type XmsgOutboxState, type XmsgStores,
 } from "../xmsg.js";

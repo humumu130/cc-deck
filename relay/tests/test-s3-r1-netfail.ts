@@ -30,7 +30,6 @@
 // 直跑：cd relay && env -u CCR_ORG_DIR npx tsx tests/test-s3-r1-netfail.ts
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
@@ -218,7 +217,6 @@ const wsFirst = await connectPhone();
 phoneHello(wsFirst, "first");
 ok(await waitFor(() => countType("SNAPSHOT") >= 1, 15_000), "hello 后收到加密 SNAPSHOT（云链路就绪）");
 ok(cloud1.hasActiveDev(phoneDev), "relay 侧设备 active（配对链通）");
-const snapAtBase = countType("SNAPSHOT");
 
 // ---------- S1 断网恢复 ----------
 console.log("S1 断网恢复（手机腿断→黑洞窗→重连补发）:");
@@ -230,7 +228,6 @@ const seqBeforeDrop = trackedSeq;
 ok(seqBeforeDrop > 0, `last_seq 已随在线窗事件立起（=${seqBeforeDrop}——replay 快路径前提）`);
 phoneWs!.close();
 await wait(400); // 桥清路由
-const logsBeforeS1 = countType("SESSION_LOG");
 bus.emit("sess-s3r1", "SESSION_LOG", { kind: "system", text: "s1-hole-e1（断网窗事件①）" });
 bus.emit("sess-s3r1", "SESSION_LOG", { kind: "system", text: "s1-hole-e2（断网窗事件②）" });
 await wait(300); // 推进失败入黑洞（R5 现状：active 恒真、lastSeq 照推）

@@ -28,7 +28,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { normalize } from "node:path";
-import { sha12, statThenRead } from "./import-util.js";
+import { statThenRead } from "./import-util.js";
 import type { StoragePort } from "./port.js";
 import { readCheckpoint, writeCheckpoint } from "./checkpoint.js";
 import { appendLoss } from "./loss-report.js";

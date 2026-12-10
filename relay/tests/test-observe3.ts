@@ -5,13 +5,12 @@
 //   D 静态锁：三族挂档点全引用 autoTierOf（新增自主动作必须挂档——auto-tiers.ts 注释锚）+ notify 折叠锚
 // 直跑：cd relay && env -u CCR_ORG_DIR node --import tsx/esm tests/test-observe3.ts
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendDispatch } from "../src/org.js";
 import { createGroup, loadBoard, upsertBoardEntry, convergeBoardsWithDispatchLog } from "../src/projects.js";
 import { PatrolModule } from "../src/patrol.js";
-import { setGroupStatus } from "../src/projects.js";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import type { RelayConfig } from "../src/config.js";
@@ -97,7 +96,7 @@ async function main() {
     const pushed: string[] = [];
     const stubMgr = {
       snapshot: () => [{ session_id: "s-x", external: true, status: "WORKING" }],
-      notifyDone: (sid: string, lines: string[]) => { pushed.push(lines.join(" ")); },
+      notifyDone: (_sid: string, lines: string[]) => { pushed.push(lines.join(" ")); },
       emitChainAudit: () => {},
       upsertNotification: () => {},
     } as never;
@@ -142,9 +141,9 @@ async function main() {
     const stubMgr2 = {
       snapshot: () => [staleSession, workerStaleSession],
       sessions: new Map([["s-pm", { resumeCooldownUntil: Date.now() - 60_000, resumeFailStreak: 2 }]]),
-      notifyDone: (sid: string, lines: string[]) => { sideEffects.notifyDone.push(lines.join(" ")); },
+      notifyDone: (_sid: string, lines: string[]) => { sideEffects.notifyDone.push(lines.join(" ")); },
       emitChainAudit: () => {},
-      upsertNotification: (kind: string, id: string) => { sideEffects.upserts.push(id); },
+      upsertNotification: (_kind: string, id: string) => { sideEffects.upserts.push(id); },
       emitBoard: (g: string) => { sideEffects.boards.push(g); },
       feedPM: (t: string) => { sideEffects.feedPM.push(t); },
       runLedgerRecon: (t: string) => { sideEffects.recon.push(t); },
@@ -187,7 +186,7 @@ async function main() {
       sessions: new Map([["s-pm", { resumeCooldownUntil: Date.now() - 60_000 }]]),
       notifyDone: (_sid: string, lines: string[]) => { sideAuto.notifyDone.push(lines.join(" ")); },
       emitChainAudit: () => {},
-      upsertNotification: (kind: string, id: string) => { sideAuto.upserts.push(id); },
+      upsertNotification: (_kind: string, id: string) => { sideAuto.upserts.push(id); },
       emitBoard: () => {},
       feedPM: (t: string) => { sideAuto.feedPM.push(t); },
       runLedgerRecon: (t: string) => { sideAuto.recon.push(t); },
@@ -221,7 +220,7 @@ async function main() {
         snapshot: () => [] as never[],
         notifyDone: () => {},
         emitChainAudit: () => {},
-        upsertNotification: (kind: string, id: string) => { sideF.upserts.push(id); },
+        upsertNotification: (_kind: string, id: string) => { sideF.upserts.push(id); },
         emitBoard: () => {}, feedPM: () => {}, runLedgerRecon: () => {}, resolveObserveAdvisories: () => {},
       } as never;
       const pmF = new PatrolModule(stubF, { dataDir: DATA2, reportPath: join(DATA2, "p.md"), enabled: () => true });

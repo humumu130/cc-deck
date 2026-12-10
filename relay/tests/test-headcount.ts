@@ -10,15 +10,14 @@
 //       H11 在编熟手 resume 熔断+组触顶 → 不降级扩编（W-P2FIX P2-3：failed 收口
 //           与 capReuse 同口径零 spawn；未触顶对照=原降级链保持）
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { readDispatchLog } from "../src/org.js";
-import { routingFor } from "../src/routing.js";
 import {
-  addMember, createGroup, findGroup, genericWorkerCount, headcountCapOf, listGroups,
+  addMember, createGroup, findGroup, genericWorkerCount, headcountCapOf, 
   maxHeadcountWorkers, planHeadcountTrim, DEFAULT_TRIM_KEEP_IDLE_MS, setGroupStatus,
 } from "../src/projects.js";
 import { loadDispatchQueue } from "../src/dispatch-queue.js";
@@ -275,7 +274,6 @@ const ORG = mkdtempSync(join(tmpdir(), "ccr-org-hc-"));
     await wait(40);
     const stH8 = sessionsOf(mgr).get(sH8);
     if (stH8) { stH8.state.status = "DONE"; stH8.state.updated_at = now - 2 * HOUR; }
-    const spawnH9 = created.length;
     const rH9 = mgr.dispatchWorker({ anchor: anchor2, gid: gid2, prompt: "触顶复用验证", title: "H9" });
     assert(rH9.ok && (rH9 as { queued?: boolean }).queued !== true, "触顶但有空闲 → 复用不排队");
     assert(rH9.ok && rH9.session_id === sH8, `复用 idle 最久泛 worker（实际 ${rH9.ok ? rH9.session_id.slice(0, 8) : "?"}）`);

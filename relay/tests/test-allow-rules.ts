@@ -1,7 +1,7 @@
 // #212 允许并记住规则引擎测试（纯单元，不起服务）：isMemorable 危险判定（黑名单/
 // 组合符/提问类）+ suggestPattern 建议（Bash 前缀/目录/工具级）+ AllowRuleStore
 // 匹配/去重/删除/会话清扫/落盘回放。data/test-allow-rules/ 隔离测试目录。
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { AllowRuleStore, isMemorable, suggestPattern } from "../src/allow-rules.js";
 

@@ -352,7 +352,6 @@ async function main(): Promise<void> {
     const hu = srcOf("../src/head-unify.ts");
     const ls = srcOf("../src/screens/ListScreen.tsx");
     const ph = srcOf("../src/screens/page-head.tsx");
-    const ds = srcOf("../src/screens/DetailScreen.tsx");
     const td = srcOf("../src/screens/TeamDetailPage.tsx");
     const sp = srcOf("../src/screens/SettingsPage.tsx");
     check(hu.includes("height: 48,") && !/minHeight\s*:/.test(hu), "HEADUNI-1 head-unify 基准常量固定 height 48（#191 根修：minHeight→height——三档漂移根因；注释提及不算，查代码面无 minHeight: 键）");

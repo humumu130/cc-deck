@@ -46,7 +46,7 @@ import {
   planBatchColonDeny, // DEV-197 件②：--batch ':' 字符集判定单源（wakeup-api arm 面共引同一函数，防三面漂移——org.ts 头注权威）
 } from "./org.js";
 import { assertTestNotTouchingUserClaude } from "./test-data-guard.js"; // hygiene3（DEV-206）：agent-teams on 写口测试硬闸（用户家 ~/.claude 边界镜像——assertTestNotTouchingProd 同款四条件）
-import { projectBoard, clearBoardProjectionCache } from "./board-projection.js"; // W-BOARDV2（1111 用户定调「查表即真相」）：看板读时投影（黑板事件链→泳道）
+import { projectBoard } from "./board-projection.js"; // W-BOARDV2（1111 用户定调「查表即真相」）：看板读时投影（黑板事件链→泳道）
 import { chainBaseSlug, findContCard, harvestKeyOf } from "./board-recon.js"; // W-CARDLIFE-R2：slug 锚（同链前代卡寻址——pr-report MERGED 闭链）；W-ORPHANCARD 刀一/刀二（chainBaseSlug 基族扩展+findContCard 续跑复用）
 import { supersededChainPrs, branchBaseOf, type OpenPrSnap } from "./board-truth.js"; // W-BOARDTRUTH 刀1：同链 PR 收割即闭判定（纯函数）
 import { ghRepoFlag, ghSpawnEnv } from "./gh-repo.js"; // W-RELDEATH：gh pr list/close 显式 -R（治内嵌 cwd 非 git 仓库的裸 stderr）；v8-M3-S3：ghSpawnEnv 代理 env 单源
@@ -73,15 +73,12 @@ import { autoTierOf, recordWouldDo } from "./auto-tiers.js"; // observe3：自�
 import { fetchPrCommentsViaGh, runPrCommentCycle, type PrComment, type PrCommentCycleResult } from "./pr-comment-trigger.js"; // W-PRBACKFLOW：PR 评论回流（纯函数面在彼，消费面在此——无环：trigger 只依赖 org/auto-tiers/subfanout）
 import { subFanTarget } from "./subfanout.js"; // v8-M3-S3：定向唤醒的台账权威判定（dispatch_id 在途→承接会话；纯判定零副作用无环）
 import { parseReviewFindings, buildReviewReworkMessage, buildDegradedReworkMessage, resolveReviewReworkTarget, readReviewReworkCursor, appendReviewReworkCursor } from "./review-findings.js"; // W2-6（DEV-104）：审查回执结构化四段式（纯函数面在彼；org/subfanout 依赖无环）
-import { EFFECTIVE_TO_MANAGED, engineCapabilityState, evaluatePermission, normalizeLegacyPermissionMode, permDenyMessage, permissionPolicyEnabled } from "./permission-policy.js";
-import type { PermissionAuditRow } from "./permission-audit.js";
-import { catalogReadyEngines } from "./engine-catalog.js";
+import { EFFECTIVE_TO_MANAGED, engineCapabilityState, evaluatePermission, normalizeLegacyPermissionMode, permissionPolicyEnabled } from "./permission-policy.js";
 import { authFailureHint, probeEngineAuth } from "./engine-auth.js";
-import { cancelEngineLogin, engineLoginStatus, startEngineLogin, verifyEngineLogin } from "./engine-login.js";
 // #102 批 C：登录就绪兜底重探（pane 关闭后低频重探 + 被拦意图登记——恢复三面入口）
 import {
-  ensureAuthWatch, recordBlockedCreate, recordBlockedDispatch,
-  setAuthWatchReadyHook, takeBlockedCreates, takeBlockedDispatches,
+  ensureAuthWatch, recordBlockedDispatch,
+  setAuthWatchReadyHook,
 } from "./engine-auth-watch.js";
 import { appendPermissionAudit, auditStore, readBypassAuthorization, resolveDirScope, resolveEnvScope } from "./permission-audit.js";
 import {
@@ -109,10 +106,9 @@ import { getWakeupService } from "./wakeup-api.js";
 import { acceptanceClosure, acceptanceDir, listAcceptances, loadAcceptance } from "./acceptance.js";
 import { readPluginConfig, listWorkerPluginPaths } from "./plugin-config.js";
 import { isThirdPartyClientSource } from "./client-source.js"; // DEV-254 隐藏集派生判据
-import { devId } from "./e2e.js";
-import { createPairingCommands, peerKind } from "./commands/pairing-commands.js"; // W-SPLIT-S3R2c：配对域 mixin（peerKind 随迁单源）
+import { createPairingCommands } from "./commands/pairing-commands.js"; // W-SPLIT-S3R2c：配对域 mixin（peerKind 随迁单源）
 import { createSessionCommands } from "./commands/session-commands.js"; // W-SPLIT-S3a：session CRUD 域 mixin
-import { createMiscCommands, isManagedMode, PERM_MODE_ZH, sanitizeImages, sanitizeFiles } from "./commands/misc-commands.js";
+import { createMiscCommands, isManagedMode } from "./commands/misc-commands.js";
 import { adoptReplayed } from "./lifecycle/adopt.js"; // W-SPLIT-S5①：收养域出舱（类面留壳）
 import { transitionLegal } from "./lifecycle/transition.js"; // W-SMIMPL ③：状态转移断言层（纯观测；SessionStatus 用 types.js 既有 import）
 import * as reviveMod from "./lifecycle/revive.js"; // W-SPLIT-S5②：autoRevive/激活器协调出舱
@@ -151,21 +147,20 @@ import { readTaskStoreTodos } from "./task-store.js";
 import { escalateClaimed, mergeBoardMirror, mirrorDiff, isMirrorMarked } from "./board-mirror.js";
 import { killTree, snapshotTree, treeCpuMs } from "./proc-tree.js";
 import { procStartTime } from "./injector.js"; // #390 P2②：cli_pid 启动时间锚记录边（setExternalCliPid 捕获，回收 pid 假阳复核判据）
-import { saveUploadFiles, saveUploadImages, imageRefsOf, resolveUploadImage, type UploadBlob } from "./uploads.js";
+import { type UploadBlob } from "./uploads.js";
 import { normKey, taskDoneLabel, truncate } from "./summarizer.js";
 import { PR_STATES } from "./org-schema.js"; // prchip：PR 徽章状态词表（校验面单源）
 import type { AgentLike } from "./agent-adapter.js";
 
 // 上下文窗口上限：口径与证据见 context-limit.ts（#72，session-manager/history 共用）
-import { contextLimitOf, contextLimitOfEffective } from "./context-limit.js";
+import { contextLimitOfEffective } from "./context-limit.js";
 // W-CTXFIX B3：压缩前任务摘要看门狗（阈值/文案/状态机判定集中在该模块）
-import { compactPrompt, wdThreshold, wdDropRatio, wdCooldownMs, wdCaptureTimeoutMs, wrapPreCompactReminder } from "./context-watchdog.js";
 import { AllowRuleStore } from "./allow-rules.js";
 // W-EXPP1 角色经验回流 P1（store 零依赖本文件，无环）：写入口/查询/注入构建/申报行解析
 // W-EXPP2 追加：setExperienceGcSummaryHook（GC 轮收口回调注册，通知面 D1-4 + 面板广播）
 import {
   appendExperience, bumpExperiences, retireExperience, restoreExperience, listExperience,
-  buildExperienceInjection, parseExperienceDeclaration, resetExperienceRuntimeForTests,
+  buildExperienceInjection, parseExperienceDeclaration, 
   exportExperience, importExperience, setExperienceGcSummaryHook, runExperienceGc,
   type ExperienceEntry, type ExperienceGcSummary, type ExperienceKind,
 } from "./experience.js";
@@ -174,7 +169,7 @@ import {
 import { buildRoleInjection, builderSeededTags, getRoleTemplate, listRoleTemplates, upsertRoleTemplate, validateRoleUpsertDraft } from "./role-templates.js";
 // W-WATCHAGENT（1104 用户令）巡查员 Agent 化：patrol-suggest 确认卡的生效体（词表校验+
 // patrol-config 落盘+即时改 env——store 零依赖本文件，无环）；喂料模块本体在 index.ts 接线
-import { applyPatrolOverride, PATROL_TUNABLE_KEYS, preloadPatrolOverrides } from "./watch-feed.js";
+import { applyPatrolOverride, PATROL_TUNABLE_KEYS } from "./watch-feed.js";
 // W-RULES1（2026-10-11）团队规则库（org/rules.json，用户红线）：数值硬闸写入口/查询/
 // 替代链/升格复制 + 注入块构建（store 零依赖本文件，无环）
 import {
@@ -192,7 +187,7 @@ import {
 // ② 产物目录：写 ~/.cc-deck/artifacts/ 即声明交付（任意格式，含二进制），自动
 //    收录——全局一次性产物/ui-review 页面等既有用途；
 // 启发式扩展名判断（前端项目改一堆 html/md 全是噪音）彻底废除。
-import { addHiddenTodoKey, hiddenTodoKeys } from "./todo-hidden.js";
+import { hiddenTodoKeys } from "./todo-hidden.js";
 import type {
   AgentCallbacks,
   MappedStatusDock,
@@ -849,9 +844,6 @@ export class SessionManager {
   // [W-AWAITUSER] 待拍板聚合投影基线（projectNotifications 同款值变才发纪律）
   private pendingUserActionsJson = "";
   private pendingUserActionsTimer: ReturnType<typeof setInterval> | null = null;
-  // #102 批 C：引擎登录恢复最近执行时刻（engine → ts）——pane 轮验/verify/watch
-  // 兜底三源同 ready 的幂等窗锚（10s 内同引擎只跑一轮恢复扫描）
-  private authRecoverAt = new Map<SessionEngine, number>();
 
   // #26 矩阵式 M1：组织 Leader 常驻态。leaderId = 当前 Leader 的 relay 会话 id
   //（isLeaderSession 的内存匹配源——COMMAND_MESSAGE/onTurnEnd 高频路径零盘 IO）；
@@ -5998,7 +5990,7 @@ export class SessionManager {
         try {
           this.upsertNotification("system", `boardtruth-superseded-${mergedNumber}`, this.leaderId ?? "leaderless", {
             title: `同链 PR 收割即闭 ×${closed}`,
-            body: truncate(`#${mergedNumber}（${mergedBranch}）收割合并：自动闭同链开 PR ${hits.filter((x) => closed).slice(0, 3).map((x) => `#${x.number}`).join("、")}${hits.length > 3 ? " 等" : ""}（核销评论已留）——审查中泳道不再虚高`, 200),
+            body: truncate(`#${mergedNumber}（${mergedBranch}）收割合并：自动闭同链开 PR ${hits.filter(() => closed).slice(0, 3).map((x) => `#${x.number}`).join("、")}${hits.length > 3 ? " 等" : ""}（核销评论已留）——审查中泳道不再虚高`, 200),
             severity: "info", group: "activity", actionable: false, domain: "org", returnPath: "/",
           });
         } catch { /* 通知尽力而为 */ }
@@ -12611,7 +12603,7 @@ ${lines.join("\n")}
     return false;
   }
 
-  private routeLivenessSkip(sid: string, s: { agent: unknown; lastProgressAt: number; state: { updated_at?: number } } | undefined): string | null {
+  private routeLivenessSkip(_sid: string, s: { agent: unknown; lastProgressAt: number; state: { updated_at?: number } } | undefined): string | null {
     // #204①：会话整个不在 relay（s===undefined，进程回收后 roster 残条）此前被当
     // 健康放行（return null）——第 7 次路由事故实测洞：派单落无会话条目=台账 running
     // 悬空。改判 absent 跳过（fallback 下一候选；全死走 #200③ 响亮错）
@@ -13040,7 +13032,7 @@ ${lines.join("\n")}
    * 返修 fix2（r2 P1）：孤儿在途数每拍**重算**（非只上调的回填）——上拍计入的孤儿
    * 本拍已收口即回落；收口路径（rc 两形态/中断/boot 清扫/任何旁路关行）零减计数
    * 负担。另被 maybeSpawnHeadlessConsumer 闸前直调（孤儿快照刷新，不等本拍）。 */
-  sweepHeadlessRows(now = Date.now()): { live: number; closed: number } {
+  sweepHeadlessRows(_now = Date.now()): { live: number; closed: number } {
     let own = 0;
     let orphans = 0;
     let closed = 0;
@@ -14375,15 +14367,6 @@ ${lines.join("\n")}
     return s;
   }
 
-  private requireLive(sessionId: string): ManagedSession & { agent: AgentLike } {
-    const s = this.require(sessionId);
-    if (!s.agent) {
-      throw new Error(
-        s.state.external ? "外部会话不支持该命令（hooks 单向桥接）" : "历史会话不可操作（Relay 重启前遗留）",
-      );
-    }
-    return s as ManagedSession & { agent: AgentLike };
-  }
 
   // 外部会话远程决定后的收尾（清 WAITING、回 WORKING）；answered = PC 端本地已作答
   emitWaitingResolved(sessionId: string, requestId: string, decision: "allow" | "deny" | "answer" | "answered", by: string): void {

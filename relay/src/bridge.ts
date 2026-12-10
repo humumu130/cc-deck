@@ -1,9 +1,8 @@
 // hooks 桥接：用户自开 CLI 会话（外部会话）事件路由 + 远程审批挂起 + 终端按键注入
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, openSync, readSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { closeSync, openSync, readSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import type { EventBus } from "./event-bus.js";
 import type { SessionManager } from "./session-manager.js";
 import type { BridgeEvent, PendingInput, WaitingPayload, TodoItem, SubagentInfo, AskQuestion } from "./types.js";
@@ -1764,7 +1763,6 @@ export class Bridge {
       const effWin = hooked ? 900_000 : (this.turnShape.get(id) ?? "gen") === "end" ? idleMs : 600_000;
       // 末条形态分档（与 sweepNoHookIdle 同参）：end=纯文本收尾 90s 即回落，
       // 其余（工具执行中/生成中）给 10 分钟长窗——先判全局 600s 会让 90s 档变死代码
-      const shape = this.turnShape.get(id) ?? "gen";
       if (!idleSince || now - idleSince <= effWin) {
         // #65（2026-09-11 用户实测公司机 10 分钟不回落）：gen/tool 档静默 90s+ 且
         // CLI 自写的会话状态文件报 idle → 权威快速回落（不等 10 分钟窗。生成中
@@ -1912,17 +1910,6 @@ export class Bridge {
   // 滞留看门狗不得对它们补发回车（误补发会在回合边界提交空行/干扰排队语义）
   private enqueuedKeys = new Map<string, Set<string>>();
 
-  private noteEnqueuedKey(id: string, key: string): void {
-    if (!key) return;
-    let m = this.enqueuedKeys.get(id);
-    if (!m) {
-      if (this.enqueuedKeys.size > 60) this.enqueuedKeys.clear();
-      m = new Set();
-      this.enqueuedKeys.set(id, m);
-    }
-    m.add(key);
-    if (m.size > 40) m.clear();
-  }
 
   private isEnqueued(id: string, text: string): boolean {
     return this.enqueuedKeys.get(id)?.has(normKey(text)) ?? false;

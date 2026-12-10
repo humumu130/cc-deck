@@ -45,7 +45,6 @@ function ok(cond: boolean, name: string) {
 }
 function section(name: string) { console.log(name); }
 const mkDir = (tag: string) => mkdtempSync(join(tmpdir(), `ccr-clisrc-${tag}-`));
-const DAY = 86_400_000;
 
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = ["CCR_ORG_DIR", "CCR_CONFIG_FILE", "CCR_STORAGE_READ_MODE", "CCR_PROJECTS_ROOT", "CCR_SESSIONS_ROOT", "CCR_CODEX_SESSIONS_ROOT", "HOME", "CCR_NO_TITLE_GEN"] as const;

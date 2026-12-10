@@ -2,7 +2,7 @@
 // 本批（1030）追加行为级三节：R4 A 停帧唤醒 PM（注入+60s 频控窗聚一条）/ R5 E 连败
 // 升级通知 / R6 D org chain 时间线四态。
 // 直跑：env -u CCR_ORG_DIR -u CCR_PORT npx tsx tests/test-notify2.ts
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { setLightConfirmTrusted } from "../src/projects.js";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -189,7 +189,6 @@ try {
     }
     (mgr as any).workerDonePending = 0;
     // 密集 3 边（<60s 窗内）：worker 停帧（回合 DONE）且派单未收割
-    const spawnBefore = spawned.length;
     for (let i = 0; i < 3; i++) {
       (mgr as any).workerDonePending++;
       (mgr as any).feedPM("worker_done");

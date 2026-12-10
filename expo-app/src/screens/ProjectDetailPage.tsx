@@ -10,16 +10,16 @@
 // 数据面全现成零 relay 改动：sessions（projOf 同口径归属）+ groups + snap.acceptances
 // （SNAPSHOT 下发的 AcceptanceSummary[]，protocol.ts:653）+ SessionState.artifacts。
 import { useEffect, useMemo } from "react";
-import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
+import { BackHandler, Pressable, ScrollView, Text, View, type TextStyle, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme, useThemeStyles } from "../theme-context";
 import { withA, type ThemeColors } from "../theme";
 import { fmtLastActive } from "../fmt";
-import { normDir, orgStColor, ORG_ST_ZH } from "./OrgZone";
+import { normDir, ORG_ST_ZH } from "./OrgZone";
 import { EngineBadge } from "./TeamDetailPage";
 import { PageHead } from "./page-head";
 import { useRelay } from "../store";
-import type { ProjectGroup, SessionState } from "../protocol";
+import type { ProjectGroup } from "../protocol";
 import type { Snapshot } from "../store";
 
 interface AcceptanceSummaryLike {
@@ -72,7 +72,7 @@ const VROW_K: Record<string, [string, string]> = {
 };
 
 export function ProjectDetailPage({
-  srcId, gid, name, anchor, onClose, onOpenSession, onGoTeam,
+  gid, name, anchor, onClose, onOpenSession, onGoTeam,
 }: {
   srcId: string;
   gid: string;
@@ -145,7 +145,6 @@ export function ProjectDetailPage({
     [snap.sources, gid],
   );
 
-  const stColor = group ? orgStColor(group.status, c) : c.faint;
 
   return (
     <SafeAreaView style={styles.page} edges={["top"]}>

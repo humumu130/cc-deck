@@ -114,7 +114,6 @@ section("\nS3 newAgent 接线");
   const callNewAgent = (opts?: Record<string, unknown>): AgentLike =>
     (mgr as unknown as { newAgent: (cwd: string, model: string, cb: AgentCallbacks, prompt: string | undefined, o?: Record<string, unknown>) => AgentLike })
       .newAgent("/tmp", "test-model", {} as AgentCallbacks, undefined, opts);
-  const cb = {} as AgentCallbacks;
   // ① 雇员 + 总闸开 → workerPlugins 清单注入
   writeFileSync(pluginConfigPath(), JSON.stringify({ workerPlugins: true }) + "\n");
   captured.length = 0;

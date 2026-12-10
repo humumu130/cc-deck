@@ -2,12 +2,9 @@
 // 样板同 S3R2c/S3a（any 网关跨 private/payload 边界；行为等价由
 // test-dispatch + check-behavior-parity 锁）。TASK_CREATE/UPDATE/DISPATCH
 // 三命令共享一体（board-commands 内单函数，三 case 标签同委托）。
-import { statSync, readdirSync, existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { isSessionEngine } from "../engine-registry.js";
+import { statSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { resolveUploadImage } from "../uploads.js";
-import { truncate } from "../summarizer.js";
-import { listWorkerPluginPaths } from "../plugin-config.js";
 import { ARTIFACT_CHUNK_BYTES, ARTIFACT_FETCH_MAX_BYTES, mimeOf, readPinnedSessions, writePinnedSessions } from "../session-manager.js"; // 本地符号（原文件 export 单源）
 export function createBoardCommands(mgr: any) {
   return {
@@ -38,12 +35,12 @@ export function createBoardCommands(mgr: any) {
           if ("forbidden" in r) return r.forbidden;
           return { command_id: cmd.command_id, ok: r.ok, ...(r.ok ? {} : { error: r.error }) };
     },
-    COMMAND_PROJECT_DETAIL(cmd: any, by: string): any {
+    COMMAND_PROJECT_DETAIL(cmd: any, _by: string): any {
           // #26 M2 项目组详情：{ group, board, receipts }（编制/板/回执流四分节数据源）
           const r = mgr.orgAction("project-detail", { id: cmd.payload.gid });
           return { command_id: cmd.command_id, ok: r.ok, ...(r.ok ? { data: r.data } : { error: r.error }) };
     },
-    COMMAND_LESSON_APPEND(cmd: any, by: string): any {
+    COMMAND_LESSON_APPEND(cmd: any, _by: string): any {
           // W-EXPP1 退役（设计 §8 P1 旧域读侧退役清单）：#087 lessons 分区已被团队经验
           // 库接管（relay/src/experience.ts），本命令字不再受理——M12-4 收口自动账仍走
           // orgAction("lesson-append") 写旧域（维持现状，不经此命令面）
@@ -53,7 +50,7 @@ export function createBoardCommands(mgr: any) {
             error: "lesson 命令已退役（经验回流走团队经验库：org CLI `org exp append` / HTTP exp-append；P2 起面板 COMMAND_EXP_*）",
           };
     },
-    COMMAND_PEER_KICK(cmd: any, by: string): any {
+    COMMAND_PEER_KICK(cmd: any, _by: string): any {
           // 议题①踢除：幂等（dev 不存在也回 ok）；先广播 kick 让在线设备刷新清单，
           // 再执行移除（peers 写穿落盘 + 各桥发 pair_nack 令其立即停止重连）
           if (!mgr.cloud || !mgr.peerKicker) {
@@ -120,7 +117,7 @@ export function createBoardCommands(mgr: any) {
           }
           return { command_id: cmd.command_id, ok: true, artifact: { size: st.size, mime: mimeOf(hit.path) } };
     },
-    COMMAND_RESUME_SESSION(cmd: any, by: string): any {
+    COMMAND_RESUME_SESSION(cmd: any, _by: string): any {
           // #49 按需恢复：点击「已保存」休眠卡触发。已在线会话幂等成功（顺手清残留
           // 休眠标记）；失败同步抛错回 ACK，异步失败（流断/超时）走 SESSION_ERROR，
           // saved 保留可重试
@@ -156,7 +153,7 @@ export function createBoardCommands(mgr: any) {
           mgr.reviveSaved(s);
           return { command_id: cmd.command_id, ok: true };
     },
-    COMMAND_PIN_SESSION(cmd: any, by: string): any {
+    COMMAND_PIN_SESSION(cmd: any, _by: string): any {
           // #49 置顶/取消置顶：写穿 pinned-sessions.json。休眠态（saved）也可 unpin——
           // 摘掉 saved 让卡片退回普通历史会话。
           // UIPOLISH3 件一（2026-10-11 用户拍板）：外部 CLI 会话解锁置顶——原「由 CLI 自身
@@ -183,7 +180,7 @@ export function createBoardCommands(mgr: any) {
           });
           return { command_id: cmd.command_id, ok: true };
     },
-    COMMAND_SETTINGS_UPDATE(cmd: any, by: string): any {
+    COMMAND_SETTINGS_UPDATE(cmd: any, _by: string): any {
           // #17 第二批：雇员独立家开关热切换（三端设置项入口）。ack 带最新状态；
           // env 锁定/写盘失败等拒改场景 ok:false 带可读指引。审查修正（P2）：字段
           // 非布尔明确拒收——缺键/字符串一律按 false 落盘会把开关静默关掉

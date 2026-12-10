@@ -19,7 +19,7 @@ import { CloudClient } from "../src/cloud-client.js";
 import { loadOrCreateIdentity } from "../src/cloud-identity.js";
 import { createPairingCodes } from "../src/pairing.js";
 import { devId, generateKeyPair, seal, unseal, type SealedBox } from "../src/e2e.js";
-import type { CommandAckPayload, Envelope } from "../src/types.js";
+import type { CommandAckPayload } from "../src/types.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
 
 let pass = 0;

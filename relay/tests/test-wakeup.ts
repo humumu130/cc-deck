@@ -40,7 +40,7 @@ import { enqueueItem, savePlanQueue, loadPlanQueue, nextRunAt, PLAN_FLAP_DEFAULT
 // ---- v8-M3-S3（t-b42f7a20）：pr_checks 谓词＋pr-truth 采集腿 ----
 import {
   ciOfRollup, parsePrViewJson, prTruthChecks, collectPrTruthTargets, freshPrTruthChecks,
-  loadPrTruthCache, writePrTruthCache, PrTruthModule, prTruthCacheExists, type PrTruthCache,
+  loadPrTruthCache, PrTruthModule, prTruthCacheExists, type PrTruthCache,
 } from "../src/pr-truth.js";
 import { claimWorktreeLock } from "../src/dispatch-lock.js";
 import type { RelayConfig } from "../src/config.js";

@@ -15,7 +15,7 @@ import { CloudClient } from "../src/cloud-client.js";
 import { loadOrCreateIdentity } from "../src/cloud-identity.js";
 import { createPairingCodes } from "../src/pairing.js";
 import { devId, generateKeyPair, seal, unseal, type SealedBox } from "../src/e2e.js";
-import type { CommandAckPayload, Envelope } from "../src/types.js";
+import type { CommandAckPayload } from "../src/types.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
 
 let failures = 0;
@@ -170,7 +170,6 @@ bus.emit("sess-cloud", "SESSION_LOG", { kind: "system", text: "offline-1" });
 bus.emit("sess-cloud", "SESSION_LOG", { kind: "system", text: "offline-2" });
 await wait(200);
 
-const inboxBefore = inbox.length;
 const phoneWs2 = new WebSocket(`ws://127.0.0.1:${BRIDGE_PORT}/cloud?token=${BRIDGE_TOKEN}&dev=${phoneDev}`);
 const inbox2: Record<string, unknown>[] = [];
 const bare2: { type?: string; rd?: string }[] = []; // 桥直发裸帧（#34 relay-online 广播等）

@@ -117,7 +117,6 @@ async function routeFetch(req: Request, env: Env): Promise<Response> {
     // #24 域名分层：cc-deck.humumu.online = 新主域（/=项目主页、/app=网页控制台、/dl=下载）；
     // cc.humumu.online = 旧域（文档路径 301 平移；/cloud /cloud-poll /wan /health 的 ws/API 通道双域常驻，
     // ws upgrade 不跟随 301——relay 与手机正在用的桥连接绝不能断，烘焙地址收口留给后续版本）
-    const NEW_HOST = "cc-deck.humumu.online";
     // 双域统一：根路径 = 项目主页（#24a 起 /dl/ 保留为别名）；/app = 网页控制台。
     // 旧域根不再 301 到控制台——根是门面，控制台是工具（配对链接已改 /app#…）
     if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/index") {

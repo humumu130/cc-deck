@@ -2,7 +2,7 @@
 // COMMAND_ARTIFACT_FETCH img 引用分支（归属校验+穿越拒绝）/ SNAPSHOT 引用透传。
 // harness 装配与 test-bridge.ts 同款（in-process mgr+bridge，端口/数据目录全隔离）
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
@@ -104,7 +104,7 @@ const logsOf = (sid: string, kind?: string): LogEntry[] =>
 // 回显型 fake agent：sendMessage 同步发 user_message echo（模拟 agent-adapter 真实
 // 行为——这正是 refs 槽位消费链的驱动方；test-bridge 的静默 fake 驱不动它）
 let factoryCalls = 0;
-mgr.setAgentFactory((cwd: string, model: string, cb: AgentCallbacks, prompt: string | undefined): AgentLike => {
+mgr.setAgentFactory((_cwd: string, model: string, cb: AgentCallbacks, prompt: string | undefined): AgentLike => {
   factoryCalls++;
   const a: AgentLike = {
     id: randomUUID(),
