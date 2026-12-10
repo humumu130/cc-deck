@@ -7,7 +7,7 @@
 ## 约定（按优先级）
 
 1. **能随机就随机（新套件首选）**：绑定口用 `18000 + Math.floor(Math.random() * 2000)`
-   （18000-19999 段），URL 从变量推导。先例：`tests/test-awaituser.ts:132`（注释在案：
+   （18000-19999 段），URL 从变量推导。先例：`tests/test-awaituser.ts:148`（注释在案：
    「固定 8799 实测被前次子进程泄漏占用」）。随机口对「同套件跨 worktree 并行」是
    **概率性隔离**（~1/2000/对，非零——18000-19999 带内有在住绑定者，见下注记），
    固定口对该场景无解。较旧带的改善幅度按口径可推导（互审 A P3-4 修正，原「15-100
@@ -28,7 +28,9 @@
      （绑定形态口径见约定 4；r2 时点 20，2026-12-02 xmsg-nonce-followup 增 xmsg-e2e 三口
      →23，聚合分解的时点口径见文末级联补算注记；逐条 file:line 复核于 2026-12-02/r2；
      2026-12-10 portwin 漂移收口批再增 7 口→**30**——test-wakeup B2/B3＋dev198 三口＋
-     dev218 两口，见文末聚合轴增量补算注记）：
+     dev218 两口，见文末聚合轴增量补算注记；2026-12-11 portrec r3 全量重清点批再增
+     5 口→**35**——dev205 三口＋dev216/dev219 各一，见 ②增记二与文末聚合轴增量补算
+     注记二）：
      ①固定口 8：18787（test-m-graceful，本表登记）/18899（test-retired-live，
        本表登记——2026-12-07 DEV-250 补行）/
        18901（test-board-persist-channel，本表登记——2026-12-07 DEV-240 补行）/
@@ -41,7 +43,7 @@
      ②同带随机 7（原 8——`test-plugin-e2e.mjs` 化石件 2026-12-07 DEV-240 F 批删除退役，
        19400 窄窗口随删；下文 r2/级联时点算式仍含其「3 对随机×随机各 1/2000＋盖 0 口」
        贡献，保留作删前推导链，成员数以本行为准）：
-       `relay/tests/test-watchagent.ts:166-170`（18790+(pid%500)，in-proc
+       `relay/tests/test-watchagent.ts:169`（18790+(pid%500)，in-proc
        startServer；pid%500 均匀性注记〔r2 复审 P3·记录性〕：pid 分配非独立均匀源，
        跨 worktree 并行时模值分布无保证——下文 ~1/500 系单进程理想化口径）/
        `test-linkquality.ts:162-166`（18300+random(500)，startServer）/
@@ -73,7 +75,20 @@
        randPort 18000+random(2000) 三口 Set 去重——12-09 修⑥，npm 腿＋ci.json matrix）／
        `relay/tests/dev218-r2-realform.mjs`（:51-53 randPort 全带 EDGE/RELAY 两口——12-06
        一次性 harness 无注册，dev218-evidence 内 19236 系其历史抽取落档非口值常量）。
-     ③同式约定-1 5（口数 7）：`test-awaituser.ts:132`（18000+random(2000)，startServer）/
+     ②增记二（2026-12-11 portrec r3 全量重清点批——12-02 清点后入带漂移第二批收口）：
+     r2/级联（23）/portwin·cov3（→30）之后入带未登记者 **5 口**，三件均**自注「登记随机带
+     （docs/test-port-allocation.md）」而台账成员面未回写**（作者按约定 1 选带、未登本表——
+     12-10 portwin 批只扫 FK-3 同型探针口未扫新绑定者，漂移主因）：`test-dev205-cloud-probe.ts`
+     （2026-12-07 入，矩阵键 test:dev205-cloud-probe）:90 randPort 全带**三口**——:108
+     BRIDGE_PORT（startCloudServer 真绑定）＋:112 proxyPort／:165 proxy6Port（SwitchProxy
+     listen 真绑定），三口**独立抽取无 Set 去重**（口内 C(3,2)=3 对自撞面 3/2000——dev218
+     同形态、dev198 修⑥未复刻，撞口自红先例 r15；修⑥式去重留代码批候选，本批纯 docs 不动码）；
+     `test-dev216-turnspool-isolation.ts`（2026-12-07 入，矩阵键 test:dev216-turnspool）:49
+     randPort 全带一口（:117 spawnRelay 真绑定——CCR_PORT 注入 src/index.ts，约定 1 spawn
+     形态）；`test-dev219-turnspool-env.ts`（2026-12-09 入，矩阵键 test:dev219-turnspool-env）
+     :57 randPort 全带一口（:206 spawnRelay 同形态；:86 listen(0) OS 派生口不属登记口径）。
+     聚合轴增量见文末聚合轴增量补算注记二。
+     ③同式约定-1 5（口数 7）：`test-awaituser.ts:148`（18000+random(2000)，startServer）——r3 行漂自 :132／
        `test-272-source-name.ts:73`（spawn 真 relay）/`test-lan-boot.ts:56`（spawn 真
        relay）/`test-readonlykill.ts:100`（CCR_PORT 随机＋startServer）/`test-xmsg-e2e.ts`
        （三子机口 Set 互错开，spawn 真 relay——2026-12-02 xmsg-nonce-followup 自 8871-8873
@@ -106,7 +121,7 @@
      级联补算注记（2026-12-02 xmsg-nonce-followup 迁入＋port-ledger-increment 补算）：
      test-xmsg-e2e 三子机口自 8871-8873 固定口迁入本带（成员 20→23，见③；其 8871 原与
      test-tauritrust 双注册、8872/8873 零登记，登记表 8871 行已注迁出）——三口经 Set 自
-     全带抽取且互错开（`relay/tests/test-xmsg-e2e.ts:56-57`，`while(s.size<3) s.add(18000+
+     全带抽取且互错开（`relay/tests/test-xmsg-e2e.ts:60`，`while(s.size<3) s.add(18000+
      Math.floor(Math.random()*2000))`，三口恒不重），按 r2 同款逐对求和级联重算：随机×
      固定 +3 口×8 口/2000=24（各口全带盖满 8 固定口）→164/2000；随机×随机 +3 口×12 旧
      绑定者=36 对、每对恰 1/2000（全宽×任意窗宽：overlap=w，P=w/(2000·w)=1/2000；含
@@ -144,6 +159,19 @@
      +5 口（dev198/dev218，对全体 30 成员近乎线性叠加）——「带内真绑定者再增则聚合风险
      近似线性上升」的上文预判在此兑现；B3 溢出带外 100 槽仅稀释自身撞面（窗宽 800 按
      全宽计会高报，本注记按带内实效 100 槽入算）。
+     聚合轴增量补算注记二（2026-12-11 portrec r3 全量重清点批，承接 ②增记二五口——成员
+     30→**35**，增 5 口均全宽带独立抽取）：**增量合计 +155.625/2000≈+7.8 个百分点**：
+     新×固定 5×8/2000=40（五口全宽带各盖满 8 固定口）；新×旧随机 105.625（每口对 21 个
+     全交窗旧随机各 1/2000＋B3 带内实效 100 槽者 100/800=0.125——21×5＋0.625）；新×新
+     C(5,2)=10 对全宽带×全宽带各 1/2000（dev205 三口**无 Set 去重全对计入**——dev218 同
+     形态，撞口自红先例 r15）。**35 成员链合计 ≈566.1/2000≈28.3%/轮**（粗口径
+     C(35,2)/2000≈29.8% 同轴量级对照）。剔轴（沿 test_serve 先例，35 成员时点重算）：
+     剔 test_serve（贡献 8＋25×1＋0.125=33.125）→533.0/2000≈26.7%；剔 dev218（16＋
+     2×24.125＋1=65.25）→500.9/2000≈25.0%；剔 plugin-e2e（盖 0 固定口＋B2 2.5＋全宽带
+     19 口各 1=21.5）→544.6/2000≈27.2%；三剔（双扣对回补 5：ts×dev218 2＋ts×pe 1＋
+     dev218×pe 2）≈451.25/2000≈22.6%/轮（矩阵活面）。增量主因＝全带独立抽口者 +5 对
+     全体成员近乎线性叠加（「带内真绑定者再增则聚合风险近似线性上升」预判二次兑现）；
+     dev205 三口去重缺位与 dev218 同型——修⑥式 Set 去重留代码批候选，本批纯 docs 不动码。
 2. **必须固定口（可复现/断言引用口值）**：在 8790-8899 段取**无主口**，在本表登记，
    一口一套件。同口第二使用者即互撞事故。
 3. **8787 永远不占**：生产 relay 口。`loadConfig()` 缺省 `CCR_PORT ?? 8787`——未钉
@@ -196,8 +224,10 @@
 | 8797 | test-cloud | matrix | 桥；17+ 套件 cfg 字面量 8797 不绑定——已批行尾标注「非绑定：mock 字面量」（2026-12-03 cfg-8797-sweep；值保留勿改 0，见约定 4 resolveEnvScope 注记） |
 | 8798 | test-005-cloud＋test-bridge-a/b/c/d/e | watch/matrix | 桥；**同口多绑定者**：bridge 族（P1③ 2026-12-10 拆五段键，同一 `test-bridge.ts:73` CCR_PORT 强赋值钉 8798——CI 五腿各在独立 runner 无互撞，本地并行须 CCR_TEST_PORT 错开；原 test:bridge 单键已随拆退役）——与 test-005-cloud（watch 层常驻口）本机并行即 EADDRINUSE，错开走 `CCR_TEST_PORT`（约定 3） |
 | 8799 | test-ws | matrix | `CCR_PORT` 口；原 8799 五家互撞（account/approve-card/clidead/fb14/snapshot-parity），DEV-130 已迁出五家（snapshot-parity 的 8799 relay 腿同批迁 8842——DEV-130 审查 P3-1 记数笔误，DEV-136 改） |
-| 8801/8802 | test-settings-ws | matrix | spawn 真 relay 三块之 A/B（startServer 进程退出即释放）；DEV-136 实勘补登 |
+| 8801/8802 | test-settings-ws | matrix | spawn 真 relay 四块之 A/B（startServer 进程退出即释放；D 块 8804 见下——2026-12-11 r3 补登）；DEV-136 实勘补登 |
 | 8803 | test-settings-ws | matrix | C 块 spawn 真 relay（startServer 进程退出即释放）。原与 test-readonlykill（tmux 腿）同口两绑定者（DEV-136 实勘补登）——DEV-148 迁 readonlykill 去随机段（约定 1），复归一口一套件；boardlife cfg 字面量 8803 不绑定（约定 4，代码注记在案） |
+| 8804 | test-settings-ws | matrix | D 块（W2-7 主题偏好全端同步真链路）spawn 真 relay（bootRelay 同 A/B/C 块：端口预检＋token 掺 nonce）；2026-11-30 借鉴批 A 入——晚于表建实勘口径、12-01 建表时表原记「三块」漏登 D 块，2026-12-11 r3 重清点补行（A/B 行「三块之 A/B」同批纠为四块） |
+| 8811/8812 | e2e-account（手动 e2e 脚本） | diag | `relay/scripts/e2e-account.mjs:46-47` spawnRelay 双本地 relay 固定口（W-ACCOUNT 批 A：生产 CF Worker 真桥＋双 headless Chrome 真点击，须账号凭据手动跑）；2026-11-17 入仓早于建表——r1 宽式对 scripts/ 手动件甄别未及漏扫，2026-12-11 r3 重清点补登（非套件无注册，登记备查同 8819 bench／18923 diag 例） |
 | 8813 | test-s2b-devwatchdog | matrix | 桥 |
 | 8814 | test-delidem | matrix | 原行「无脚本直跑」过时——已注册且在 matrix 层（DEV-234 盘点纠行） |
 | 8816 | test-s2b-resume-yield | watch | 桥 |
@@ -307,7 +337,7 @@ spawn 绑定）；`test-cmode-batch2.ts` 进程内 SessionManager 件（cfg 8797
 - **88xx/89xx 未登记带随机口存量（已迁毕，2026-12-02 port-band-88xx-sweep 销项；
   口径与定量修正 2026-12-02 port-band-ledger-fix，互审 B P2-②/A P3-2·3；r2 返修
   2026-12-02——补登 18731-33＋级联重算＋18xxx 复扫式＋A P2 口径统一，互审 A/B P1·A P2）**：
-  原 6 处——`8890+random(60)`（cardterm:34/cardlifer2:34/orphancard:149/dutybackoffr2:37）、
+  原 6 处——`8890+random(60)`（cardterm:34/cardlifer2:34/orphancard:149/dutybackoffr2:42）、
   `8930+random(40)`（seatlive:36）、`8950+random(40)`（cardterm-review3:45）——**经互审
   实勘均为非绑定者**：六文件无 startServer/.listen/startCloudServer，cfg.port 唯一消费点
   `resolveEnvScope`（permission-audit.ts:47）对 88xx 段与 18000 段同落 sandbox 分支
@@ -337,12 +367,25 @@ spawn 绑定）；`test-cmode-batch2.ts` 进程内 SessionManager 件（cfg 8797
   18999／inject-probe:36 18996／gatefix:27 18997／273-askuser:86 18973／273-askuser-e2e:28
   18974／watchagent:207 8898（2026-12-10 FK-3 迁自 18995——客户端探针口落自家绑定窗
   [18790,19289] 即自撞，见约定 4 末段与登记表 8898 行）与 :317 18790 客户端定位 env／reviewfindings:237
-  mkCfg(18855)／dutywire:298 mkCfg(18810)；三候选 FK-3 核毕（2026-12-10 portwin 批：permerr:83（原引 :78 行漂）／inject-probe:36／gatefix:31（原引 :27 行漂）均 cfg 字面量零网络语义——本件零绑定无自身窗、值仅经 resolveEnvScope 分审计域（src 消费点 session-manager :3435/:11684/:11699，网络味消费全在 index.ts spawn 入口三件不涉），dev tip b783b8b7 基线绿 24/0·14/0·9/0，行尾标注随批落地——安全档 flake 台账 FK-3 续记 2026-12-10 二批；首记「~1/2000/对口理论撞面」系「若为探针口」反事实口径，实况零撞面）；④数值巧合非口值（ctxwm:100 18_694 token
+  mkCfg(18855)／dutywire:304 mkCfg(18810)〔r3 行漂自 :298〕；三候选 FK-3 核毕（2026-12-10 portwin 批：permerr:83（原引 :78 行漂）／inject-probe:36／gatefix:31（原引 :27 行漂）均 cfg 字面量零网络语义——本件零绑定无自身窗、值仅经 resolveEnvScope 分审计域（src 消费点 session-manager :3435/:11684/:11699，网络味消费全在 index.ts spawn 入口三件不涉），dev tip b783b8b7 基线绿 24/0·14/0·9/0，行尾标注随批落地——安全档 flake 台账 FK-3 续记 2026-12-10 二批；首记「~1/2000/对口理论撞面」系「若为探针口」反事实口径，实况零撞面）；④数值巧合非口值（ctxwm:110 18_694 token
   水位断言、268-cloud-watchdog:394 19_999 假时钟毫秒〔下划线式 2026-12-03 新命中归类〕、
-  bench-read-mode:27/:35/:202 19193 行数注释〔:202=eventsDesc 描述串第三处，r2 复审 P3
-  补枚举〕、engine-brand:28 与 session-domain.js:1386
+  bench-read-mode:27/:35/:208 19193 行数注释〔:208=eventsDesc 描述串第三处，r2 复审 P3
+  补枚举；:202→:208 系 r3 行漂〕、engine-brand:28 与 session-domain.js:1391
   SVG 路径坐标内 19724、nacl.js 19914/18958 密码库常量）；⑤构建产物镜像（desktop-tauri
   resources/relay.mjs 同 nacl 两值，纯产物面）。
+  r3 重扫（2026-12-11 portrec 全量重清点批，r2 三模式同款全仓复扫＋对账）：宽式/下划线式/
+  旧带全量命中对账后**新登记 5 真绑定口**（dev205×3＋dev216＋dev219——②增记二，成员 30→35）；
+  ③类新增 1：`test-v8-m2-s2.ts:42` cfg `port: 18000+random(2000)` 非绑定字面量（2026-12-05
+  入，零 startServer/listen/spawn——resolveEnvScope 消费，wakeup :896 同形态）；④类新归类 3：
+  `test-dutybackoff.ts:91-92` `18_000`（PR #432 A6 断言毫秒时间锚——18s 前，非口值）、
+  `relay/scripts/sweep-watch.mjs:20` 注释内带界引文（①类带界字面量同款）、session-manager.ts:
+  13362 与其 relay.mjs 镜像注释中 `:8920/:8977/:9000/:9119`（**行号引文**非口值——旧带数值
+  巧合新亚型）；**登记表补行 2 组**：8804（test-settings-ws D 块，2026-11-30 入晚于 12-01
+  建表实勘——表原「三块」漏 D 块）与 8811/8812（e2e-account.mjs 双 relay，2026-11-17 入早于
+  建表——r1 宽式对 scripts/ 手动件漏扫）；18xxx 带固定口漂移零（8 固定口全景无增减）、旧带
+  随机绑定残留维持为零；行漂引用修正 8 处（watchagent :166-170→:169／xmsg :56-57→:60／
+  awaituser :132→:148〔约定 1 先例与③两处〕／dutybackoffr2 :37→:42／ctxwm :100→:110／
+  bench-read-mode :202→:208／session-domain :1386→:1391／dutywire :298→:304）。
   留观（互审 B P3-④）：6 迁移套件无 port 断言——日后若加 startServer/spawn 绑定口，
   撞口仅以偶发 flaky（EADDRINUSE/静默串台）显影，改动前先查本表登记。
 - **环境指纹哨兵防扩散护栏（local3red 互审 B 路 P3「哨兵对更敏感字段无防扩散栏」，2026-12-03
