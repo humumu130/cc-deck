@@ -37,9 +37,18 @@
   - **同型候选留观（不动）**：约定 4 客户端定位 env 中 permerr:78 18999／inject-probe:36 18996／gatefix:27 18997 等仍落 18xxx 随机带，各自对宽带套件理论撞面 ~1/2000/对口；未实红不立案，日后实红按 FK-3 范式（探针口避窗）定性即可。
 
 ## 续记 2026-12-10 二批（portwin/Orca 夜班·FK-3 同型候选清偿）
-
 - **留观三候选机械定性收口：全部不落窗，安全**：
   - **定性（三候选同构）**：permerr 18999（`test-permerr.ts:83`）／inject-probe 18996（`test-inject-probe.ts:36`）／gatefix 18997（`test-gatefix.ts:31`）均为 cfg 字面量（`RelayConfig.port`）——三件全件零 startServer/listen/spawn（r2 ③ 类实勘复核）→ **无自身服务窗，「落自家窗」前提不成立，无需复现红/换口**；值的进程内消费仅 `resolveEnvScope` 审计域分类（session-manager.ts:3435/:11684/:11699 三处），全部网络味消费（URL/QR/mDNS/bridge JSON）在 `index.ts` spawn 入口、三件均不涉——**零连接零监听，FK-3 机理（探针口落自家绑定窗自撞）结构性不适用**。基线绿（dev tip b783b8b7 直跑：permerr 24/0、inject-probe 14/0、gatefix 9/0）。
   - **口径纠偏（续记不改判首记）**：首记将三处归「客户端定位 env」系口径偏差——实为约定 4 ③ 类 cfg 字面量，无探针/连接行为；首记「~1/2000/对口理论撞面」为「若为探针口」的反事实口径，实况撞面为零。三处行尾「非绑定」标注随批落地（cfg-8797-sweep 同款），test-port-allocation ③ 同批注记核毕、行漂引用修正（permerr :78→:83／gatefix :27→:31）。
   - **同型真险清零结论（全仓复扫，r2 三模式口径：宽式＋下划线式）**：187xx-192xx 段当前**无任何「固定探针目标口落绑定窗」活险**——唯一曾落窗者 18995 已迁 8898（PR #416）；watchagent:317 `?? "18790"` 回退字面量零连接语义（⑩ usage 腿 org.ts:1418 参数闸先于 body 构造与尾部 curl，且 :171 已置 CCR_PORT 回退支为死码）。
   - **副产·台账漂移登记（非同型险，随批入 test-port-allocation ②增记）**：test-wakeup B2 [19100,19899]／B3 [19900,20699] 两窗（12-06/12-07 入库晚于 r2 清点——下划线式基址 `19_100`/`19_900` 恰为 r2 复审 P3 点名的结构性失明形态）＋dev198-s3r1-proc／dev218-r2-realform 全带抽口者（12-09/12-06）——FK-3 型探针落窗险均不成立（wakeup fetch 用自家 cfg 变量口自洽，无固定探针口），聚合轴撞面增量留下次清点批收口。数值巧合新增归类三项：18798（dev198:73 注释内历史撞口引文，Set 去重修法同注释在案）／18930（bench baseline「kept=18930」compacted 会话计数）／19236（dev218 证据档 bridge 日志引文）。
+
+
+## 续记 2026-12-11（dutybackoff 单键定向深扫 20 轮——12-10 #435 CI attempt-1 偶发红的机械定性＋修法落地）
+
+- **FK-4 新立（test-dutybackoff B 组 100ms 固定等待 vs round-1 注入回合生命周期竞速——负载刀锋假红，非产品缺陷）**：
+  - **现象**：PR #435 CI run 48535357553 attempt-1（2026-12-10T11:26Z，job 149113281312）test:dutybackoff 单键红一次、rerun（attempt 2）即绿；形貌＝`FAIL: B4 同 top 第 2 轮退避（result=continue reason=undefined）`＋`FAIL: B4b 审计记级数（）`（39 ok/2 FAIL，全套唯一红对）；伴随证据线：`[duty] resume-backlog drops 1 renewable prompt(s) sid=a1`（round-1 注入回合 **onInit 到达时刻**——距注入 ~124ms）恰落在 B3 ok（+28ms 滞后）与 B4 FAIL 之间 4.7ms 处＝刀锋位。
+  - **定向深扫语料**：Docker cc-deck-chaos:latest（fresh-archive LF 干净面＋/opt/deps）单键顺序 20 轮：**r1（冷启动轮——tsx 首轮大文件编译负载）红 39ok/2FAIL 同形逐字复现（B4/B4b 红对＋B5 `reason=?` 空转绿＋drops 日志线全同），r2-r20 全绿 41/0（wall ~44s/轮）**——出现率 1/20，红位与冷启动强相关。
+  - **机械定性（红证法，FK-3/DEV-302 范式）**：B 组断言依赖「round-1 注入回合终态触发链」在测试固定 `await 100ms` 内走完——resumeAgent 异步机（spawn→onInit〔flushResumeBacklog drop〕→+5ms onTurnEnd→:4800 值守目标 turn_end 自动 feedPM 写 sleep·no_progress_backoff 行）。负载下（CI runner 首轮/tsx 冷编译）链走不完 100ms → 第 2 轮 `feedPM` 撞 `:7932 leader?.state.status === "WORKING"` **WORKING 合并门静默早退**（019 §3.3 产品按设计：托管目标回合中不追加值守回合、事件不丢——回合终态必触发重算）→ rounds **不写新行** → B4/B4b 读到第 1 轮 continue 行（reason=undefined）＝假红；B5 的 feedPM 同窗早退 → last2.reason undefined → `reason=?` **空转绿**（假绿面同源）。**确定性复现**：注入回合 turn-end 5ms→250ms（测试侧夹具延迟）逐字同红（B4 `result=continue reason=undefined`＋B4b 空＋B5 reason=?）。**产品零缺陷**（WORKING 合并门语义按设计；缺陷在测试侧同步屏障缺失）。
+  - **修法（测试侧，随批 PR fix/dutybackoff-bsync-barrier）**：固定等待改**屏障化**——轮询 rounds 至首条 `no_progress_backoff` 行（round-1 continue 行设窗后，注入回合终态的自动 feedPM 行必然是它；非行数计数——boot 回合终态自动行〔sleep·empty〕先落候选前也占行数，行数屏障会在注入回合未收口时假放行）再喂第 2 轮；deadline 10s 退化回今日形貌（回合真不收口＝真红）。**绿证**：同 250ms 强制延迟下修版 ALL PASS 41/0（B4 sleep·no_progress_backoff＋B4b 真级数行＋B5 真绿 reason=empty 非 reason=? 空转）；自然面 ×2 全绿。
+  - **次生刀锋（未实红，留观不改）**：同件 R2c（41s 真时钟等待 vs 活跃窗到期补发 timer ~40.5s，裕度 ~1s）同属墙钟竞速面但刀锋宽两个量级（100ms vs 1000ms），20 轮语料＋CI 全绿未再现——不立案，实红按本条范式（屏障化）定性即可。

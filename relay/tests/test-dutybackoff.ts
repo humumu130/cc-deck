@@ -132,7 +132,21 @@ const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " +
   const rounds0 = () => { try { return readFileSync(join(DATA, "duty-rounds.ndjson"), "utf-8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { result?: string; reason?: string; detail?: string }); } catch { return []; } };
   const inner = mgr as unknown as { feedPM: (t: string, o?: { continuation?: boolean }) => void; dutyNoProgressStreak: number; dutyNextFeedAllowedAt: number; dutyLastTopKey: string | null };
   inner.feedPM("turn_end"); // 第 1 轮：喂活（continue）
-  await new Promise((r) => setTimeout(r, 100));
+  // B 组同步屏障（2026-12-11 夜班 flake 定性修，FK-4）：原固定 100ms 等待与 round-1
+  // 注入回合生命周期竞速——resumeAgent 异步机（spawn→onInit〔flushResumeBacklog 的
+  // drops 日志〕→+5ms onTurnEnd→:4800 值守目标 turn_end 自动 feedPM 写 no_progress_
+  // backoff 行）在负载/冷启动（tsx 首轮大文件编译）下走不完 100ms → 第 2 轮 feedPM
+  // 撞 :7932 WORKING 合并门（019 §3.3 产品按设计：托管目标回合中不追加值守回合，
+  // 事件不丢——回合终态必触发重算）静默早退不写 rounds 行 → B4/B4b 读到第 1 轮
+  // continue 行（reason=undefined）＝假红，B5 同窗早退 reason=? 空转绿。实红两次：
+  // CI run 48535357553 attempt-1（12-10 #435 收割段，B4/B4b 2 FAIL/39 ok）＋容器
+  // 20 轮语料 r1 冷启动红（同形逐字复现含 drops 日志线，r2-r20 全绿）。修法＝
+  // 屏障化：轮询等待**首条 no_progress_backoff 行**（round-1 continue 行设窗后，
+  // 注入回合终态的自动 feedPM 行必然是它——非行数计数：boot 回合终态的自动行
+  // （sleep·empty）先于候选落盘也占行数，行数屏障会在注入回合未收口时假放行）
+  // 再喂第 2 轮——确定性同步不依赖墙钟；deadline 10s 退化回今日形貌（回合真不
+  // 收口=真红，不再假红）。
+  for (let i = 0; i < 200 && !rounds0().some((r) => r.reason === "no_progress_backoff"); i++) await new Promise((r) => setTimeout(r, 50));
   let rounds = rounds0();
   const cont1 = rounds.filter((r) => r.result === "continue");
   ok(cont1.length === 1, `B3 第 1 轮喂活 continue（实 ${cont1.length}——receipt 候选在）`);
