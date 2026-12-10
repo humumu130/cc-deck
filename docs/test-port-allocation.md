@@ -88,6 +88,23 @@
      形态）；`test-dev219-turnspool-env.ts`（2026-12-09 入，矩阵键 test:dev219-turnspool-env）
      :57 randPort 全带一口（:206 spawnRelay 同形态；:86 listen(0) OS 派生口不属登记口径）。
      聚合轴增量见文末聚合轴增量补算注记二。
+     ⑥旧带补登记增记（2026-12-11 port-ledger-recount 批〔PR #446〕——8790-8899 段宽式
+     复扫带出；与 r3 批〔PR #444〕同日平行件，②增记二/④类新归类/聚合轴注记二/行漂修正
+     四组 r3 批已先行入账，本段仅录 r3 未及增量＋逐处核验）：
+     **真绑定**——`8891/8892`：`test-cbs.ts:28` `PORTS={A:"8891",B:"8892"}`（:38/:80
+     startRelay spawn 真 relay ×2 双实例——cbs 冷启动窗套件；2026-11-28 DEV-38 入库＝
+     表建时点漏登，本批补表行）；`8819` 第二使用者：`test-clientsrc.ts:393`
+     （`CCR_PORT=CCR_TEST_PORT||"8819"`＋:406 startServer 真绑定——2026-12-08 DEV-254
+     入库＝12-02 后新入旧带真绑定，与 bench-s2b-resume 同口双绑定〔第二使用者注记挂单，
+     哪方迁移后定；本地可 `CCR_TEST_PORT` 错开（约定 3 同族），CI 独立 runner 无互撞〕）。
+     ④类未分类补登（r2 时点仅作类排除未逐处枚举，本批收口；逐处核验零 listen/spawn）：
+     awaituser:491 cfg2 8811／pmseat:102/:146 mkCfg(8821)/mkCfg(8822)〔spawn 面＝sleep
+     夹具〕／dutywire:112 mkCfg(8831)〔:198 startServer 用的是 ② 18400 随机口 cfgF〕／
+     aggregatev2:86 8978／boardfix:86 8801／domstep1:121 8801／observe3:246 8801／
+     planlane:114 8813／prchip:107 8814（均约定 4 cfg 非绑定字面量——8811 与 e2e-account
+     真绑定同值不冲突：非绑定不占口）／bridge:1360 "8888"（fakeLog fixture 比较值）／
+     doctor.mjs:280/:286 [8787,8788,8800]（生产探针目标非绑定）／bench baseline
+     `mean:376.18555`（18555——小数位数值巧合，同 "kept=18930" 族）。
      ③同式约定-1 5（口数 7）：`test-awaituser.ts:148`（18000+random(2000)，startServer）——r3 行漂自 :132／
        `test-272-source-name.ts:73`（spawn 真 relay）/`test-lan-boot.ts:56`（spawn 真
        relay）/`test-readonlykill.ts:100`（CCR_PORT 随机＋startServer）/`test-xmsg-e2e.ts`
@@ -231,7 +248,7 @@
 | 8813 | test-s2b-devwatchdog | matrix | 桥 |
 | 8814 | test-delidem | matrix | 原行「无脚本直跑」过时——已注册且在 matrix 层（DEV-234 盘点纠行） |
 | 8816 | test-s2b-resume-yield | watch | 桥 |
-| 8819 | bench-s2b-resume | bench | 桥（bench 非套件，登记备查） |
+| 8819 | bench-s2b-resume＋test-clientsrc | bench/matrix | 桥（bench 非套件，登记备查）；**同口第二使用者**：test-clientsrc（matrix）`:393 CCR_PORT=CCR_TEST_PORT||"8819"`＋:406 startServer 真绑定（2026-12-08 DEV-254 入库——12-02 后新入旧带真绑定，2026-12-11 port-ledger-recount 批〔PR #446〕复扫带出；同机并行 bench＋矩阵腿才互撞，本地可 `CCR_TEST_PORT` 错开，CI 独立 runner 无互撞——同口双绑定挂单，哪方迁移后定） |
 | 8823 | test-s3-r1-netfail | matrix | S3 链云桥；inject-revive 原此口互撞，DEV-130 迁 8847 |
 | 8841/8842 | test-snapshot-parity | watch | 桥/LAN relay；原 8798/8799（DEV-130 迁） |
 | 8843 | test-approve-card | matrix | 原 8799（DEV-130 迁） |
@@ -242,6 +259,7 @@
 | 8848 | test-t1a-relay-tenant | watch | 桥；原 8795 与 relfix-s4 互撞（DEV-130 迁）；DEV-234 裸件收编入 watch |
 | 8851 | test-account | matrix | 桥；原 8799（DEV-130 迁） |
 | 8871 | test-tauritrust | watch | xmsg-e2e 原同口第二绑定者（bootPeer 固定口，未登记）；2026-12-02 xmsg-nonce-followup 迁随机带（约定 1）后归 tauritrust 独占；DEV-234 裸件收编入 watch |
+| 8891/8892 | test-cbs | matrix | 双 relay 实例沙盒（test-cbs.ts:28 `PORTS={A:"8891",B:"8892"}`，:38/:80 startRelay spawn 真 relay ×2——cbs 冷启动窗套件）；2026-11-28 DEV-38 入库——**表建时点漏登**（12-01 实勘未及），2026-12-11 port-ledger-recount 批〔PR #446〕补行 |
 | 8893 | test-artifacts | watch | DEV-239 定性收编：DEV-234 直跑红经基线边界实证＝pre-#300 复现、#300-#302 单源收敛后自愈（38/0），注册入 watch |
 | 8896 | test-artifact-view | watch | DEV-234 裸件收编入 watch |
 | 8897 | test-subfanout | watch | 原行误标 matrix——实为无脚本裸件（三层皆无），DEV-234 收编入 watch 并纠行 |
@@ -344,7 +362,7 @@ spawn 绑定）；`test-cmode-batch2.ts` 进程内 SessionManager 件（cfg 8797
   （约定 4）。迁移搬的是惰性字面量，**价值＝式样统一＋防未来加绑定时引入真互撞面**
   （对 6 套件自身的现实互撞面为零）。原「撞固定口概率」句属「若绑定」的反事实口径，
   修正后留作对照锚：8890+random(60)∈[8890,8949] 对现行表覆盖 8893/8896/8897/**8941**/
-  **8942**＝**5/60≈8.3%**（r2 口径统一〔互审 A P2——r1 的 4/60≈6.7% 剔 8942 而同段 22
+  **8942**＝**5/60≈8.3%**〔2026-12-11 ⑥批补注：8891/8892 补登后该反事实锚现为 7/60≈11.7%——续记不改判，沿记录补注〕（r2 口径统一〔互审 A P2——r1 的 4/60≈6.7% 剔 8942 而同段 22
   计入，同段异口径〕：两数同取「现行表成员」口径方可复现；8942 虽经亲核非绑定（见登记
   表行），物理撞口面口径须再逐核 8893/8896/8897 绑定性，不取；原记 3/60=5% 低报漏 8941）；
   真绑定者实锤对照＝272 案：现行登记表 [8800,9200) 固定口实数 **22**（8801-8803
