@@ -333,12 +333,114 @@ diskfull 16/config 23/dqfull 27/cloudb 24/heartbeat 14 零回归）。
 |---|---|---|---|
 | CHAOS-G1 | **P2（已修——本批随场景两面放行）** | **cap-set 组帽上调在 WS 咽喉与 HTTP 白名单双双不放行**（orgAction case 自 #125 就在，外部全收 `unsupported org action: cap-set`——源码自嘲的 #212 坑第 N+2 犯）：生产全部「先调 headcount_cap」指引文案（addMember 触顶拒语/队列满 200 拒语）实际无路可走，唯 CCR_ORG_HEADCOUNT_CAP env 重启。红绿证=GC1.3/GC3.1（修前 unsupported→修后受理＋调帽排水）。headcount-trim 同族（boot/定时有覆盖）本批未动 | 已修：session-manager WS 直通清单＋ws-server ORG_HTTP_ACTIONS 各加一行（member-add 同信任级——可逆执行动作＋case 内自带排水） |
 | CHAOS-G2 | **P2（已修——2026-12-10 修批，GC5b 红绿证随批）** | **失败回执注入被当「真实用户话语」**：`[派单失败回执]` 注入 Leader 落 kind=user_message，W-DUTYBACKOFF 刀1 据此判「PM-用户对话活跃」→**每条失败回执把 patrol runFull 整轮静音 10min**（缺省窗）——失败风暴=巡检全暗（刀2 TTL 撤单等治理链全部延迟）。场景内以 CCR_DUTY_USER_ACTIVE_MIN=1＋计时窗烧穿取证（GC5.2 诊断直方图：leader_um×1 且文本=失败回执）。**已修：判据按消费面分流——patrol 面（`dutyUserActiveSkip`）改严格变体 `lastRealUserUtteranceAt`（`duty-feed.ts` isSystemInjectedEcho 八类机制注入回显族全排除：派单失败/blocked/question 回执＋[worker 已交付]＋[PM 上线补投＋[唤醒卡＋【审批路由＋（Leader 上岗引导），前缀 startsWith＋派单回执正则锚定）；feedPM 刀1 维持含回执面 `lastRealUserMessageAt`（worker_done 边值守让位反双轰炸——test-pm-duty-product P2② 语义零波及，A6 锚）。红绿证=GC5b（member-retire→在途单 failed 收口→回执落 Leader um→观察窗内「活跃窗跳过」行计数）：修前容器跑 43 ok/1 red（唯一红=GC5b.2，GC5b.1 注入面红证非空转）→修后 44 ok/0 red；gcap 总时长 78.9s→36.2s（刀2 自 boot 可达——上岗引导窗不再延迟撤单）。单测锚 test-dutybackoff A5-A7** | 已修：严格面排除表（新增机制注入须同步登记 isSystemInjectedEcho——与 session-manager 注入面同账） |
-| CHAOS-G3 | P3（记录性） | **紧帽（cap=席位数）下的排水竞速**：收口边的 drain 微任务与「failed 回执注入→resumeAgent 复活 Leader」同边（注入在 closeOpenDispatches 内、drain 在其后微任务），复活者同步置 WORKING 先占帽口→单发排水恒错过；sweep 关（测试态 CCR_NO_DISPATCH_SWEEP=1）时排队单无事件出口，生产 5min 周期 sweep 兜底（W-DRAINFIX 双触发语义实证）。附带：kill 边排水同为单发早火（当口帽未真释放即错过）——净事件边=回合收口 | 接受口径（sweep 兜底在）；如要治=排水延迟一拍重试或回执注入异步化 |
+| CHAOS-G3 | P3（已修——2026-12-10 四轮修批，LD.G3 红绿证随批） | **紧帽（cap=席位数）下的排水竞速**：收口边的 drain 微任务与「failed 回执注入→resumeAgent 复活 Leader」同边（注入在 closeOpenDispatches 内、drain 在其后微任务），复活者同步置 WORKING 先占帽口→单发排水恒错过；sweep 关（测试态 CCR_NO_DISPATCH_SWEEP=1）时排队单无事件出口，生产 5min 周期 sweep 兜底（W-DRAINFIX 双触发语义实证）。附带：kill 边排水同为单发早火（当口帽未真释放即错过）——净事件边=回合收口。**已修（四轮）：回合收口边无条件排水（onTurnEnd 尾微任务＋drainEpoch 世代去重）——复活回合收口即接续，连带根除「排队单不醒/释放席被新单直吃」两红证面；红绿证=修前 46 ok/1 red→修后 48 ok/0 red，见下方四轮节** | 接受口径（sweep 兜底在）；如要治=排水延迟一拍重试或回执注入异步化——四轮实际修法取第三路：排水挂点补全（回合收口升格为无条件排水边，确定性优于延迟重试/注入异步化两案） |
 
 ## 三轮遗留（四轮候选）
 
 - ~~CHAOS-G2 修复面~~ **已修（2026-12-10 修批）**：判据按消费面分流（patrol 严格面
   lastRealUserUtteranceAt / feedPM 含回执面维持）——见上表 G2 行红绿证（GC5b＋
-  test-dutybackoff A5-A7）。CHAOS-G3 修复面仍留四轮对象化。
+  test-dutybackoff A5-A7）。~~CHAOS-G3 修复面仍留四轮对象化~~ **已修（2026-12-10
+  四轮修批）**：回合收口边无条件排水——见下方四轮节。
 - headcount-trim 外部面死路同族（CHAOS-G1 邻面，boot/定时有覆盖故低急）。
 - 手机端退避表（expo-app）仍留端上线（首轮备案原样）。
+
+---
+
+# chaos 线四轮基线 —— G3 对象化修复＋P3×2 处置（2026-12-10 续记）
+
+> Orca chaos 线四轮（任务：三轮 G3 修复面对象化＋dqfull/cloudb 两 P3 记档项按证据
+> 处置）。无新场景——⑧ chaos-gcap 增 LD.G3 断言族（红绿证载体）；环境同前（容器
+> ＋--init＋NET_ADMIN＋16m tmpfs），红线不变。
+
+## 四轮总览
+
+| # | 主题 | 四轮判定 | 一句话结论 |
+|---|---|---|---|
+| G3 修 | 紧帽下回执复活×收口边排水竞速 | **已修（确定性收口，含一次全回归返修）** | 「回合收口」升格为无条件排水边（onTurnEnd 尾微任务＋drainEpoch 世代去重＋**持久化降级守卫**——满盘窗不排防「已派发只留内存」跨重启蒸发）——复活回合收口即接续排队单，不再依赖 5min sweep；连带根除三轮 LD.8「排队单不醒」/LD.9「释放席被新单直吃」两红证面（同一空队早退洞） |
+| P3×2 | CHAOS-Q2 / CHAOS-CB1 | **维持记档（证据不足改档）** | Q2 功能丢失已由 #427 影子副本收口、余为记录性缺口且 appendDispatch 热咽喉不宜加梯；CB1 无稳定复现器、修向为既有备案族重构——均按「强证据才改记档」口径维持 |
+
+四轮计数：gcap 修前 46 ok/1 red（唯一红=LD.G3.3 竞速错过）→ 修后 48 ok/0 red
+（30.4s）；全八场景同跑 GREEN（kill9 28/netcut 18/diskfull 16/config 23/
+dqfull 29/cloudb 24/heartbeat 14/gcap 48 零失败——dqfull 29 含 #427 批断言）；
+单测回归 headcount 62/0、dutybackoff 41/0、pm-duty-product 39/39、dutywire 47/0。
+
+## G3 修法：回合收口边无条件排水（session-manager.ts）
+
+- **病灶（三轮记档形态）**：收口边排水挂点只在 closeOpenDispatches 尾（有在途单的
+  收口才排）——「failed 回执注入→resumeAgent 复活 Leader」与收口排水同边竞速：注入
+  在 closeOpenDispatches **内同步**跑（resumeAgent 即置 WORKING 先占帽口），drain 在
+  其后微任务＝恒错过；复活回合自身收口时 Leader 无在途单→closeOpenDispatches 空队
+  早退→零排水事件——净释放边无出口（sweep 关时永久，生产等 5min 周期兜底）。kill
+  边同族（排水单发早火）。
+- **修法**：onTurnEnd 尾（终态翻面 DONE/ERROR 之后）挂排水微任务
+  `drainQueuedBucketsOnSettle()`——按队列在场 gid 键控逐组＋无 gid 桶兜排（sweep A
+  腿同款迭代；drain("") 对带 gid 单全盲不能单独当全局排水用）。**两道护栏**：
+  ①空队 no-op 零成本（回合收口是高频边——队列空时只一次 length 判，免
+  readDispatchLog/saveDispatchQueue 读写放大）；②drainEpoch 世代去重——
+  drainDispatchQueue 真身每次执行 +1（重入 no-op 不计），收口链里
+  closeOpenDispatches 尾排水已跑过的边（世代已推进）不重复试（触顶回队每试一次落
+  一行 queued 台账行，同边双试＝纯刷屏）。
+- **红绿证（LD.G3 断言族，relay2 关 sweep：CCR_NO_DISPATCH_SWEEP=1——绿证不借
+  sweep 兜底）**：
+  - 红（修前容器跑）：LD.G3.1 注入面红证 ✓（kill w1〔在途单 actor=leader 的 stall
+    席〕→failed 收口→[派单失败回执] 注入 Leader 落 user_message）；LD.G3.2 settle
+    边锚 ✓（回执复活回合收口 Leader 落 SESSION_DONE）；**LD.G3.3 红**——12s 窗排队
+    单 queued 永悬（收口边单发排水被复活者先占错过＋sweep 关无人补拍），由旧
+    LD.10 排水钩断言救场（三轮基线形态吻合）；
+  - 绿（修后）：LD.G3.3 排队单 nl 在回执复活回合收口边接续（queued→running，无组
+    动作/无 sweep）。
+- **修法连带根除的两红证面**（同一空队早退洞，测试随修重构为修后语义）：
+  - 三轮 LD.8「排队单不醒」（Leader 无在途单→closeOpenDispatches 空队早退→零排水
+    事件）→ 四轮 LD.8 释放席流向排队单**绿证**（kill 边 failed 回合收口即排水——
+    qL queued→running）；
+  - 三轮 LD.9「释放席被新单直吃（非 FIFO 排队者）」→ 四轮 LD.9 新到者排队**绿证**
+    （settle 边排水先于新到者拿到席位，新单 queued:seats-busy——FIFO 公平随修法
+    恢复）。
+- **四轮口径修正（新知）**：LD 段 keepalive 关（CCR_PM_KEEPALIVE=0）时 kill 后
+  **无自动拉回**——三轮 LD.7 叙述的「复活回合（重放链 respawn ~3s）」是 keepalive
+  =ON 的生产形态；四轮诊断实证：kill 后 Leader 事件仅 SESSION_ERROR×1、无新
+  cli_pid。settle 边＝kill 边 failed 回合收口本身（三轮旧断言 running===2 碰巧两种
+  形态都过，未区分）；LD.7 改锚 SESSION_ERROR（keepalive 关口径），.chaos-fake.json
+  形态翻转的服务面移至 LD.G3.1 注入复活回合（须收口才有 settle 边）。
+- **锚点**：`src/session-manager.ts` onTurnEnd 尾排水微任务（drainEpoch 捕获＋
+  drainQueuedBucketsOnSettle）、`drainDispatchQueue` 世代计数、
+  `drainQueuedBucketsOnSettle` 本体（drainDispatchQueue 邻域）。
+- **四轮返修（全回归抓出的真回归，全链在案）**：修法首版（仅「收口边无条件排水」）
+  被 dqfull 全八场景回归打红——修前 3/3 绿 vs 首版 3/3 红（Q4.4/Q5.2：基线单跨重启
+  蒸发，台账仍 queued）。插桩溯源（容器内 decision-point trace）：满盘窗内对照组会话
+  （normal 锚、无在途单）回合收口边触发 settle 排水 → 重放基线单**派发成功**（REPLAY
+  ok=true queued=undefined）——「已派发」只留内存：dispatched/running 台账行与队列
+  文件同写不进（ORG 同盘满，CHAOS-Q2 不对称面），影子只携余单 → 重启对账按影修复
+  →基线单从队列蒸发且账面无痕。修法=**降级守卫**：`dispatchQueuePersistDegraded()`
+  （写穿退避梯在飞＝最近一次 save 失败）时 settle 边不排——等梯清（盘恢复）后下一
+  收口边再排；排队单有内存权威＋#427 影子兜底，不因等待受损。既有六事件边排水维持
+  原语义（释放边即时接续价值高于该窗账面风险，与 sweep 不同拍面）。配套加固：
+  drain 拒收/异常收口行 appendDispatch 返 false（满盘吞 warn）时**回插队首**——凭据
+  不在场不得弃单（「内存出队＋账面无痕」静默丢单的通用闸）。修后 dqfull 3/3 绿＋
+  gcap 48/0 绿＋全八场景 GREEN。
+
+## P3×2 处置（维持记档——证据面）
+
+- **CHAOS-Q2（满盘窗两账韧性不对称：队列文件有退避梯、台账 ndjson 追加无重试）——
+  维持记档**。证据判断：①功能性丢失已由 #427 收口（队列文件＝恢复源，有梯＋dataDir
+  影子副本；台账行的缺席是显示/审计面缺口，重启后 drain 重放写新行可收敛——二轮
+  原话「收敛语义已在」）；②三轮 GC6.6 组帽面复证未出新破坏形态（仍是同一记录性
+  缺口）；③修向「台账追加与队列同梯重试」要动 appendDispatch——最热记账咽喉
+  （S3-P4 幂等逐写同步读全台账＋writeDispatchToDb 同步导入＋dispatchTerminal/
+  Closed/AnchorLock 三钩子），重试梯引入钩子双触发/行序/写放大三面风险，P3 记录性
+  缺口不抵。若后续要修，吸收进「梯内补写时一并补台账 queued 行」（dispatch-queue
+  梯的 saveDispatchQueue 成功回调侧），不独立加梯。
+- **CHAOS-CB1（SNAPSHOT 首帧偶发 ~15s+ 延迟）——维持记档**。证据判断：①无稳定
+  复现器（二轮容器内三现，本轮未获新证——强证据不成立）；②修向＝SNAPSHOT 组装
+  异步化/热缓存：`ws-server.ts` SNAPSHOT 面（sessions/boards/experience/logs 预算
+  /devices/quota 十余数据源同步现算）的重构，test-cloud #258 同族批注的既有备案族，
+  非阻塞；③#408 已治帧体积面（日志预算化），残余是 CPU 面偶发阻塞——重构风险 ＞
+  P3 收益。端上体验缓解已存在（boot.phase=loading 渐进标记）。
+
+## 四轮遗留（五轮候选）
+
+- headcount-trim 外部面死路同族（CHAOS-G1 邻面，boot/定时有覆盖故低急——三轮遗留
+  原样）。
+- 手机端退避表（expo-app）仍留端上线（首轮备案原样）。
+- G3 修后新面：回合收口边排水在高频收口×队列常满的极端形态下会每边一试（事件边无
+  退避——与既有事件边口径一致）；若生产出现 queued 台账行刷屏再议事件边退避。

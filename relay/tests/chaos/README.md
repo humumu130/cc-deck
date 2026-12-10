@@ -1,9 +1,10 @@
 # chaos —— 混沌/故障注入套件（relay↔agent↔console 链路）
 
 > 2026-12-09 首轮（Orca chaos 线）；2026-12-10 二轮扩三面（派单队列盘满/本地假云桥/
-> 10min 心跳全程）；2026-12-10 三轮扩一面（组帽排队）。八场景 × 「场景→注入→观察→
-> 恢复验证→红绿证」五段式；基线报告：`docs/night-audit/chaos-baseline-2026-12-09.md`
->（首轮四类＋文末二轮三节/三轮一节续记）。
+> 10min 心跳全程）；2026-12-10 三轮扩一面（组帽排队）；2026-12-10 四轮 G3 修批
+>（gcap 增 LD.G3 断言族——回执复活×收口边排水竞速红绿证）。八场景 × 「场景→注入
+> →观察→恢复验证→红绿证」五段式；基线报告：`docs/night-audit/chaos-baseline-2026-12-09.md`
+>（首轮四类＋文末二轮三节/三轮一节/四轮一节续记）。
 
 ## 跑法
 
@@ -45,7 +46,7 @@ sweep:watch 或 `chaos-run.sh config` 跑）。
 | ⑤ 派单队列盘满（二轮） | `chaos-dqfull.ts` | 编制触顶编排（stall worker 派到帽满）＋**ORG 落限额 tmpfs**——排队写穿 `dispatch-queue.json` 打在 ENOSPC 上（首轮只烧了 DATA/events 面） | ACK 仍 queued:true（内存权威受理）＋退避梯 1s/4s/16s×3 error 高噪＋盘上恒旧态＋梯内释放重试补写（W-RESTARTDESIGN ⑥ 绿证）＋ org满≠data满 面隔离＋**梯尽重启零丢单（#427 已修：写穿失败即落 dataDir 影子副本，boot 对账补账——Q2.8/Q4.4/Q4.5 绿证）** |
 | ⑥ 本地假云桥（二轮） | `chaos-cloudb.ts` | 进程内 **stub 假桥**（协议同形 cloud-bridge：/cloud 升级＋{to,data} 转发＋hb_ack＋ROUTE_MISS）可控故障钮：断连/停听/黑洞（协议 pong 照答应用帧全吞）/miss/延迟——**零接触生产桥**（CCR_CLOUD_URL 指向 127.0.0.1 stub） | 断连降级（LAN 零受累）＋down 窗退避爬档→probe 快路径提前唤醒（DEV-205）＋断窗事件 hello last_seq 补账（全量/增量两态）＋miss×3 park→hello unpark＋黑洞 app-hb 判死（#146：协议 pong 骗不过应用层探活）＋延迟容忍 |
 | ⑦ 10min 心跳全程（二轮） | `chaos-heartbeat.ts` | 客户端 `autoPong:false`（App 冻结/后台停摆形态——OS 活 TCP 活事件循环死，与 N1 网络黑洞互补）烧穿 #85 心跳容忍窗；**加速时钟口径**：`CCR_WS_HEARTBEAT_MS=400` 只压 tick，LIMIT=20 与判死逻辑零改动（20 轮≈8.4s≡10min 窗全程），另配缺省 30s 拍 65s 真节律锚 | 静默腿 17+ 轮不早杀→第 21 拍 terminate（close 1006 硬掐无 close 帧）＋12 轮处解冻原地复活（miss 归零＋功能完好）＋对照组全程存活＋烧穿后重连即 SNAPSHOT |
-| ⑧ 组帽排队面（三轮） | `chaos-gcap.ts` | 建组＋`cap-set` 组级 headcount_cap=2 编制编排（stall worker 占席）烧 **enqueueCapDispatch 组帽分支**（dqfull 只烧全局帽）：触顶受理/调帽·除名释放/patrol 刀2 TTL 撤单（加速口径）/ORG 落限额 tmpfs 满盘写穿；**LD 段**低全局帽 3 烧 Leader 驻留席边界（恒占算术/kill 释放/新单竞争/换代回占） | 撞组帽 ACK queued:true seats-busy（台账 cap-queue＋真态分叉文案）＋cap-set/除名释放即排水（同 id 收敛 running＋入编）＋TTL 撤单驱逐（boardtruth 审计）＋满盘 ACK 仍受理/梯内补写/台账不对称＋Leader spawned=cap−1、释放席新单直吃排队单不醒（红证）、事件边救场、换代回占 running 4>cap |
+| ⑧ 组帽排队面（三轮；四轮 G3 修批） | `chaos-gcap.ts` | 建组＋`cap-set` 组级 headcount_cap=2 编制编排（stall worker 占席）烧 **enqueueCapDispatch 组帽分支**（dqfull 只烧全局帽）：触顶受理/调帽·除名释放/patrol 刀2 TTL 撤单（加速口径）/ORG 落限额 tmpfs 满盘写穿；**LD 段**低全局帽 3 烧 Leader 驻留席边界（恒占算术/kill 释放/FIFO 竞争/换代回占）；**LD.G3 段**（四轮）kill w1→failed 回执注入复活 Leader×收口边排水竞速（sweep 关） | 撞组帽 ACK queued:true seats-busy（台账 cap-queue＋真态分叉文案）＋cap-set/除名释放即排水（同 id 收敛 running＋入编）＋TTL 撤单驱逐（boardtruth 审计）＋满盘 ACK 仍受理/梯内补写/台账不对称＋Leader spawned=cap−1、释放席流向排队单（CHAOS-G3 修：kill 边收口即排水）、新到者排队（FIFO 公平）、回执复活回合收口接续排队单（LD.G3.3 红绿证）、换代回占 running 4>cap |
 
 ## 构件
 
