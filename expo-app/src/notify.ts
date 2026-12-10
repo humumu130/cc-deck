@@ -94,6 +94,16 @@ export function requestBatteryExempt(): string {
   }
 }
 
+// #399/#237 保存文件到系统「下载/CC Deck/」（0.6.3 同号重发线 816b1b76 语义重放，
+// 2026-12-10；原立意：系统分享面板的「保存文件」入口在部分 ROM 上时隐时现，不是
+// 确定出口——走原生 MediaStore 直落下载目录）。同步调用（文件都在本地缓存，无网络
+// 等待）；失败向上抛错（下载的期望就是「落盘成功与否」，与分享的静默兜底不同）
+export function saveToDownloads(uri: string, mime: string, name: string): string {
+  const r = mod?.saveToDownloads?.(uri, mime, name);
+  if (!r) throw new Error("此设备不支持保存到下载目录");
+  return r;
+}
+
 // ---------- 通知权限（API 33+）：E4b 拒绝不再静默 ----------
 
 type NotifPermState = boolean | null; // true=已授予 false=被拒 null=未知/查询失败
