@@ -36,6 +36,15 @@
   - **修法（测试侧，随批 PR fix/watchagent-probe-port-window）**：探针口迁 8790-8899 段无主口 **8898**（全仓 grep 零命中；test-port-allocation 约定 4 补「客户端定位 env 同须避窗」＋登记表 8898 行）；**绿证**＝同强制 `PORT=18995` 条件下仅迁口后 ALL PASS 68/68（wall 1.9s，rc=7 秒回语义恢复）。
   - **同型候选留观（不动）**：约定 4 客户端定位 env 中 permerr:78 18999／inject-probe:36 18996／gatefix:27 18997 等仍落 18xxx 随机带，各自对宽带套件理论撞面 ~1/2000/对口；未实红不立案，日后实红按 FK-3 范式（探针口避窗）定性即可。
 
+## 续记 2026-12-11（dutybackoff 单键定向深扫 20 轮——12-10 #435 收割窗 CI 偶发红的机械定性＋修法落地）
+
+- **FK-4 新立（test-dutybackoff B4/B4b「WORKING 合并门静默吞轮」——100ms 定窗负载调制假红，非产品缺陷）**：
+  - **现象**：PR #435 CI run 48535357553（job 149113281312，2026-12-10T11:26Z attempt-1，rerun 绿）test:dutybackoff 单键红一次；形貌＝`FAIL: B4 同 top 第 2 轮退避（result=continue reason=undefined）`＋`FAIL: B4b 审计记级数（）`（全套仅此两 FAIL，39 ok/2 FAIL；B5 弱断言 vacuous 过；A5-A7 面〔PR #432 新断言〕全绿——红面在 B 组既有面，非 G2 新面回归）。
+  - **定向深扫语料**：Docker cc-deck-chaos:latest（fresh archive @8b0d1f7a、LF 干净）单键顺序 20 轮**全绿**（wall 44-45s/轮，41 ok/0 FAIL×20）——自然语料零红，发生率上限 <1/20（空闲容器无负载调制源，与 CI 单发低概率自洽；FK-3 同款结论形态）。
+  - **机械定性（红证法，FK-3 范式）**：feedPM 全链唯一**静默零回合**返回＝WORKING 合并门（session-manager.ts:7932「PM WORKING 时合并 feed 上下文而不追加回合」——其余全部分支均 appendDutyRound 落账，红形貌可反推必经此门）。B 组时序：feed1（turn_end）注入值守回合→resumeAgent **同步**直写收口 WORKING（:5087 transition）→fake factory 回合终态（onInit+5ms onTurnEnd）＋终态处理；测试 100ms 定窗后 feed2——终态处理超窗（CI 负载调制）时 feed2 撞 WORKING 门**静默返回零落账**，rounds 末行仍是 feed1 的 continue（result=continue/reason=undefined＝B4 实红形貌逐字段吻合；B5 reason≠no_progress_backoff 因零落账 vacuous 过）。**红证**：容器内强制第 2 spawn 起 onTurnEnd 延迟 400ms（越过 100ms 定窗）→**39 ok/2 FAIL 逐字复现 CI 红**（含 B4b detail 空、B5 vacuous 形貌全同）。**产品零缺陷**（WORKING 合并是 019 §3.3 设计语义；缺陷在测试侧定窗竞速）。
+  - **修法（测试侧，随批 PR fix/dutybackoff-working-merge-window）**：B4 第 2 轮喂活前等 leader 离开 WORKING（20ms 轮询×250 次 5s 封顶；resumeAgent 的 WORKING 直写与 feed1 同拍，poll 起点必见 WORKING＝确定性等至终态；超时放行不遮真红）。**绿证**＝同强制 400ms 延迟条件下仅修后 41 ok/0 FAIL（B4 result=sleep reason=no_progress_backoff）；修后自然回归 3/3 绿（44s/轮）。
+  - **同型候选留观（不动）**：R2a（`n1 === n0 + 1` 同以 feedPM 落账为前提、300ms 定窗同竞速面——fuse 更长未实红）与 R3 循环（60ms 间隔连喂，静默吞轮只弱化 reason 序列、断言容忍）——未实红不立案，日后实红按 FK-4 范式（喂前等离 WORKING）定性即可。
+
 ## 续记 2026-12-10 二批（portwin/Orca 夜班·FK-3 同型候选清偿）
 
 - **留观三候选机械定性收口：全部不落窗，安全**：
