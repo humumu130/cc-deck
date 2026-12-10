@@ -136,6 +136,16 @@ const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " +
   let rounds = rounds0();
   const cont1 = rounds.filter((r) => r.result === "continue");
   ok(cont1.length === 1, `B3 第 1 轮喂活 continue（实 ${cont1.length}——receipt 候选在）`);
+  // FK-4 前置（2026-12-11 定性，flake 台账）：feedPM 的 WORKING 合并门（session-manager
+  // 「PM WORKING 时合并 feed 上下文而不追加回合」——feedPM 全链唯一**静默零回合**返回）
+  // 是 B4 唯一假红面：第 1 轮注入回合的终态处理超 100ms 定窗（CI 负载调制）时第 2 轮
+  // 被静默吞掉，rounds 末行仍是第 1 轮 continue→B4/B4b 假红（CI run 48535357553 job
+  // 149113281312 实红形貌；容器强制 400ms 终态延迟逐字复现，红绿证在案）。等 leader
+  // 离开 WORKING 再喂第 2 轮——退避判定面不受影响（dutyNextFeedAllowedAt 已在喂活成功
+  // 拍同步落账，resumeAgent 的 WORKING 直写收口同样同步于 feed1）。
+  const leaderIdB = (mgr as unknown as { leaderId?: string }).leaderId ?? "";
+  const leaderStatus = (): string => ((mgr as unknown as { sessions: Map<string, { state: { status: string } }> }).sessions.get(leaderIdB)?.state.status) ?? "";
+  for (let w = 0; w < 250 && leaderStatus() === "WORKING"; w++) await new Promise((r) => setTimeout(r, 20));
   inner.feedPM("turn_end"); // 第 2 轮同 top → 无进展退避拦
   rounds = rounds0();
   const last = rounds[rounds.length - 1];
