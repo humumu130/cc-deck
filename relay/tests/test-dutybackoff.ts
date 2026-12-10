@@ -36,6 +36,23 @@ process.env.CCR_WT_ROOT = WT_ROOT;
 let pass = 0, fail = 0;
 const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " + n); } else { fail++; console.error("FAIL: " + n); } };
 
+// FK-4（2026-12-11 定性，flake 台账续记）：CI 负载下 setTimeout 滞后可吃穿固定等待——
+// 实红 CI run 48535357553 a1（12-10）：factory 的 onInit setTimeout(0) 滞后 ~100ms＝
+// B 组 100ms 等待耗尽，onTurnEnd(+5ms) 未及收口 → feedPM 撞 WORKING 静默早退
+//（session-manager.ts:7932 PM WORKING 合并语义·零轮追加）→ B4 读到第 1 轮 continue
+// 轮＝`result=continue reason=undefined` 实红形貌。确定性修法＝喂前轮询值守目标
+// 回合收口（status 离开 WORKING 再喂），固定等待不再依赖事件循环调度时机。
+const waitDutyIdle = async (m: unknown, timeoutMs = 15_000): Promise<void> => {
+  const t0 = Date.now();
+  for (;;) {
+    const mm = m as { sessions?: Map<string, { state?: { status?: string } }>; leaderId?: string };
+    const st = mm.sessions?.get(mm.leaderId ?? "")?.state?.status;
+    if (st !== "WORKING") return;
+    if (Date.now() - t0 > timeoutMs) throw new Error(`FK-4 前置超时：值守目标 ${String(mm.leaderId ?? "?")} 仍 WORKING（${timeoutMs}ms——回合未收口）`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+};
+
 // ---------- A 刀1：真实用户消息判据 ----------
 {
   const now = Date.now();
@@ -131,21 +148,13 @@ const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " +
   writeFileSync(join(accDir, "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.json"), JSON.stringify({ id: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", submitted: false, updated_at: Date.now() - 40 * 3600_000, rows: [{ label: "回归", result: "", note: "" }] }), "utf-8");
   const rounds0 = () => { try { return readFileSync(join(DATA, "duty-rounds.ndjson"), "utf-8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { result?: string; reason?: string; detail?: string }); } catch { return []; } };
   const inner = mgr as unknown as { feedPM: (t: string, o?: { continuation?: boolean }) => void; dutyNoProgressStreak: number; dutyNextFeedAllowedAt: number; dutyLastTopKey: string | null };
+  await waitDutyIdle(mgr); // FK-4：初始 spawn 回合收口后再喂（固定 300ms 等待的滞后尾）
   inner.feedPM("turn_end"); // 第 1 轮：喂活（continue）
   await new Promise((r) => setTimeout(r, 100));
   let rounds = rounds0();
   const cont1 = rounds.filter((r) => r.result === "continue");
   ok(cont1.length === 1, `B3 第 1 轮喂活 continue（实 ${cont1.length}——receipt 候选在）`);
-  // FK-4 前置（2026-12-11 定性，flake 台账）：feedPM 的 WORKING 合并门（session-manager
-  // 「PM WORKING 时合并 feed 上下文而不追加回合」——feedPM 全链唯一**静默零回合**返回）
-  // 是 B4 唯一假红面：第 1 轮注入回合的终态处理超 100ms 定窗（CI 负载调制）时第 2 轮
-  // 被静默吞掉，rounds 末行仍是第 1 轮 continue→B4/B4b 假红（CI run 48535357553 job
-  // 149113281312 实红形貌；容器强制 400ms 终态延迟逐字复现，红绿证在案）。等 leader
-  // 离开 WORKING 再喂第 2 轮——退避判定面不受影响（dutyNextFeedAllowedAt 已在喂活成功
-  // 拍同步落账，resumeAgent 的 WORKING 直写收口同样同步于 feed1）。
-  const leaderIdB = (mgr as unknown as { leaderId?: string }).leaderId ?? "";
-  const leaderStatus = (): string => ((mgr as unknown as { sessions: Map<string, { state: { status: string } }> }).sessions.get(leaderIdB)?.state.status) ?? "";
-  for (let w = 0; w < 250 && leaderStatus() === "WORKING"; w++) await new Promise((r) => setTimeout(r, 20));
+  await waitDutyIdle(mgr); // FK-4：第 1 轮注入的 resume 回合收口后再喂——否则 WORKING 早退零轮追加＝B4 读 stale continue 轮（CI 48535357553 实红形貌）
   inner.feedPM("turn_end"); // 第 2 轮同 top → 无进展退避拦
   rounds = rounds0();
   const last = rounds[rounds.length - 1];
@@ -154,6 +163,7 @@ const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " +
   // B5：候选变化复位——reviewed 该 receipt 后 top 消失
   markDutyReviewed(["a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"]);
   inner.dutyNextFeedAllowedAt = 0; // 手清退避窗（模拟到点）
+  await waitDutyIdle(mgr); // FK-4：B4 退避轮零注入不换流，此处通常即时通过（防上游滞后尾）
   inner.feedPM("turn_end");
   rounds = rounds0();
   const last2 = rounds[rounds.length - 1];
@@ -261,6 +271,7 @@ const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " +
     const roundsLastT = (): { result?: string; reason?: string } | null => { try { const ls = readFileSync(join(DATA, "duty-rounds.ndjson"), "utf-8").split("\n").filter(Boolean); return JSON.parse(ls[ls.length - 1]) as { result?: string; reason?: string }; } catch { return null; } };
     const n0 = roundsCountT();
     ok(lt.ok === true, "R2前置 leader 建位");
+    await waitDutyIdle(mgrT); // FK-4：leader spawn 回合收口后再喂（同 B 组滞后尾——R2a 计数断言对 stray 轮敏感）
     (mgrT as unknown as { feedPM: (t: string, o?: { continuation?: boolean }) => void }).feedPM("worker_done");
     await new Promise((r) => setTimeout(r, 200));
     const n1 = roundsCountT();
@@ -298,6 +309,7 @@ const ok = (c: unknown, n: string) => { if (c) { pass++; console.log("  ok - " +
     const seen: string[] = [];
     for (let i = 0; i < 12; i++) {
       innerK.dutyNextFeedAllowedAt = 0; // 手清退避窗（模拟各级到点——驱动级数爬坡）
+      await waitDutyIdle(mgrK); // FK-4：上一轮注入回合收口后再喂（60ms 间隔的滞后尾）
       innerK.feedPM("turn_end");
       await new Promise((r) => setTimeout(r, 60));
       const ls = roundsK();
