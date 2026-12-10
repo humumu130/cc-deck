@@ -845,6 +845,12 @@ export class SessionManager {
   private pendingUserActionsJson = "";
   private pendingUserActionsTimer: ReturnType<typeof setInterval> | null = null;
 
+  // #102 批 C：引擎登录恢复最近执行时刻（engine → ts）——pane 轮验/verify/watch
+  // 兜底三源同 ready 的幂等窗锚（10s 内同引擎只跑一轮恢复扫描）。
+  // 【清扫注 2026-12-11】lifecycle/revive.ts 经 loose-typed mgr 直读写本字段——
+  // TS6133「未用」是假信号，勿因静态清扫删除。
+  private authRecoverAt = new Map<SessionEngine, number>();
+
   // #26 矩阵式 M1：组织 Leader 常驻态。leaderId = 当前 Leader 的 relay 会话 id
   //（isLeaderSession 的内存匹配源——COMMAND_MESSAGE/onTurnEnd 高频路径零盘 IO）；
   // ensureLeader 维护，onInit 不重置（resume 换流只会话对象换、relay id 不变）。
@@ -14359,6 +14365,18 @@ ${lines.join("\n")}
         });
       } catch { /* 尽力而为 */ }
     }
+  }
+
+  // 【清扫注 2026-12-11】session-commands/misc-commands 经 loose-typed mgr 调用
+  // 本方法——TS6133「未用」是假信号，勿因静态清扫删除。
+  private requireLive(sessionId: string): ManagedSession & { agent: AgentLike } {
+    const s = this.require(sessionId);
+    if (!s.agent) {
+      throw new Error(
+        s.state.external ? "外部会话不支持该命令（hooks 单向桥接）" : "历史会话不可操作（Relay 重启前遗留）",
+      );
+    }
+    return s as ManagedSession & { agent: AgentLike };
   }
 
   private require(sessionId: string): ManagedSession {
