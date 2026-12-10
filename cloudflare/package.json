@@ -13,7 +13,7 @@
     "@types/ws": "^8.18.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "wrangler": "^4.128.0",
+    "wrangler": "^4.172.1",
     "ws": "^8.21.3"
   },
   "dependencies": {
