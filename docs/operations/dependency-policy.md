@@ -20,6 +20,13 @@
 | ws | 各域 `^8.21.3` | 版本本已一致，批次 D 只收规格；8.23.1 安全升级属批次 A（relay 生产面）。 |
 | @cloudflare/workers-types | cloudflare `^5.20261207.1` | wrangler 4.128.0 peer 地板 `^5.20260831.1` 强制抬升（类型包，dev 面）。 |
 
+## 接受风险登记（无前向修复，盯上游）
+
+> 立档：2026-12-10 批次 C（desktop 壳安全线）。登记规则：受影响区间覆盖所有可升级目标（含 latest）、npm audit 给不出前向修复的通报组，按「升级方向 + 接受 + 盯上游」处置；**audit 建议的降级路径一律显式否决**——`fix=electron-builder@25.1.0` 类建议是错误方向（降级丢 26.x 线上的真实修复，且 25.1.0 自身仍在多数通报受影响区间内）。复估时点：每次发版前 `npm audit --package-lock-only` 复查，上游放行修复版即清账。
+
+- **electron-builder 链 6 组 moderate**（@electron/asar / @electron/universal / app-builder-lib / dmg-builder / electron-winstaller / electron-builder 本体）：受影响区间覆盖到 27.0.0-alpha.15，latest 26.18.x 仍在区间内，无前向修复。实跑 audit 另有 5 组同树 moderate（electron-builder-squirrel-windows / glob / minimatch / rimraf / temp）唯一「修复」同为 25.1.0 降级，同口径接受。**暴露面论证**：均为构建宿主上的 DoS/绕过类（打包容错/路径处理），不进分发产物、不在用户机运行。
+- **tar 7.5.24 high（node-tar symlink 逃逸/PAX 注入族，2026-03 通报）**：修复线在 8.x，而 app-builder-lib pin `^7.5.7`、node-gyp pin `^7.5.4`——树内不可达，锁刷新只能吃到 7.5.24（部分缓解）。**暴露面论证**：仅构建时解包 electron-builder 工具链/缓存用，非运行时面；上游 builder 放行 tar 8 即随之清账。
+
 ## 非 npm 面备忘
 
 - **wear-app Gradle 冻结为有意设计**（compose-bom 2024.09.00 + wear-compose 1.4.0）：源码注释明证升级破坏 ScalingLazyColumn 变换，不入任何升级批次。
