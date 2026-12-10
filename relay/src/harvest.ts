@@ -244,7 +244,7 @@ export function harvestCheck(input: HarvestCheckInput, opts: { relaySource?: str
 
 /** 第六 gate 数据面：artifacts 目录 acceptance*.md 存在性弱提示（无关联账，从宽：
  *  有任一近期验收单=「在」；查无=提醒未出验收单）。铁律 7 提醒面，不拦收割。 */
-function acceptanceHint(did: string, title: string): { state: "ok" | "missing"; detail: string } {
+function acceptanceHint(_did: string, _title: string): { state: "ok" | "missing"; detail: string } {
   try {
     const artDir = artifactsDir(); // DEV-223：内联解析收敛单源（原 CCR_ARTIFACTS_DIR || join(homedir()) 内联）
     if (existsSync(artDir)) {

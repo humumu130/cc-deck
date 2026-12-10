@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { readDispatchLog } from "../src/org.js";
-import { builderSeededTags, listRoleTemplates, upsertRoleTemplate, validateRoleUpsertDraft, roleTemplatesPath } from "../src/role-templates.js";
+import { builderSeededTags, listRoleTemplates, validateRoleUpsertDraft, roleTemplatesPath } from "../src/role-templates.js";
 import type { RelayConfig } from "../src/config.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
 

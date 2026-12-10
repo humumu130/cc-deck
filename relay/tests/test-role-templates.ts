@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
-  appendExperience, selectForInjection, formatInjectionBlock,
+  selectForInjection, formatInjectionBlock,
   resetExperienceRuntimeForTests, type ExperienceEntry,
 } from "../src/experience.js";
 import {

@@ -5,14 +5,12 @@
 //   ③ 转录兜底 vs 真管道：hook 事件处理过的卡 cli_pid 必须在册（兜底扫描不得掩盖断管）
 // 直跑：cd relay && env -u CCR_ORG_DIR npx tsx scripts/repro-alive.ts
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, rmSync, appendFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const require = createRequire(import.meta.url);
 const PORT = process.env.REPRO_PORT || String(18820 + Math.floor(Math.random() * 400));
 const SB = join(root, "relay", "data", "alive-repro");
 // 预清残孩（上次崩溃泄漏的沙盒 relay：命令行不含 alive-repro 字样——按本 worktree

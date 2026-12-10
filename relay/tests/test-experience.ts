@@ -4,7 +4,7 @@
 // （造条目→派单看到注入块→回执申报→收口入库→bump→retire→复活环）+ 总开关关闭路径。
 // 隔离口径：CCR_ORG_DIR/CCR_CONFIG_FILE/CCR_STORAGE_READ_MODE=json 三钉（pm-duty 同缝），
 // store 面直接传 dir 参数，绝不触生产 ~/.cc-deck。
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -353,13 +353,13 @@ section("\nS6b term kind 特化");
     const termUsed = appendExperience({ text: "收口 → worker 交付并入主干口径", kind: "term", source: USER_SRC }, dir);
     assert(termUsed.ok, "term 命中过条目入库");
     back(mustOk(termUsed).id, { use_count: 1, last_used_at: now - 95 * DAY });
-    const res2 = runExperienceGc("threshold", now, dir);
+    runExperienceGc("threshold", now, dir);
     const byId2 = new Map(listExperience(undefined, dir).map((e) => [e.id, e]));
     assert(byId2.get(mustOk(termUsed).id)!.status === "active" && byId2.get(mustOk(termUsed).id)!.demoted_at !== undefined, "term 命中过 90d 未用照旧 demote（降权不淘汰）");
     // ③ term 跨 kind 去重不豁免（免租期不豁免去重，两梯度正交）
     const termDup = appendExperience({ text: "@2x → Retina 导出倍数，截图交付必须 @2x！", kind: "fact", source: USER_SRC }, dir);
     assert(termDup.ok, "term 同文 fact 变体入库");
-    const res3 = runExperienceGc("threshold", now, dir);
+    runExperienceGc("threshold", now, dir);
     const byId3 = new Map(listExperience(undefined, dir).map((e) => [e.id, e]));
     assert(byId3.get(mustOk(termDup).id)!.status === "retired", "term 跨 kind 去重照旧收编（dedupe 与租期正交）");
   }

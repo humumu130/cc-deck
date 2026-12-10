@@ -15,7 +15,7 @@ import {
 import { SessionManager } from "../src/session-manager.js";
 import { EventBus } from "../src/event-bus.js";
 import { createGroup, setLightConfirmTrusted } from "../src/projects.js";
-import { readPluginConfig, pluginConfigPath } from "../src/plugin-config.js";
+import { pluginConfigPath } from "../src/plugin-config.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
 import type { RelayConfig } from "../src/config.js";
 

@@ -355,7 +355,6 @@ section("\nF notify/engine：NOTIFICATION_ACK 三态＋ENGINE_LOGIN 校验面");
 // ---------- §G board 胶水：ORG_ACTION/ORG_CONFIRM/PROJECT_DETAIL/退役字/SETTINGS/RELAY_NAME/PEER_KICK ----------
 section("\nG board-commands：orgCommand 咽喉收口＋forbidden 直通＋杂命令");
 {
-  const r = (o: unknown) => o;
   const bc = createBoardCommands({
     orgCommand: (_role: string, _by: string, action: string) => action === "forbid" ? { forbidden: { command_id: "cid-1", ok: false, error: "forbidden-x" } } : action === "boom" ? { ok: false, error: "boom" } : { ok: true, data: { marker: action } },
     orgAction: (action: string) => action === "project-detail" ? { ok: true, data: { group: { id: "g1" } } } : { ok: false, error: "nope" },

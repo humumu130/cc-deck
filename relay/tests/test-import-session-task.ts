@@ -127,9 +127,6 @@ function sess(id: string): Record<string, unknown> | undefined {
 function taskByRef(ref: string): Record<string, unknown> | undefined {
   return port.query<Record<string, unknown>>("SELECT * FROM task WHERE task_ref = ?", [ref])[0];
 }
-function lossCount(): number {
-  return listLoss(port).filter((l) => [eventsFile, tasksDir, acceptDir].includes(l.sourcePath)).length;
-}
 
 // ---------- A. 全量首跑 ----------
 console.log("全量首跑:");

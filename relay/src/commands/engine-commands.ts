@@ -6,7 +6,7 @@ import { cancelEngineLogin, engineLoginStatus, startEngineLogin, verifyEngineLog
 import { isSessionEngine } from "../engine-registry.js";
 export function createEngineCommands(mgr: any) {
   return {
-    COMMAND_ENGINE_LOGIN(cmd: any, by: string): any {
+    COMMAND_ENGINE_LOGIN(cmd: any, _by: string): any {
           // #102 批 B 引擎登录引导（把饭喂到嘴里）：action 四态——
           //   start  幂等起登录 pane（tmux 托管）+ AUTH_REQUIRED 事件流（url 增量推）
           //   status 查当前流程（瞬态事件断线不补发，重连后靠这里兜底）

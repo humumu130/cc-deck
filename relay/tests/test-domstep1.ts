@@ -32,7 +32,7 @@ async function waitFor(fn: () => boolean, ms = 4000, every = 25): Promise<boolea
 
 // 卡死 agent：onInit 起会话但不收工（回合永在途=幂等查重的在途单形态）
 const makeStuckFactory = () =>
-  (_cwd: string, model: string, cb: AgentCallbacks, prompt: string | undefined): AgentLike => {
+  (_cwd: string, model: string, cb: AgentCallbacks): AgentLike => {
     const a: AgentLike = {
       id: randomUUID(), startedAt: Date.now(), ended: false,
       sendMessage: () => { /* 卡死：不回包不收工（在途保持） */ },

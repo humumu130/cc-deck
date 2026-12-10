@@ -8,7 +8,6 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
@@ -74,7 +73,6 @@ try {
 
   const d1 = mgr.orgAction("dispatch", { anchor: ANCHOR, prompt: "dv 第一单", gid, title: "一单" }) as { ok: boolean; dispatch_id?: string; session_id?: string };
   assert(d1.ok === true, "前置：单 1 已派（fake agent 承接）");
-  const sid1 = d1.session_id ?? "";
 
   const r1 = detail();
   const rows1 = r1.data?.receipts ?? [];

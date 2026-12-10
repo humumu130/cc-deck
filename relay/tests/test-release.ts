@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { RELEASE_CHANNELS, mainRepoRoot, ReleaseModule } from "../src/release.js";
+import { RELEASE_CHANNELS, ReleaseModule } from "../src/release.js";
 
 let pass = 0, fail = 0;
 const assert = (cond: boolean, name: string) => { if (cond) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.error(`  ✗ ${name}`); } };

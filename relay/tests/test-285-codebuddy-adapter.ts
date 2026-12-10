@@ -10,7 +10,7 @@
 //   D profile 组装：EngineProfile effort/permission_mode 序列化+校验 passthrough
 //
 // 直跑：env -u CCR_ORG_DIR npx tsx tests/test-285-codebuddy-adapter.ts
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {

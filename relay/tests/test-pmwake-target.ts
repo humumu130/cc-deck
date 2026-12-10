@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { writeCollabMode } from "../src/settings.js";
-import { setLightConfirmTrusted, upsertBoardEntry, listPendingConfirms } from "../src/projects.js";
+import { setLightConfirmTrusted, listPendingConfirms } from "../src/projects.js";
 import type { AgentCallbacks, AgentLike } from "../src/agent-adapter.js";
 import type { RelayConfig } from "../src/config.js";
 import type { Command } from "../src/types.js";
@@ -171,7 +171,6 @@ try {
     f.card("L1 待办卡");
     const wIdx = f.dispatch("L1 worker 活");
     f.created[leaderIdx]?.cb.onTurnEnd(true, "boot", 1); // Leader boot 收口置 DONE（worker done 边过 WORKING 门的前提）
-    const before = f.created.length;
     f.created[wIdx].cb.onTurnEnd(true, "done", 1); // worker 交付 → feedPM("worker_done")
     const cont = f.rounds().filter((r) => r.result === "continue");
     assert(cont.length >= 1, "L1① result=continue（leader 模式现行为）");

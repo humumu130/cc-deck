@@ -17,8 +17,6 @@ import { join } from "node:path";
 import type { ReplayedSession } from "../src/history.js";
 import type { AgentLike } from "../src/agent-adapter.js";
 import type { SessionEngine } from "../src/types.js";
-type EventBusT = typeof import("../src/event-bus.js").EventBus;
-type SessionManagerT = import("../src/session-manager.js").SessionManager;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

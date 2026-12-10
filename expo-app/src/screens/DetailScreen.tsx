@@ -1,10 +1,9 @@
-import { Fragment, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { Fragment, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { FAB_BAND } from "../fab-band"; // p2batch5 件②：浮钮让位带常量（原 52 魔法数）
-import { Animated, Dimensions, Image, InteractionManager, Linking, Modal, PanResponder, PermissionsAndroid, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, Vibration, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent, type NativeTouchEvent, type StyleProp, type TextStyle } from "react-native"
-import { HEAD_BASE } from "../head-unify";
+import { Animated, Dimensions, Image, InteractionManager, Linking, Modal, PanResponder, PermissionsAndroid, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, Vibration, View, type NativeScrollEvent, type NativeSyntheticEvent, type NativeTouchEvent } from "react-native"
 import { EngineIcon } from "../engine-icon"; // #239 W-DETAILAVATAR：详情 head 头像=列表卡同款品牌图标
 import { inferEngine } from "../engine-infer"; // W-MOBLIST：engine 缺失按 model 推断（灭「?」）
-import { MicIcon, DockDot, CtxSegMeter, SPIN_FRAMES, TranscriptRow, AskBanner, DiffBlock, StatRow, WaitCard, PendingRow, LiveStatusLine, TaskRefText } from "../components/detail-parts";
+import { MicIcon, DockDot, CtxSegMeter, SPIN_FRAMES, TranscriptRow, AskBanner, StatRow, WaitCard, PendingRow, LiveStatusLine } from "../components/detail-parts";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 import * as ImagePicker from "expo-image-picker";
@@ -23,23 +22,23 @@ import * as FileSystem from "expo-file-system/legacy";
 import { WebView } from "react-native-webview";
 import * as Sharing from "expo-sharing";
 import * as Clipboard from "expo-clipboard";
-import { withA, STATUS_ZH, type ThemeColors } from "../theme";
+import { withA, STATUS_ZH } from "../theme";
 import { useTheme, useThemeStyles } from "../theme-context";
-import { fmtElapsed, sessionElapsed, fmtHM, dayKey, dayLabel, fmtClock, fmtTok, contextPct, contextLevel, CONTEXT_LIMIT_FALLBACK, isVerifyTodo, isLiveLine, stripLiveMark } from "../fmt";
+import { fmtElapsed, sessionElapsed, dayKey, dayLabel, fmtClock, fmtTok, contextPct, contextLevel, CONTEXT_LIMIT_FALLBACK, isVerifyTodo, isLiveLine } from "../fmt";
 import { store, useRelay } from "../store";
 import { artPoolGate } from "../artpool";
 import { markEchoState, pushPending, reconcilePending, type PendingEcho } from "../pending-echo";
 import { fromB64, toB64 } from "../e2e";
 // E3a：hasActivityCapability（值导入）随 dockModelOf 迁驻 status-dock（W-DOCKIDLE，
 // 此文件不再直用）；protocol 其余仍纯类型
-import type { ArtifactItem, CronTask, LogEntry, ProjectGroup, SessionState, SessionStatus, TodoItem, WaitingPayload } from "../protocol";
+import type { ArtifactItem, ProjectGroup, SessionState, TodoItem, WaitingPayload } from "../protocol";
 import { closingBarOf, DONE_TAIL_MS, dockLineVisible, dockModelOf } from "../status-dock";
 import { useKbHeight } from "../kb";
 import { useEnterSend, useProcessFont, useVoiceInput } from "../display-settings";
 import { voice } from "../voice";
 import { BUILTIN_COMMANDS, fetchSlashCommands, httpBaseOf, matchSlash, type SlashCommand } from "../slash";
 import { MdText } from "../md";
-import { Collapse, FadeIn, PressScale } from "../motion";
+import { FadeIn, PressScale } from "../motion";
 import RenameModal from "./RenameModal";
 
 // W-MOBFUSION 件④：PM/Leader 角色词表（桌面 SLIM_KEEP_ROLE 逐字同源，列表屏同款）
@@ -60,7 +59,6 @@ const TEAM_LANES: { k: string; label: string }[] = [
   { k: "done", label: "完成" },
 ];
 const TEAM_LANE_LEGACY: Record<string, string> = { todo: "backlog", doing: "claimed" };
-const PM_STATUS_ZH: Record<string, string> = { WORKING: "在跑", WAITING: "待确认", ERROR: "异常", DONE: "空闲" };
 
 export function TeamPane({ team, sessions, boards, onOpenSession, onOpenTeam }: {
   team: ProjectGroup;
@@ -277,13 +275,6 @@ const PERM_MODE_ZH: Record<string, string> = {
   "full-auto": "完全自动",
 };
 // 胶囊短标签（#36 设计定案）：胶囊是"状态灯"只显两字短标签，全称与描述句只在
-// 四选一面板出现（面板是"说明书"）——「自动」替「自动编辑」为 R2 最坏档省 18px
-const PERM_SHORT: Record<PermMode, string> = {
-  default: "标准",
-  acceptEdits: "自动",
-  plan: "规划",
-  bypassPermissions: "跳过",
-};
 const PERM_DESC: Record<PermMode, string> = {
   default: "每个命令与文件编辑都需确认",
   acceptEdits: "文件编辑免审，命令仍需确认",
@@ -1508,7 +1499,6 @@ function StatusStrip({ s, wr, bannerVisible }: { s: SessionState; wr: WaitingPay
 // 005 wait-card 容器（#166 双态）：isAsk 提问态=中性底+品牌描边（提问≠风险，不用
 // 警示色）；审批态=黄 tint 警示。手机仅浏览口径下底部挂引导条
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable); // W-SWIPEASK：圆点跟手淡入淡出（插值 opacity 须挂 Animated 组件）
 
 // AskUserQuestion 作答横幅：单问题单选 = 点选项即发；多问题/多选 = 勾选后提交；单问题支持自由输入
 // #190 多问题 stepper（CLI 式，对齐桌面端）：一次只展示一题 + 题号指示器（可点击跳题）；
@@ -1527,7 +1517,7 @@ export interface DetailBackHandle {
 // 组件尾侧（视觉干净：颗粒承形、数字承精确值，不双条不双字）。
 
 export default function DetailScreen({ sid, onBack, initialView, onOpenArtPool, onOpenSession, onOpenTeam, ref }: { sid: string; onBack: () => void; initialView?: ViewKind; onOpenArtPool?: () => void; onOpenSession?: (sid: string) => void; onOpenTeam?: () => void; ref?: Ref<DetailBackHandle> }) {
-  const { c, mode } = useTheme();
+  const { c } = useTheme();
   const d = useThemeStyles(makeStyles);
   // #36 权限模式四选一面板：胶囊（Head R2）点开，替代循环切换。
   // #216 终态（dev 0.6.1/0.6.2 定稿）：三~五段修的守卫链全数拆除，胶囊
@@ -1624,7 +1614,6 @@ export default function DetailScreen({ sid, onBack, initialView, onOpenArtPool, 
   const flashQueuedHint = () => flashHint("已排队，确认/回合结束后自动发送");
   const [picking, setPicking] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
-  const allScrollRef = useRef<ScrollView>(null); // W-EXPO 四 tab 化后仅对话页用滚动锚（保留 ref 防他处引用悬空）
   const pagerRef = useRef<ScrollView>(null);
   // E3b 决议定向守卫：晚到 ACK 失败只在同一请求仍挂起时提示（wr 每渲染同步进 ref，
   // 回调闭包读到的不是过期渲染帧）
@@ -1832,7 +1821,7 @@ export default function DetailScreen({ sid, onBack, initialView, onOpenArtPool, 
     store.send(external ? "COMMAND_EXT_INPUT" : "COMMAND_MESSAGE", { session_id: sid, text: instruction });
     flashQueuedHint();
   };
-  const renderTodo = (t: TodoItem, i: number, grouped: boolean) => {
+  const renderTodo = (t: TodoItem, _i: number, grouped: boolean) => {
     const key = pendKeyOf(t);
     const dragging = dragKey === key;
     const rowPan = PanResponder.create({

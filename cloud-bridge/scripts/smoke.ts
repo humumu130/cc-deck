@@ -295,7 +295,6 @@ const waitFrame = async (c: TestClient, pred: (f: any) => boolean, ms = 6000) =>
   // M3 过滤矩阵：RELAYS（disc）
   const disc = (cl: TestClient) => cl.ws.send(JSON.stringify({ to: "*", data: { t: "disc" } }));
   const relaysOf = async (cl: TestClient): Promise<string[]> => {
-    const n0 = cl.frames.filter(typeOf("RELAYS")).length;
     disc(cl);
     await waitFrame(cl, (f) => (f as Record<string, unknown>).type === "RELAYS", 4000);
     await wait(150);

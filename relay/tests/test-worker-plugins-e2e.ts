@@ -11,8 +11,7 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import { AgentSession, toSdkPlugins, type AgentCallbacks } from "../src/agent-adapter.js";
+import { AgentSession, type AgentCallbacks } from "../src/agent-adapter.js";
 
 const dirs: string[] = [];
 const mkDir = (tag: string) => { const d = mkdtempSync(join(tmpdir(), `ccr-wplug-e2e-${tag}-`)); dirs.push(d); return d; };

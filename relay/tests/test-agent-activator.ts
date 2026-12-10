@@ -146,7 +146,7 @@ section("\nS5 派单失败触发 + 在途去重");
 // ---------- S6 入口三态契约（skip/not-found 不炸） ----------
 section("\nS6 入口契约");
 {
-  const { bus, mgr } = mk();
+  const { mgr } = mk();
   delete process.env.CCR_NO_ACTIVATOR;
   seedDeadSession(mgr, "s-notify");
   const r1 = mgr.reviveManagedSession("s-notify", "test", "通知测试");
@@ -160,7 +160,7 @@ section("\nS6 入口契约");
 // ---------- S6a 复活成功通知（info/attention + stableKey 幂等） ----------
 section("\nS6a 成功通知");
 {
-  const { bus, mgr } = mk();
+  const { mgr } = mk();
   delete process.env.CCR_NO_ACTIVATOR;
   seedEligibleSession(mgr, "s-ok");
   // 实例补丁拦截 resumeAgent（私有方法，cast 到达）：隔离真 spawn，成功路径只验
@@ -180,7 +180,7 @@ section("\nS6a 成功通知");
 // ---------- S7 复活失败通知（waiting/attention 可操作） ----------
 section("\nS7 失败通知");
 {
-  const { bus, mgr } = mk();
+  const { mgr } = mk();
   delete process.env.CCR_NO_ACTIVATOR;
   seedEligibleSession(mgr, "s-fail");
   const patch = mgr as unknown as { resumeAgent: (s: unknown, msg: string) => void };

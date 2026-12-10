@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendDispatch } from "../src/org.js";
 import {
-  listGroups, listGroupsByStatus, findGroup, findGroupByAnchor, maxActiveGroups,
+  listGroups, findGroup, maxActiveGroups,
   createGroup, setGroupStatus, setGroupTier, canTransition, addMember, removeMember,
   loadBoard, upsertBoardEntry, moveBoardEntry, removeBoardEntry, moveEntryByDispatch,
   listConfirms, listPendingConfirms, addConfirm, decideConfirm,
@@ -56,7 +56,6 @@ assert(findGroup("alpha", dir)?.id === gid1, "按名查到");
 const c2 = createGroup({ name: "beta", anchor_dir: join(dir, "proj-beta"), tier: "正经立项" }, dir);
 assert(c2.ok && c2.needsConfirm && c2.group.status === "pending", "正经立项必 pending（必须确认）");
 assert(c2.ok && c2.group.single_card === false, "正经立项非单卡态");
-const gid2 = c2.ok ? c2.group.id : "";
 
 // 锚点占用（pending 也占锚——防同锚双组）
 const cClash = createGroup({ name: "alpha2", anchor_dir: anchor1, tier: "轻立项" }, dir);
@@ -111,7 +110,7 @@ assert(c6.ok, "挂起释放名额后可立项");
 const gid6 = c6.ok ? c6.group.id : "";
 // 复活也吃护栏：alpha parked 后 epsilon active，gamma parked——复活 gamma 前 active=alpha?:
 // 状态梳理：alpha active、beta pending（不占 active 名额）、gamma parked、epsilon active
-const r2 = setGroupStatus(gid6, "parked", undefined, dir);
+setGroupStatus(gid6, "parked", undefined, dir);
 const rv = setGroupStatus(gid3, "active", undefined, dir);
 assert(rv.ok, "复活在名额内放行");
 setGroupStatus(gid3, "parked", undefined, dir);

@@ -222,8 +222,6 @@ const SRC_FIX = [
     sourceActivityCap: false,
   });
   check(headerCountsMatch(flat), "② 平铺态组头计数=实际卡数");
-  const isSec = (r: ProjectionRow, label: string): r is Extract<ProjectionRow, { kind: "section" }> =>
-    r.kind === "section" && r.label === label;
   // 🔧回归②（test.21）：「待处理」段退役——WAITING 无 waiting_request 归「进行中」
   // 组（桌面 isActive 同口径）、DONE/ERROR 闲置平铺；组头计数=实际卡数不变
   // 件九：「进行中」组取消（用户拍板）——状态过滤交筛选档，列表=置顶+团队+平铺

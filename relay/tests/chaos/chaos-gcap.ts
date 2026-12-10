@@ -473,7 +473,6 @@ async function main(): Promise<number> {
   // 边永不到来）。三轮叙述的「kill 后重放链复活」是 keepalive=ON 生产形态（驻留席三重
   // 回占机制之一，基线存档）。
   marker(org2, "normal");
-  const tKill = Date.now();
   process.kill(leaderPid, "SIGKILL");
   await wait(300);
   rec.assert(!pidAlive(leaderPid), "LD.6 注入生效红证：Leader cli 死透（kill 对象=本套件自起子进程）", `pid=${leaderPid}`);

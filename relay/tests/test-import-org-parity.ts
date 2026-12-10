@@ -24,7 +24,7 @@ import { importOrg } from "../src/storage/import-org.js";
 import { listLoss } from "../src/storage/loss-report.js";
 import {
   addConfirm, canTransition, computeReady, computeReadySet, createGroup, decideConfirm, listConfirms,
-  listGroups, listPendingConfirms, loadBoard, markHoldSuggested, setGroupStatus, setGroupTier,
+  listGroups, loadBoard, markHoldSuggested, setGroupStatus, setGroupTier,
   setLightConfirmTrusted, upsertBoardEntry,
   type ProjectGroup, type ProjectGroupStatus,
 } from "../src/projects.js";

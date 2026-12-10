@@ -17,7 +17,6 @@ import { runMigrations } from "../src/storage/migrator.js";
 import { migrations } from "../src/storage/schema.js";
 import { importOrg } from "../src/storage/import-org.js";
 import { importAcceptance, ACCEPTANCE_IMPORT_SCHEMA_VERSION, IMPORT_ACTOR } from "../src/storage/import-acceptance.js";
-import { writeCheckpoint } from "../src/storage/checkpoint.js";
 import { listLoss } from "../src/storage/loss-report.js";
 import type { StoragePort } from "../src/storage/port.js";
 

@@ -22,7 +22,7 @@
 // 同类绝迹机制（验收点 6）：巡查域新事件源接入只动 WATCH_FEED_SOURCES 一处——注册一项
 // （id+describe+增量读取器）即入全链（水位账/静默/投递/留痕自动）。测试断言见
 // test-watchagent.ts「⑦ 单点注册」。
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { listGroups } from "./projects.js";

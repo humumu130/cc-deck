@@ -153,7 +153,7 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer(("127.0.0.1", $PORT), H).serve_forever()
 PYEOF
 /usr/bin/python3 "$SRV" & SRV_PID=$!
-for i in $(seq 1 20); do
+for _i in $(seq 1 20); do
   curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$PORT/download/tauri-latest-test.json" 2>/dev/null && break
   sleep 0.2
 done

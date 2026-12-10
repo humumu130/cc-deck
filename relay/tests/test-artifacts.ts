@@ -65,7 +65,7 @@ function assert(cond: unknown, name: string) {
 const cfg = loadConfig();
 const bus = new EventBus();
 const mgr = new SessionManager(bus, cfg);
-const { bridge } = startServer(bus, mgr, cfg, {});
+startServer(bus, mgr, cfg, {});
 await wait(250);
 const http = `http://127.0.0.1:${cfg.port}`;
 const SID = "ext-cli-art1";

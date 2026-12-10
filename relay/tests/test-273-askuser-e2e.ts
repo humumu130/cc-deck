@@ -93,7 +93,6 @@ const lastText = (sid: string): string => {
   return txt;
 };
 
-const HOLD_MS = 20_000;
 
 const phaseDirs: string[] = []; // [exit-finally-hygiene] phase 内 cwd 建档登记——finally 统一清（修前漏清单）
 async function phase(answerIt: boolean, tag: string): Promise<void> {

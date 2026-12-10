@@ -79,7 +79,6 @@ if [ "$STUBBED_NOTIFY" -ge 1 ]; then
   ST="$SBX/home/.cc-deck/data/disk-watchdog.state"
   [ -n "$(sed -n 's/^warn_since=//p' "$ST" 2>/dev/null)" ] && ok "W1-1 首越线起算 warn_since" || bad "W1-1 无 warn_since"
   [ -z "$(sed -n 's/^warn_escalated=//p' "$ST" 2>/dev/null)" ] && ok "W1-2 首越线不升级（<6h）" || bad "W1-2 过早升级"
-  N1="$(grep -c osascript "$SBX/notified.log" 2>/dev/null || echo 0)"
   # 1h 节流：立即重跑——不应新增外发（stub notify 计数走 notify-ledger? notify 已 stub 为 return，
   # 外发只剩升级口 osascript；节流断言改查 WARN 分支日志行数）
   L1="$(wc -l < "$SBX/home/.cc-deck/data/disk-watchdog.log" 2>/dev/null | tr -d ' ')"

@@ -4,12 +4,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { withA, type ThemeColors } from "../theme";
-import { LogoMark } from "../brand";
 import { useTheme, useThemeStyles } from "../theme-context";
 import { store, useRelay, identityOf, isLanUrl, withWsPath, type ServerEntry } from "../store";
 import { ackTapGuard, capabilityCardModel, capsuleSubline, pairErrNote, todoSurface } from "../protocol"; // E4a 只读投影 + E4b ACK 可见面（纯函数，protocol.ts 段）
 import { uuid } from "../fmt";
-import { currentVersion } from "../updates";
 import { useKbHeight } from "../kb";
 import ScanScreen, { routeScanResult, type ScanResult } from "./ScanScreen";
 import ImportPicker, { type ImportTarget } from "./ImportPicker";
@@ -107,8 +105,8 @@ export default function SetupScreen({ onClose, editId, initialScan }: Props) {
   // 编辑页改版（2026-09-16 Flash 方案）：品牌区→导航行；表单常开；＋=页内切新建
   const [newMode, setNewMode] = useState(false);
   const [pairOpen, setPairOpen] = useState(false);
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [initialForm, setInitialForm] = useState("name||url||token||code");
+  const [_menuFor, _setMenuFor] = useState<string | null>(null);
+  const [_initialForm, setInitialForm] = useState("name||url||token||code");
   // 单元=视图过滤（#27 同则）：手动表单常开
   const [manualOpen, setManualOpen] = useState(!!editId);
   const [editOverride, setEditOverride] = useState<string | null | undefined>(undefined);
@@ -369,25 +367,6 @@ export default function SetupScreen({ onClose, editId, initialScan }: Props) {
     setInitialForm(`${e.name}|${e.wsUrl}|${e.token ?? ""}|`);
   };
 
-  const connect = (e: ServerEntry) => {
-    if (!e.token && !e.cloud) {
-      // 没记令牌的 LAN 条目：展开表单预填让用户补输，聚焦令牌框直接唤起键盘。
-      // 纯云桥条目（公共桥 token 留空）不进这里——cloud 配置即建连凭据，直接连
-      setManualOpen(true);
-      setName(e.name);
-      setKind("lan");
-      setWsUrl(e.wsUrl);
-      setToken("");
-      setErr("该服务器未记住令牌，补输后点下方按钮连接");
-      setTimeout(() => tokenInputRef.current?.focus(), 60);
-      return;
-    }
-    setConnHost(hostOf(e.wsUrl));
-    void store.connectServer(e).then(() => {
-      setActiveId(e.id);
-      if (onClose) onClose();
-    });
-  };
 
   const remove = (e: ServerEntry) => {
     void store.deleteServer(e.id).then(() => reload());
@@ -957,31 +936,3 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
 
 // #60 后台保活豁免卡：迁至 src/KeepAliveCard.tsx（#85 抽共享；#289 起唯一消费点=SettingsPage——本页已退役挂载）
 
-// 编辑态顶部状态行（2026-09-16 方案 A 对齐小优化①）：详情页不再只是表单——
-// 进页先看到这条源连没连上、走的哪条通道。数据取 useRelay 快照 sources（与
-// 设置抽屉列表同源，连接状态变化自动重渲染）
-function EditStatusLine({ editId }: { editId: string }) {
-  const { c } = useTheme();
-  const snap = useRelay();
-  const src = snap.sources.find((x) => x.id === editId);
-  if (!src) return null;
-  const MAP: Record<string, { color: string; text: string }> = {
-    online: { color: c.done, text: "已连接" },
-    connecting: { color: c.working, text: "连接中…" },
-    reconnecting: { color: c.working, text: "重连中…" },
-    offline: { color: c.error, text: "离线" },
-    unpaired: { color: c.faint, text: "未配对" },
-    idle: { color: c.faint, text: "未连接" },
-  };
-  const st = MAP[src.state] ?? MAP.idle;
-  const chan = src.channel === "cloud" ? "云桥" : src.channel === "lan" ? "直连" : "";
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 12 }}>
-      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: st.color }} />
-      <Text style={{ color: c.dim, fontSize: 12.5 }}>
-        {st.text}
-        {chan ? " · " + chan : ""}
-      </Text>
-    </View>
-  );
-}

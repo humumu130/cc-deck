@@ -4,7 +4,7 @@ import { mapActivityState, mapClaudeActivity, mergeActivitySamples, preflightCla
 import { mapJsonlActivity } from "../src/agent-jsonl.js";
 import { CODEX_ACTIVITY_CAPABILITIES, mapCodexActivity, preflightCodex } from "../src/agent-codex.js";
 import { mapTraeActivity, TRAE_ACTIVITY_CAPABILITIES } from "../src/agent-trae.js";
-import { mapQwenCodeActivity, QWEN_ACTIVITY_CAPABILITIES } from "../src/agent-qwen.js";
+import { mapQwenCodeActivity } from "../src/agent-qwen.js";
 import { mapCodeBuddyActivity, CODEBUDDY_ACTIVITY_CAPABILITIES } from "../src/agent-codebuddy.js";
 import { mapZCodeActivity, ZCODE_ACTIVITY_CAPABILITIES } from "../src/agent-zcode.js";
 import { BRIDGE_ACTIVITY_CAPABILITIES, mapBridgeActivity } from "../src/bridge.js";
@@ -36,7 +36,6 @@ const codex = fixture<Record<string, any>>("engine-codex.json");
 const trae = fixture<Record<string, any>>("engine-trae.json");
 const qwen = fixture<Record<string, any>>("engine-qwen.json");
 const codebuddy = fixture<Record<string, any>>("engine-codebuddy.json");
-const zcode = fixture<Record<string, any>>("engine-zcode.json");
 const bridge = fixture<Record<string, any>>("bridge-activity.json");
 
 const claudeTool = mapClaudeActivity({ ...claude.tool, task: tasks, now: 200 });

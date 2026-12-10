@@ -5,7 +5,6 @@
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, utimesSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 let pass = 0, fail = 0;
 function assert(cond: boolean, name: string) {
@@ -18,7 +17,6 @@ async function main(): Promise<void> {
   const rm = srcOf("../src/storage/read-mode.ts");
   const org = srcOf("../src/org.ts");
   const patrol = srcOf("../src/patrol.ts");
-  const sm = srcOf("../src/session-manager.ts");
   const wf = srcOf("../src/watch-feed.ts");
 
   console.log("A. 根治层源码锚（ensureStore 签名短路）");

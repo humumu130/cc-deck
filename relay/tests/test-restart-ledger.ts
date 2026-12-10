@@ -1,10 +1,10 @@
 // W-RESTARTDESIGN 直跑测试：restart-ledger 四场景（回灌往返/过期分层/原子写/失败重试）
 // + dispatch-queue 收编锚 + 回执闸静态锚。
 // 直跑：env -u CCR_ORG_DIR node --import tsx/esm tests/test-restart-ledger.ts
-import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readFileSync as rf, existsSync as ex } from "node:fs";
+import { readFileSync as rf } from "node:fs";
 // @ts-expect-error .ts 直引（tsx 直跑口径）
 import { saveRestartLedger, loadRestartLedger, restartLedgerTtlMs, resetRestartLedgerForTests } from "../src/restart-ledger.ts";
 // @ts-expect-error 同上
@@ -14,9 +14,6 @@ let pass = 0, fail = 0;
 function ok(cond: boolean, name: string) {
   if (cond) { pass++; console.log("  ok " + name); }
   else { fail++; console.log("  FAIL " + name); }
-}
-function assert(cond: boolean, name: string): void {
-  if (!cond) throw new Error(name);
 }
 
 console.log("== W-RESTARTDESIGN：restart-ledger 四场景 + 收编/闸锚 ==");

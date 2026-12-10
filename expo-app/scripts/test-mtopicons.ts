@@ -6,7 +6,6 @@
 //   截图归装机真验（expo RN 无本机 headless——W-PORT-B 模拟器截图缺口同口径），
 //   本套件=样式契约锁（几何数字逐项断言）。
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 let pass = 0, fail = 0;
 function assert(cond: boolean, name: string) {
@@ -64,7 +63,6 @@ async function main(): Promise<void> {
   {
     // P1 右锚：标题块 flex:1 minWidth:0（PageHead:72 同款）——W-HEAD6 删 connChip 丢的
     // marginLeft:auto 右锚机关由标题块弹性替补；＋右缘距屏右缘=padding+mR-4 四页同式
-    const titleBlock = list.slice(list.indexOf("marginRight: 8 }}") - 200, list.indexOf("marginRight: 8 }}") + 30);
     assert(list.includes("flex: 1, minWidth: 0, marginRight: 8"), "R2-P1 右锚在（标题块 flex:1 minWidth:0——右簇恒贴右缘，切页＋渲染 x 恒等式成立）");
     assert(!list.includes("flexShrink: 0, marginRight: 8"), "旧 flexShrink:0 左充形态零残留");
     // 铃铛单源：page-head BellGlyphBase 导出+ListScreen 消费+本地自绘退役

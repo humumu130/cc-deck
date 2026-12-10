@@ -216,7 +216,7 @@ try {
   rmSync(CAPTURE_SEQ, { force: true });
   writeFileSync(CAPTURE_SEQ, "https://copilot.tencent.com/login?platform=CLI&state=xy9\n");
   writeFileSync(CB_STATE, "Authentication required. Please use /login command to sign in\n");
-  const flowC = startEngineLogin(bus, "codebuddy");
+  startEngineLogin(bus, "codebuddy");
   await sleep(500);
   const cancelled = cancelEngineLogin(bus, "codebuddy");
   assert(cancelled?.state === "cancelled", "U5a cancel 同步受理：置 cancelled");

@@ -31,8 +31,6 @@ const BRANDS: Record<string, { bg: string; letter: string }> = {
   // enginemobile（t-fe213f37）：「跟随预置（自动）」图标列同构条目——品牌色底+「自」，
   auto: { bg: "#3E8E7E", letter: "自" },
 };
-const DIM_BG = "#3A4657";
-const DIM_FG = "#9AA7B8";
 
 // 统一瓦片（W-ENGICONBRAND 真品牌化）：表命中=品牌标 contain 居中（勿拉伸变形——
 // SVG viewBox 24/30/40 各异+crab PNG 191×150 宽图，一律方盒 contain 保纵横比；

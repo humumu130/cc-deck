@@ -4,7 +4,6 @@
 LOG=/Users/xdd/.cc-deck/data/delivery-tracker.log
 CCOPS=/Users/xdd/.cc-deck/bin/ccops.mjs
 BASE=6396eb4
-NOW=$(date +%s)
 echo "[$(date '+%H:%M:%S')] delivery-tracker run" >> "$LOG"
 
 for wt in /private/tmp/cc-deck-w-*; do

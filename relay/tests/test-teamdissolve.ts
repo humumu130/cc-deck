@@ -7,7 +7,7 @@
 //   E parked 路径（Watchtower 形态）：挂起组解散成功（简化解散——在途闸自然空放行）
 //   F 静态锁：orgCommand 咽喉放行+HTTP 白名单+UI 三面锚（入口/弹窗/已解散区/CSS）
 // 直跑：env -u CCR_DATA_DIR -u CCR_ORG_DIR npx tsx tests/test-teamdissolve.ts
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";

@@ -190,7 +190,7 @@ function loadExperience(dir?: string): LoadedStore {
   }
 }
 
-function corruptAndRefuse(p: string, dir: string | undefined, why: string): LoadedStore {
+function corruptAndRefuse(p: string, _dir: string | undefined, why: string): LoadedStore {
   const renamed = `${p}.corrupt-${Date.now()}`;
   try {
     renameSync(p, renamed);
@@ -745,7 +745,7 @@ export function setExperienceGcSummaryHook(fn: ((s: ExperienceGcSummary) => void
 
 /** 轮末统一收口：有动作才回调（饱和空轮不吵）；hook 异常吞掉不炸 GC（通知/广播面
  * 尽力而为，整理主路径不受连坐——对齐写失败 warn 不抛口径） */
-function notifyGcRound(ts: number, s: ExperienceGcSummary): void {
+function notifyGcRound(_ts: number, s: ExperienceGcSummary): void {
   if (!gcSummaryHook) return;
   try {
     gcSummaryHook(s);

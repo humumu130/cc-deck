@@ -10,7 +10,6 @@
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 
 const CCR_STUB = process.env.CCR_STUB_MODE;

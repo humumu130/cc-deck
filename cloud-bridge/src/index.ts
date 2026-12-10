@@ -318,7 +318,7 @@ export function startCloudServer(port: number, token: string, extraPorts: number
   });
 
   const heartbeat = setInterval(() => {
-    for (const [connId, ws] of socks) {
+    for (const [, ws] of socks) {
       const c = ws as HbWs;
       if (!c.isAlive) {
         c.miss = (c.miss ?? 0) + 1;

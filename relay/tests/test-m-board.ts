@@ -12,7 +12,7 @@
 // 隔离：CCR_ORG_DIR/CCR_DATA_DIR/CCR_STORAGE_READ_MODE=json/CCR_NO_LEADER=1 四钉
 //（test-patrol/test-dispatch 同缝），不触生产 ~/.cc-deck。
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -117,7 +117,7 @@ async function main() {
     section("\nM2a-2 patrol 板卡域两规则：");
     {
       // 推送目标会话（push 投递兜底链需要；进程 pid=活）
-      const pm1 = mgr.ensureExternal("ext-mboard-1", anchor, "patrol 目标会话");
+      mgr.ensureExternal("ext-mboard-1", anchor, "patrol 目标会话");
       mgr.setExternalCliPid("ext-mboard-1", process.pid);
       // 规则①到点卡：wakeup_at 过去 1min → 触发+消费
       upsertBoardEntry(gid, { id: "t-wake-due", text: "到点唤醒卡", status: "backlog", wakeup_at: Date.now() - 60_000 });

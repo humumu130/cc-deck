@@ -200,7 +200,7 @@ export function createSessionCommands(mgr: any) {
               : { normalized: "", effective: spawnPmMode, native_mode: null, reason: "p81_policy_off" },
           };
     },
-    COMMAND_MESSAGE(cmd: any, by: string): CommandAckPayload {
+    COMMAND_MESSAGE(cmd: any, _by: string): CommandAckPayload {
           const s = mgr.require(cmd.payload.session_id);
           if (s.state.external) {
             return { command_id: cmd.command_id, ok: false, error: "外部会话请使用 COMMAND_EXT_INPUT" };
@@ -339,7 +339,7 @@ export function createSessionCommands(mgr: any) {
           mgr.emitUpdated(s, true);
           return { command_id: cmd.command_id, ok: true };
     },
-    COMMAND_MODEL(cmd: any, by: string): CommandAckPayload {
+    COMMAND_MODEL(cmd: any, _by: string): CommandAckPayload {
           // #388 模型切换：注入 CLI 原生 /model slash 命令（托管 sendMessage / 外部 EXT_INPUT，
           // CLI 下一回合生效）；state.model 立即更新供端上显示（以 CLI 实际回报为准）
           const sid = String(cmd.payload.session_id ?? "");
@@ -371,7 +371,7 @@ export function createSessionCommands(mgr: any) {
           mgr.emitUpdated(s, true);
           return { command_id: cmd.command_id, ok: true };
     },
-    COMMAND_STOP(cmd: any, by: string): CommandAckPayload {
+    COMMAND_STOP(cmd: any, _by: string): CommandAckPayload {
           const s = mgr.requireLive(cmd.payload.session_id);
           void s.agent.stop();
           return { command_id: cmd.command_id, ok: true };
@@ -443,7 +443,7 @@ export function createSessionCommands(mgr: any) {
           }
           return { command_id: cmd.command_id, ok: true };
     },
-    COMMAND_DELETE(cmd: any, by: string): CommandAckPayload {
+    COMMAND_DELETE(cmd: any, _by: string): CommandAckPayload {
           // #265 删除幂等化（用户 1026 实锤，原话「目标不存在 = 删除已达成」）：不再
           // require() 对缺席会话抛「会话不存在」——历史回放/前端历史桶残留卡删除时
           // relay 内存早无此会话，报错只会把死卡钉死在面板。目标缺席 → 视为已删成
@@ -461,7 +461,7 @@ export function createSessionCommands(mgr: any) {
           }
           return { command_id: cmd.command_id, ok: true };
     },
-    COMMAND_RENAME(cmd: any, by: string): CommandAckPayload {
+    COMMAND_RENAME(cmd: any, _by: string): CommandAckPayload {
           const s = mgr.require(cmd.payload.session_id);
           const title = cmd.payload.title.trim().slice(0, 40);
           if (!title) return { command_id: cmd.command_id, ok: false, error: "标题不能为空" };

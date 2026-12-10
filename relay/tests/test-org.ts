@@ -413,7 +413,6 @@ console.log("ensureUserClaudeBroadcast 隔离闸（DEV-197 件①）:");
   const standinMarker = join(standin, ".claude", ".cc-deck-org-broadcast-seeded");
   mkdirSync(join(standin, ".claude"), { recursive: true });
   writeFileSync(standinMd, "用户既有内容\n", "utf-8");
-  const mtimeBefore = statSync(standinMd).mtimeMs;
   process.env.HOME = standin; // os.homedir() 读 $HOME——用户家随替身家走（真家零接触）
   process.env.CCR_DATA_DIR = dataDir;
   delete process.env.CCR_ORG_DIR;

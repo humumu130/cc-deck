@@ -19,7 +19,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, chmodSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  QUEUE_TRANSITIONS, canTransition, gateCheckBrief, enqueueItem, transitionItem, releaseOrder,
+  canTransition, gateCheckBrief, enqueueItem, transitionItem, releaseOrder,
   loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, unmetDeps, nextRunAt, type QueueItem, type EnqueueInput,
 } from "../src/plan-queue.js";
 

@@ -1,7 +1,7 @@
 import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 
 // dda6490+6fb7180 并集合并残留收口：w63（TextInput/PanResponder）与 w54（Modal）两行 import 并存致重复标识符——合一行取并集
-import { Alert, Animated, FlatList, Image, Linking, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, TextInput, useWindowDimensions, Vibration, View } from "react-native"
+import { Alert, Animated, FlatList, Image, Linking, Modal, Pressable, RefreshControl, StyleSheet, Text, TextInput, useWindowDimensions, Vibration, View } from "react-native"
 import { HEAD_BASE } from "../head-unify";
 
 import * as Clipboard from "expo-clipboard";
@@ -16,7 +16,7 @@ import { PlusMark } from "../brand";
 import { BellGlyphBase, SessionStatSub } from "./page-head";
 import { SourceSwitch } from "./source-switch";
 import { fmtLastActive, fmtTok, displaySrcName, isLiveLine, stripLiveMark } from "../fmt";
-import { setListDensity, useListDensity, setAggregate as persistAggregate, useIdleDimMin, isIdleSession, type ListDensity } from "../display-settings";
+import { useListDensity, useIdleDimMin, isIdleSession, type ListDensity } from "../display-settings";
 import { store, useRelay, type AcceptanceSummary, type SourceStatus } from "../store";
 import { artPoolGate } from "../artpool";
 import { FadeIn, useLayoutPulse } from "../motion";
@@ -24,7 +24,7 @@ import { hasActivityCapability, type ProjectGroup, type SessionState, type Sessi
 import { notifActionableOf } from "../notify-jump";
 import NotifCenterSheet, { notifPerfMark } from "./NotifCenterPage";
 import { EngineBadge, engineBadgeable } from "./TeamDetailPage";
-import { EngineIcon, hasEngineIcon } from "../engine-icon";
+import { EngineIcon } from "../engine-icon";
 import RenameModal from "./RenameModal";
 
 // 硬件返回句柄（#282）：返回键收敛为 App.tsx 顶层单订阅统一分发，抽屉/图例浮层
@@ -99,11 +99,9 @@ function srcColor(id: string): string {
 
 // 列表密度三档循环胶囊（统计行，原抽屉「列表布局」拨杆迁入）：标准→紧凑→极简→标准；
 // 存储仍走 display-settings（cc.display.listCompact 三档不动），仅入口换位置
-const DENSITY_ORDER: ListDensity[] = ["std", "compact", "minimal"];
 // 件六回归②：折叠态持久键（桌面 expandedTeams「集合=用户展开过的组」同语义——默认
 // 折叠，展开过的记键；「进行中」组默认展开记折叠态）
 const TEAM_EXPANDED_KEY = "ccdeck_team_expanded";
-const DENSITY_LABEL: Record<ListDensity, string> = { std: "标准", compact: "紧凑", minimal: "极简" };
 
 // 源分组头（信息层级重设计）：聚合多源时列表按源分区——源色竖条 + 源名 + 在线
 // 状态点 + 会话计数，下衬 hairline（对齐设置页「标记+标题+细线」的分区语言）；
@@ -142,7 +140,7 @@ const SectionHeader = memo(function SectionHeader({ label, count, collapsible, e
   onToggle?: () => void;
   teamColor?: string; // 件十：团队色竖条（有=团队收纳组）
 }) {
-  const { c } = useTheme();
+  useTheme();
   const styles = useThemeStyles(makeStyles);
   const body = (
     <View style={styles.secHead}>
@@ -259,9 +257,6 @@ export function queueFlagsOf(s: SessionState, notifActionable?: boolean): QueueF
   const acceptance = !!ltd && typeof ltd === "object";
   const notif = notifActionable === true;
   const working = st === "WORKING";
-  const act = o.activity?.activity;
-  // 可观察工作状态：活动正文或工具名在场（仅 kind/时间戳不算——在线不占行动位）
-  const observableWork = !!(act && ((typeof act.text === "string" && act.text !== "") || (typeof act.tool === "string" && act.tool !== "")));
   const needsAction = waitingDecidable || acceptance || notif;
   const reason: QueueReason = waitingDecidable ? "waiting"
     : acceptance ? "acceptance"
@@ -461,7 +456,6 @@ export function buildListProjection(p: ProjectionParams): ProjectionRow[] {
   // ③空闲档=其余，others 保序（已 recency 降序）。badge/「需要确认」前缀不动，只动序。
   const rows: ProjectionRow[] = [];
   const isActive = (x: SessionState) => x.status === "WORKING" || x.status === "WAITING" || x.status === "ERROR";
-  const recency = (x: SessionState) => x.updated_at || x.started_at || 0;
   const turnKey = (x: SessionState) => x.turn_started_at || x.updated_at || x.started_at || 0;
   const isWorking = (x: SessionState) => x.status === "WORKING";
   const active = [...pending, ...others].filter(isWorking).sort((a, b) => turnKey(b) - turnKey(a));
@@ -566,14 +560,6 @@ function SearchGlyph({ color, active }: { color: string; active: boolean }) {
   );
 }
 
-function DeskGlyph({ color }: { color: string }) {
-  return (
-    <View style={{ width: 14, height: 12, marginRight: 4 }}>
-      <View style={{ position: "absolute", left: 1.2, top: 0.8, width: 11.6, height: 8, borderRadius: 1.6, borderWidth: 1.4, borderColor: color }} />
-      <View style={{ position: "absolute", left: 5, top: 10, width: 4, height: 1.4, borderRadius: 0.7, backgroundColor: color }} />
-    </View>
-  );
-}
 
 // W-MV8A 顶栏铃铛 glyph（v3 #i-bell 同形 lucide bell 线稿——通知中心入口对齐 v3
 // appbar bell + bbadge 语言）；badge 红底白字（v3 .bbadge：需你行动计数，与底栏
@@ -732,7 +718,7 @@ function PeopleIcon({ color, size = 9 }: { color: string; size?: number }) {
 // W-MOBFUSION 件③：PM 卡团队标签 chip（桌面 team-chip 同构：accent 色条+淡染底+
 // 32% 描边胶囊；Leader 口径补双人图标+编制数）——点击语义留待团队域深链，本期纯展示
 function TeamChip({ chip }: { chip: PmTeamChip }) {
-  const { c } = useTheme();
+  useTheme();
   const styles = useThemeStyles(makeStyles);
   return (
     <View style={[styles.teamChip, { borderColor: withA(chip.accent, 0.32), backgroundColor: withA(chip.accent, 0.09) }]}>
@@ -747,48 +733,6 @@ function TeamChip({ chip }: { chip: PmTeamChip }) {
 // W-MOBFUSION 件②：团队入口卡（桌面 dock slimTeamEntryMarkup 同语言）——队首字
 // 头像+整队健康角灯（任一在跑=working 色/全闲=faint）、队名+编制/在跑计数（双人
 // 图标）、成员 mini 灯行（在岗优先 cap5+N）；点按整卡跳团队域
-function TeamEntryCard({ e, onPress }: {
-  e: { name: string; teamColor?: string; rosterN: number; running: number; minis: { status: string }[]; hidden: number };
-  onPress: () => void;
-}) {
-  const { c } = useTheme();
-  const styles = useThemeStyles(makeStyles);
-  const accent = e.teamColor || c.brandA;
-  const alive = e.running > 0;
-  const lampColor = (st: string) => (st === "WORKING" ? c.working : st === "ERROR" ? c.error : st === "WAITING" ? c.working : c.faint);
-  const letter = (e.name || "团").trim().charAt(0).toUpperCase() || "团";
-  return (
-    <Pressable
-      style={styles.teamEntry}
-      android_ripple={{ color: c.tintSoft, borderless: false }}
-      onPress={onPress}
-      accessibilityLabel={`${e.name} · ${e.rosterN} 席编制 · ${e.running} 个在跑，点按去团队域`}
-    >
-      <View style={[styles.teamEntryAva, { backgroundColor: withA(accent, 0.14) }]}>
-        <Text style={[styles.teamEntryAvaT, { color: accent }]}>{letter}</Text>
-        <View style={[styles.teamEntryLamp, { backgroundColor: alive ? c.working : c.faint, opacity: alive ? 1 : 0.55 }]} />
-      </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <View style={styles.teamEntryR1}>
-          <Text style={styles.teamEntryName} numberOfLines={1}>{e.name}</Text>
-          <View style={{ flex: 1 }} />
-          <Text style={[styles.teamEntryArrow, { color: c.faint }]}>›</Text>
-        </View>
-        <View style={styles.teamEntryR2}>
-          <PeopleIcon color={c.dim} />
-          <Text style={styles.teamEntryCount}>{e.rosterN}</Text>
-          <PeopleIcon color={alive ? c.working : c.faint} />
-          <Text style={[styles.teamEntryCount, { color: alive ? c.working : c.faint }]}>{e.running}</Text>
-          <View style={{ width: 4 }} />
-          {e.minis.map((m, i) => (
-            <View key={i} style={[styles.teamEntryMini, { backgroundColor: lampColor(m.status), opacity: m.status === "WORKING" ? 1 : 0.5 }]} />
-          ))}
-          {e.hidden > 0 ? <Text style={styles.teamEntryMore}>+{e.hidden}</Text> : null}
-        </View>
-      </View>
-    </Pressable>
-  );
-}
 
 // r3 状态 tag 胶囊已退役（W-EXPODOMAIN v2 A3-5 查漏，桌面 #164 同口径）：AvaBadge
 // 状态灯 + 待处理段置顶 + 摘要行（WAITING 前缀「需要确认 ·」）已表达状态，文字
@@ -1012,7 +956,6 @@ const SessionCard = memo(function SessionCard({
   const stalled = live === "dead";
   const betweenTurns = live === "between-turns" && s.status === "WORKING";
   const dotColor = stalled ? c.faint : standby || betweenTurns ? c.faint : bgLive ? c.working : color;
-  const deletable = (s.status === "DONE" || s.status === "ERROR") && !bgLive; // #100 后台在跑禁删（删会话会杀后台任务）
   // 空闲超时置灰：isIdleSession 单一口径（#140 起与「折叠空闲」共用，防漂移）——
   // DONE/ERROR 且静默超阈值（#121 可配置，负数 = 永不）才蒙层，刚完成的保持鲜亮；
   // #100 后台子 Agent 在跑豁免（等孩子 ≠ 死会话）
@@ -1178,7 +1121,7 @@ const SessionCard = memo(function SessionCard({
 // ./SettingsPage.tsx（设置 tab 宿主，logo 落点改切 tab）。卡片组织徽标（orgTag）
 // 仍需组名映射，projNameById 保留在本屏。
 
-export default function ListScreen({ sessions, connected, connText, onOpen, onNew, onOpenSettings, onOpenArtPool, onOpenTeam, dirFilter, onClearDirFilter, ref }: Props) {
+export default function ListScreen({ sessions, connected, onOpen, onNew, onOpenSettings, onOpenArtPool, dirFilter, onClearDirFilter, ref }: Props) {
   const { c } = useTheme();
   const { mode, toggle } = useTheme();
   const styles = useThemeStyles(makeStyles);
@@ -1188,16 +1131,7 @@ export default function ListScreen({ sessions, connected, connText, onOpen, onNe
   // #140 折叠空闲与闲置变灰联动：列表级阈值（与卡片蒙层同源），折叠判定用
   const idleDimMin = useIdleDimMin();
   // 布局循环切换（统计行胶囊）：标准→紧凑→极简→标准，点击即写回 display-settings
-  const cycleDensity = useCallback(() => {
-    const i = DENSITY_ORDER.indexOf(density);
-    setListDensity(DENSITY_ORDER[(i + 1) % DENSITY_ORDER.length]);
-  }, [density]);
   // #52 聚合胶囊开关：与设置抽屉拨杆同款双写（持久化 + store 生效）
-  const toggleAggregate = useCallback(() => {
-    const next = !snap.aggregate;
-    persistAggregate(next);
-    store.setAggregate(next);
-  }, [snap.aggregate]);
   // 件六①：长按菜单目标（null=关）；置顶/重命名/复制 ID/删除四操作贴底 sheet
   const [menuFor, setMenuFor] = useState<SessionState | null>(null);
   // 件六回归②：团队收纳组展开集（默认空=全折叠）+「进行中」组开态（默认展开）
@@ -1326,7 +1260,7 @@ export default function ListScreen({ sessions, connected, connText, onOpen, onNe
   // 顶栏品牌区副标题：当前连接的服务器名（多源场景区分不同来源）。
   // 抽屉时代「关上时重读」；抽屉退役（W-EXPOLISH 件三）后改随活动源变化重读——
   // srcMenu 切源 / 设置页改连不重挂载本页，副标题要跟着换
-  const [activeName, setActiveName] = useState("");
+  const [_activeName, setActiveName] = useState("");
   useEffect(() => {
     void Promise.all([store.loadServers(), store.activeServerId()])
       .then(([list, id]) => {
@@ -1414,23 +1348,13 @@ export default function ListScreen({ sessions, connected, connText, onOpen, onNe
   // 旧 relay legacy 缺省 = 降级「—」占位组，不逐源分组）。分组头已交代归属时
   // 逐卡源角标同步收起，避免同屏双份源标注
   const grouped = badgeOn && snap.sourceCapabilities?.activity === true;
-  // 聚合源在线数（#294 批4）：统计行「N 源聚合」与空态「online/total 源」共用
-  const onlineSrcs = snap.sources.filter((x) => x.state === "online").length;
-  // 唯一在线源（在线源=1 时列表平铺单源视图）：唯一在线源即"当前源"，顶栏副标题
   // 点名该源（「源：X」）替代「N 源聚合」概览——连接 chip 的「1/N 在线」仍交代聚合态
-  const soloOnline = onlineSrcs === 1 ? snap.sources.find((x) => x.state === "online") ?? null : null;
-  const soloName = soloOnline ? displaySrcName(soloOnline.name) : "";
 
   const counts: Record<string, number> = {};
   for (const s of sorted) { // #240：吃 leader 滤后基准集——chip 计数与卡面同口径
     counts[s.status] = (counts[s.status] ?? 0) + 1;
   }
-  // P0 加固（Fabric addViewAt 闪退）：统计 chip 从「过滤 0 值动态 map」改「定长四槽
-  // 常挂 + display 切换」——连接成功 SNAPSHOT 一帧内 0→N 个 chip 连环插入是 re-parent
   // 冲突高发面（真机+模拟器复现连上即崩循环）。槽序=STATUS_ORDER，视觉零差异
-  const statusItems = (["WORKING", "WAITING", "ERROR", "DONE"] as const)
-    .filter((k) => (counts[k] ?? 0) > 0)
-    .map((k) => ({ k, n: counts[k], color: statusColor(k, c) }));
   const artPoolOn = useMemo(() => snap.sources.some(artPoolGate), [snap.sources]);
 
   // #357 连接 chip 三态色（用户定）：已连接=绿 / 连接中·重连中=黄 / 连不上=红
@@ -1640,8 +1564,8 @@ export default function ListScreen({ sessions, connected, connText, onOpen, onNe
   const [refreshing, setRefreshing] = useState(false);
   // 顶栏设备图标源切换菜单（方案 A）：snap.sources 只含运行态摘要，connectServer
   // 需要完整落库条目（token/cloud）——开菜单时载入一次
-  const [srcMenu, setSrcMenu] = useState(false);
-  const [srvEntries, setSrvEntries] = useState<import("../store").ServerEntry[]>([]);
+  const [srcMenu, _setSrcMenu] = useState(false);
+  const [_srvEntries, setSrvEntries] = useState<import("../store").ServerEntry[]>([]);
   useEffect(() => {
     if (srcMenu) void store.loadServers().then(setSrvEntries);
   }, [srcMenu]);
@@ -1859,7 +1783,7 @@ export default function ListScreen({ sessions, connected, connText, onOpen, onNe
             </Pressable>
           ) : null
         }
-        renderItem={({ item, index: idx }) =>
+        renderItem={({ item }) =>
           item.h === "sec" ? (
             <SectionHeader
               label={item.label}

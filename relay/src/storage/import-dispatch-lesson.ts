@@ -82,13 +82,6 @@ interface DispatchLine {
   pr_state?: string; /* prchip（v11 列）：PR 状态快照（词表 org-schema PR_STATES） */
 }
 
-interface LessonEntryRaw {
-  id?: unknown;
-  text?: unknown;
-  tags?: unknown;
-  ts?: unknown;
-  source_dispatch_id?: unknown;
-}
 
 // ---------- 源观测 ----------
 interface ObservedNdjson {
@@ -311,69 +304,6 @@ function importBoardLessons(
 ): void {
   void port; void ref; void srcDir; void groupIds; void dispatchIds; void seenLessonIds; void losses;
   // 停灌：不再从板文件灌 lesson 表（空投影即退役终态）
-}
-function retiredImportBoardLessons(
-  port: StoragePort,
-  ref: BoardFileRef,
-  srcDir: string,
-  groupIds: Set<string>,
-  dispatchIds: Set<string>,
-  seenLessonIds: Set<string>,
-  losses: PendingLoss[],
-): void {
-  const excerptBase = JSON.stringify({ gid: ref.gid }).slice(0, 200);
-  if (ref.doc === null) {
-    losses.push({ sourcePath: srcDir, lineNo: 1, reason: "bad-json", excerpt: excerptBase });
-    return;
-  }
-  if (!Array.isArray(ref.doc.lessons)) {
-    // 读侧对非数组静默忽略（projects.ts:397）；导入面留痕：整板账一条，0 行
-    losses.push({ sourcePath: srcDir, lineNo: 1, reason: "bad-field", excerpt: excerptBase });
-    return;
-  }
-  const lessons = ref.doc.lessons as LessonEntryRaw[];
-  for (let i = 0; i < lessons.length; i++) {
-    const lineNo = i + 1; // lessons 数组序=行号（板文件无物理行概念，数组内序即时间序）
-    const l = lessons[i]!;
-    const excerpt = JSON.stringify({ gid: ref.gid, lesson: l }).slice(0, 200);
-    if (typeof l !== "object" || l === null) {
-      losses.push({ sourcePath: srcDir, lineNo, reason: "missing-field", excerpt });
-      continue;
-    }
-    if (typeof l.id !== "string" || !l.id || typeof l.text !== "string" || !l.text.trim()
-      || typeof l.ts !== "number" || !Number.isFinite(l.ts)) {
-      losses.push({ sourcePath: srcDir, lineNo, reason: "missing-field", excerpt });
-      continue;
-    }
-    if (seenLessonIds.has(l.id)) {
-      losses.push({ sourcePath: srcDir, lineNo, reason: "duplicate-id", excerpt }); // 文件序=时间序，保首行
-      continue;
-    }
-    seenLessonIds.add(l.id);
-    // tags 洗刷同 addLesson（projects.ts:587）：滤非串/空串+去重；非数组→bad-field+落 []
-    let tags: string[] = [];
-    if (Array.isArray(l.tags)) {
-      tags = [...new Set(l.tags.filter((t): t is string => typeof t === "string" && t.trim() !== ""))];
-    } else if (l.tags !== undefined) {
-      losses.push({ sourcePath: srcDir, lineNo, reason: "bad-field", excerpt });
-    }
-    // 组归因：gid 悬空（组未导入/被拒入）→NULL+dangling-ref，照导文本
-    const groupId = groupIds.has(ref.gid) ? ref.gid : null;
-    if (groupId === null) {
-      losses.push({ sourcePath: srcDir, lineNo, reason: "dangling-ref", excerpt });
-    }
-    // dispatch 归因：非空悬空→NULL+dangling-ref；空/缺→NULL 不落账
-    const sdi = typeof l.source_dispatch_id === "string" ? l.source_dispatch_id : "";
-    const sourceDispatchId = sdi === "" ? null : (dispatchIds.has(sdi) ? sdi : null);
-    if (sdi !== "" && sourceDispatchId === null) {
-      losses.push({ sourcePath: srcDir, lineNo, reason: "dangling-ref", excerpt });
-    }
-    port.exec(
-      `INSERT INTO lesson (id, group_id, task_id, text, tags_json, source_dispatch_id, created_at)
-       VALUES (?, ?, NULL, ?, ?, ?, ?)`,
-      [l.id, groupId, l.text, JSON.stringify(tags), sourceDispatchId, l.ts],
-    );
-  }
 }
 
 // ---------- 主入口 ----------

@@ -19,7 +19,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { startCloudServer } from "../../cloud-bridge/src/index.js";
 import { EventBus } from "../src/event-bus.js";
@@ -32,7 +31,6 @@ import { createPairingCodes } from "../src/pairing.js";
 import { devId, generateKeyPair, seal, unseal, type SealedBox } from "../src/e2e.js";
 import {
   addLesson,
-  listGroups,
   loadBoard,
   moveBoardEntry,
   removeBoardEntry,
@@ -44,7 +42,7 @@ import {
   type ProjectBoard,
   type ProjectGroup,
 } from "../src/projects.js";
-import type { BoardUpdatedPayload, Command, Envelope, ProjectsUpdatedPayload } from "../src/types.js";
+import type { BoardUpdatedPayload, Envelope, ProjectsUpdatedPayload } from "../src/types.js";
 
 const root = mkdtempSync(join(tmpdir(), "cc-deck-m13-delta-"));
 let pass = 0;
@@ -85,7 +83,7 @@ function applyProjectsFrame(anchor: ProjectGroup[] | undefined, p: ProjectsUpdat
   for (const g of p.delta.upserts) next.set(g.id, g); // 按 id 整条替换
   return [...next.values()];
 }
-function applyBoardFrame(prev: ProjectBoard | undefined, gid: string, p: BoardUpdatedPayload): ProjectBoard | undefined {
+function applyBoardFrame(prev: ProjectBoard | undefined, _gid: string, p: BoardUpdatedPayload): ProjectBoard | undefined {
   if (!p.delta) return p.board; // 覆盖式帧：同时完成锚定
   if (prev === undefined) return undefined; // 未锚定 → 跳帧（禁止空板起底；端上丢弃+COMMAND_PROJECT_DETAIL 重拉）
   const base: ProjectBoard = prev;

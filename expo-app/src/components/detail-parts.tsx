@@ -3,7 +3,7 @@
 // StatRow/WaitCard 等）依赖 DetailScreen 私有样式工厂——深纠缠留原文件（见回执清单）。
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Clipboard from "expo-clipboard";
-import { StyleSheet, Text, type StyleProp, type TextStyle } from "react-native";
+import { Text, type StyleProp, type TextStyle } from "react-native";
 import { useThemeStyles } from "../theme-context";
 import { useProcessFont } from "../display-settings";
 import { MdText } from "../md";

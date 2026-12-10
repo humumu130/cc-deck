@@ -12,7 +12,6 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { acquireWorktreeLock, scanClearWorktreeLocks, writeWorktreeLock, readWorktreeLock } from "../src/dispatch-lock.js";
 import { readFileSync as rfSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 const srcOf = (p: string): string => rfSync(new URL(p, import.meta.url), "utf-8");
 import { inspectWorktree, quarantineWorktree, sweepStaleWorktrees, readGcAudit, worktreeDirty, healPrunableWorktrees } from "../src/worktree-gc.js";
 

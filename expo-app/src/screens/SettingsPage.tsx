@@ -48,7 +48,7 @@ import { ExpLibraryModal } from "./OrgZone";
 import { PageHead, useBellBadge } from "./page-head";
 import { SourceSwitch } from "./source-switch";
 import { setListDensity, useListDensity, type ListDensity } from "../display-settings";
-import { connStateNote, connStateTone, pairErrNote, peerKindLabel, peerRelTime } from "../protocol";
+import { connStateNote, connStateTone, peerKindLabel, peerRelTime } from "../protocol";
 import { PERM_CAP_STATE_LABEL, permissionModesText, permissionSummariesOf, type PermCapState } from "../permission";
 import { fgSupported } from "../notify";
 import KeepAliveCard from "../KeepAliveCard";
@@ -85,15 +85,6 @@ const CHANNEL_TAG: string | null = /snap/i.test(VER_SUFFIX)
 // #313 反馈入口：关于弹窗「✎ 反馈」跳 GitHub Issues
 const FEEDBACK_URL = "https://github.com/humumu130/cc-deck/issues";
 
-// 连接状态卡副行的源状态文案（store connState → 中文）
-const SRC_STATE_TEXT: Record<SourceStatus["state"], string> = {
-  idle: "未连接",
-  connecting: "连接中",
-  online: "在线",
-  reconnecting: "重连中",
-  offline: "已断开",
-  unpaired: "未配对",
-};
 
 const FONT_OPTS: { k: ProcessFont; label: string }[] = [
   { k: "normal", label: "标准" },
@@ -124,7 +115,7 @@ function Lever<T extends string>({ options, value, onChange }: {
   value: T;
   onChange: (v: T) => void;
 }) {
-  const { c } = useTheme();
+  useTheme();
   const d = useThemeStyles(makeStyles);
   const idx = Math.max(0, options.findIndex((o) => o.k === value));
   // #37 同行化后拨杆整体缩小：174→118 宽、34→24 高（与「过程消息」标题同一行，
@@ -161,8 +152,6 @@ const ICON_PHONE = "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 
 const ICON_BOOK = "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"; // 书本（W-EXPOLISH 件五 经验库入口）
 // W-MSETSIG 重设计增补图标（连接管理/规则/权限组）
 const ICON_QR = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.5v2.5H14zM17.5 14H20v2.5h-2.5zM14 17.5h2.5V20H14zM17.5 17.5H20V20h-2.5z"; // 二维码（网页端配对）
-const ICON_SHIELD = "M12 3l7 3v5c0 4.6-3 7.7-7 9.2C8 18.7 5 15.6 5 11V6z"; // 盾（记住的规则）
-const ICON_LOCK = "M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z"; // 锁（权限）
 const ICON_PENCIL = "M17 3l4 4L8 20l-5 1 1-5z"; // 铅笔（反馈，PencilIcon 同语义线稿）
 // W-MSET3 ⑤ 字符图标退役：?/▾▸/ⓘ/＋/↻ 换 stroke 线图标（与 IconTile 同语言）
 const ICON_HELP = "M9.4 9.1a2.7 2.7 0 1 1 4 2.4c-.85.44-1.4 1-1.4 2M12 16.9h.01"; // 问号（图例入口）
@@ -480,15 +469,6 @@ function SettingsPageBase({
     );
   };
   const snap = useRelay();
-  // #17 第二批 雇员独立家 ⓘ 弹窗（渲染闭包 snap 即最新——抽屉随 emit 重渲）：
-  // 语义 + 两条边界（只影响新会话 / 新装默认开）+ env 锁定附注
-  const empHomeHelp = () => {
-    Alert.alert(
-      "雇员独立家",
-      "开启后，系统拉起的雇员（自动干活的会话）使用独立目录保存配置与任务，不再读写你本机的 Claude 目录；关闭则共用。\n\n· 改动只影响之后新建的会话，已有会话保持原处\n· 新装默认开启，升级前已部署的默认关闭"
-        + (snap.empHome?.source === "env" ? "\n· 本台服务器由部署环境锁定，开关不可更改" : ""),
-    );
-  };
   const [servers, setServers] = useState<ServerEntry[]>([]);
   rebuildSrvColors(servers.map((s) => s.id));
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -1337,7 +1317,7 @@ function ConnLegendModal({ visible, onClose }: { visible: boolean; onClose: () =
 // peersRev 变化（任一端配对/踢出经 PAIRED_DEVICE 广播）自动重拉，双端即时收敛。
 // 旧 relay / 云桥未启用：relay 回 ok:false「云桥未启用」→ err 行如实显示
 function DevicesModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const { c } = useTheme();
+  useTheme();
   const m = useThemeStyles(makeStyles);
   const snap = useRelay();
   // 发命令的前提是源在线（离线源 send 直接拒绝）——候选源只列在线源

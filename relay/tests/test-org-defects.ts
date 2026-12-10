@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { readDispatchLog } from "../src/org.js";
-import { addMember, createGroup, findGroup, loadBoard, upsertBoardEntry } from "../src/projects.js";
+import { addMember, findGroup, loadBoard, upsertBoardEntry } from "../src/projects.js";
 import { recordRoutingResult } from "../src/routing.js";
 import { acquireWorktreeLock, claimWorktreeLock, clearWorktreeLock, scanClearWorktreeLocks, worktreeHeldByOther, writeWorktreeLock } from "../src/dispatch-lock.js";
 import type { RelayConfig } from "../src/config.js";

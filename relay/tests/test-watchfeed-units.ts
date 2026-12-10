@@ -31,7 +31,6 @@ const WD = "wd-ext-01";
 writeFileSync(join(ORG, "projects.json"), JSON.stringify({ groups: [
   { id: "pg-wf", name: "喂料单测组", status: "active", tier: "轻立项", anchor_dir: "/tmp/wf", headcount: [{ session_id: WD, role: "watchdog" }], single_card: false, created_at: Date.now(), updated_at: Date.now() },
 ], trust_light: null }));
-const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const mkSection = (name: string) => {
   const dir = join(ROOT, name);

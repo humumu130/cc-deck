@@ -26,7 +26,7 @@ import { createSqlitePort } from "../src/storage/sqlite.js";
 import { runMigrations } from "../src/storage/migrator.js";
 import { migrations } from "../src/storage/schema.js";
 import {
-  BOARD_ENTRY_STATUSES, convergeBoardsWithDispatchLog, loadBoard, loadBoardFile,
+  BOARD_ENTRY_STATUSES, convergeBoardsWithDispatchLog, loadBoard, 
   moveBoardEntry, upsertBoardEntry, type BoardEntry,
 } from "../src/projects.js";
 import { boardMirrorTodos } from "../src/board-mirror.js";

@@ -64,7 +64,6 @@ for (const [name, sql] of Object.entries(EXPECTED_INDEX_SQL)) {
   const row = port.query<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type='index' AND name = ?", [name])[0];
   assert((row?.sql ?? "").replace(/\s+/g, " ").trim() === sql, `索引 ${name} 定义（列序/部分 WHERE）与冻结件一致`);
 }
-const gmCols = port.query<{ name: string }>('PRAGMA table_info("group")').map((r) => r.name);
 const gmmCols = port.query<{ name: string }>("PRAGMA table_info(group_member)").map((r) => r.name);
 assert(gmmCols.includes("command_role") && gmmCols.includes("task_participation"), "group_member 组内角色覆盖列在（command_role/task_participation，可空=回落 member 定义）");
 

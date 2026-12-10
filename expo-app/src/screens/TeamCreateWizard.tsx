@@ -12,7 +12,6 @@ import { useTheme, useThemeStyles } from "../theme-context";
 import { withA, type ThemeColors } from "../theme";
 import { store, useRelay } from "../store";
 import {
-  ackTapGuard,
   ackVerdict,
   cmdCapBlocked,
   cmdCapRemember,

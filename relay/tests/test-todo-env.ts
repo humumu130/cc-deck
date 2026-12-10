@@ -1,6 +1,6 @@
 // todo-tools-env 单测：CLAUDE_CONFIG_DIR 指临时目录，六个用例覆盖补写全语义。
 // 运行：npm run test:todo-env（tsx tests/test-todo-env.ts）
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 

@@ -121,7 +121,7 @@ function sessionIdFromFile(filePath: string): string {
   return id || stem || basename(filePath);
 }
 
-function initialProfile(spec: EngineScanSpec, filePath: string): EngineRolloutProfile {
+function initialProfile(_spec: EngineScanSpec, filePath: string): EngineRolloutProfile {
   return {
     filePath,
     sessionId: sessionIdFromFile(filePath),

@@ -13,7 +13,6 @@
 //   R9 purge 后无卡名单稳定（名单=档案判定，卡片删除断链）
 // 直跑：cd relay && npm run test:retired-sessions
 import { mkdirSync, rmSync } from "node:fs";
-import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EventBus } from "../src/event-bus.js";
 type Envelope = { type: string; payload?: unknown };

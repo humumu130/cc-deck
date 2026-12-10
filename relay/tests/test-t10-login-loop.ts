@@ -42,7 +42,6 @@ process.env.CCR_AUTH_WATCH_MAX_MS = "400";
 // ---------- 假 tmux（capture 序列驱动） ----------
 const STATE = join(T, "tmux-state");
 const CAPTURE_SEQ = join(T, "capture-seq.txt");
-const KEYS_LOG = join(STATE, "keys.log");
 const tmuxFake = join(T, "tmux-fake");
 writeFileSync(tmuxFake, [
   "#!/bin/sh",
@@ -142,7 +141,6 @@ try {
       && typeof (f.payload as { url?: string } | undefined)?.url === "string"
       && String((f.payload as { url?: string }).url).startsWith("https://copilot.tencent.com/login?")), 4_000);
   assert(urlArrived, "L2a AUTH_REQUIRED 帧带授权 URL（trust 步自动发送后面板打印）");
-  const urlFrames = frames.filter((f) => f.type === "AUTH_REQUIRED" && typeof (f.payload as { url?: string })?.url === "string");
   const statusMid = engineLoginStatus("codebuddy");
   assert(statusMid !== null && (statusMid.state === "pending" || statusMid.state === "starting"),
     "L2b 流程存活（pending=等扫码）", JSON.stringify(statusMid)?.slice(0, 80));

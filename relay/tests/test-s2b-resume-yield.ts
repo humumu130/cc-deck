@@ -21,7 +21,6 @@ import { SessionManager } from "../src/session-manager.js";
 import { CloudClient, REPLAY_SYNC_MAX, REPLAY_YIELD_EVERY } from "../src/cloud-client.js";
 import { loadOrCreateIdentity } from "../src/cloud-identity.js";
 import { devId, generateKeyPair, seal, unseal, type SealedBox } from "../src/e2e.js";
-import type { Envelope } from "../src/types.js";
 
 let failures = 0;
 function assert(cond: boolean, msg: string): void {

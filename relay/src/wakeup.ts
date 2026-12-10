@@ -1155,7 +1155,7 @@ export const EXPECT_RULE_CREATED_BY = "v8-expectation";
 export function expectationArmParams(
   taskRef: string,
   opts: { dispatchId: string; workerSid: string; title?: string; baseMs?: number; minMs?: number; gid?: string },
-  now: number = Date.now(),
+  _now: number = Date.now(),
 ): ArmWakeupInput {
   const baseMs = opts.baseMs ?? envMs("CCR_EXPECT_BASE_MS", 90 * 60_000); // 预计工期：缺省 90min（worker 批常态）。P3-4：显式 0 按意图=零预计窗（立即兜底）
   const minMs = opts.minMs ?? envMs("CCR_EXPECT_MIN_MS", 5 * 60_000); // 最小工期：缺省 5min（防创建即满足）。P3-4：显式 0 按意图=无自反防护窗

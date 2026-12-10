@@ -60,7 +60,7 @@ function makeStyles(c: ThemeColors) {
 }
 
 export default function EngineLoginModal() {
-  const { c } = useTheme();
+  useTheme();
   const m = useThemeStyles(makeStyles);
   const snap = useRelay();
   const flow = snap.authFlow;

@@ -1974,7 +1974,7 @@ await wait(150);
   // die = 10ms 后流关闭（恢复失败路径）
   let initMode: "init" | "noinit" | "die" = "init";
   const created: { prompt: string | undefined; resume?: string; cb: AgentCallbacks }[] = [];
-  const makeFakeFactory = () => (cwd: string, model: string, cb: AgentCallbacks, prompt: string | undefined, opts?: { resume?: string }): AgentLike => {
+  const makeFakeFactory = () => (_cwd: string, model: string, cb: AgentCallbacks, prompt: string | undefined, opts?: { resume?: string }): AgentLike => {
     const rec = { prompt, resume: opts?.resume, cb };
     created.push(rec);
     const mode = initMode;
@@ -2235,8 +2235,6 @@ await wait(150);
   const sid = extId("cli-12");
   const PID = "999003";
   const enters111 = () => fakeLog().filter((a) => a[0] === PID && a[1] === "").length;
-  const sysLogFrom = (kw: string, since: number) =>
-    events.slice(since).some((e) => e.type === "SESSION_LOG" && (e.payload as { kind?: string }).kind === "system" && String((e.payload as { text: string }).text).includes(kw));
   await hook({ event: "UserPromptSubmit", prompt: "验证回合111", session_id: "cli-12", cli_pid: 999003, transcript_path: T });
   // 快时钟：验证 600ms 一轮
   process.env.CCR_VERIFY_MS = "600";
@@ -2885,7 +2883,7 @@ await wait(150);
   host189.unref();
   const kills189: number[] = [];
   const recs189: { a: AgentLike; cb: AgentCallbacks; sent: string[]; prompt?: string }[] = [];
-  mgr.setAgentFactory((cwd, model, cb, prompt, opts) => {
+  mgr.setAgentFactory((_cwd, model, cb, prompt, opts) => {
     fac189++;
     const sent: string[] = [];
     const rec: { a: AgentLike; cb: AgentCallbacks; sent: string[]; prompt?: string } = { a: null as unknown as AgentLike, cb, sent, prompt };

@@ -1,7 +1,6 @@
 // 只读测量（W-CLOUD①）：生产 events.ndjson 重放 → 云端 SNAPSHOT 载荷实际字节。
 // 假设检验：重启后手机 hello(last_seq=0) → 全量 SNAPSHOT 超 CF 桥单帧限被丢 →
 // 手机收不到 → 反复裸 hello 循环（relay-service.log 实锤 last_seq=0 连环）
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadEvents, compactEvents, reduceHistory } from "../src/history.js";

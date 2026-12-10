@@ -27,7 +27,7 @@ process.env.CCR_NO_TITLE_GEN = "1";
 delete process.env.CCR_CWD;
 
 const { appendSubagentRow, readSubagentRowsRaw, readSubagentLedger, countRunningSubagents, scanOrphanSubagents, markPendingDispose, shouldLessonBackfill, subagentLogPath } = await import("../src/subagent-ledger.js");
-const { createGroup, decideConfirm, setGroupStatus, loadBoard } = await import("../src/projects.js");
+const { loadBoard } = await import("../src/projects.js");
 const { SessionManager } = await import("../src/session-manager.js");
 const { EventBus } = await import("../src/event-bus.js");
 

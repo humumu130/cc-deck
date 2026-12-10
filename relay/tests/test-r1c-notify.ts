@@ -257,7 +257,6 @@ async function main() {
     console.log("N10 P1-1 org-confirm 五入口产生源");
     const orgConfirmCount = () => findKind("org-confirm").length;
     const beforeN10 = orgConfirmCount();
-    const framesBeforeN10 = frames.length;
     // 出口①旧 orgAction 漏斗 project-create（R1c 只接了 orgCommand create，此路径
     // 此前只在 confirms.json 落单、通知面漏项——hook 挂 projects.addConfirm 单咽喉）
     const r10a = mgr.orgAction("project-create", {

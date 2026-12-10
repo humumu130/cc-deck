@@ -1227,17 +1227,16 @@ async fn node_install(app: tauri::AppHandle) -> Result<Value, String> {
         };
         emit("downloading", "下载 Node 官方包（约 30MB）…".into());
         let result = node_dist_download(&home)
-            .and_then(|bin| {
+            .map(|bin| {
                 emit("spawning", format!("已装到 {}——拉起内置 relay…", bin.display()));
                 // 无需重启：直接走既有 spawn（找包序 app-data 优先自动命中）
                 let handle = app2.app_handle();
-                if let Err(e) = spawn_embedded_relay(&handle) {
+                if let Err(e) = spawn_embedded_relay(handle) {
                     // relay 已被别方占用等非致命态：安装本身成功，relay 状态照常查询
                     emit("done", format!("Node 已就绪（relay：{e}）"));
                 } else {
                     emit("done", "Node 已就绪，内置 relay 已启动".into());
                 }
-                Ok(())
             });
         if let Err(e) = result {
             emit("error", e);
@@ -2070,7 +2069,7 @@ fn main() {
                                 format!("内置 relay 启动后即退出（#36 修：以下为日志尾——真实死因以本段为准，旧「Node 过旧」提示仅作历史参考）：\n{}", {
                         use std::fs;
                         fs::read_to_string(std::path::Path::new(&std::env::var("USERPROFILE").unwrap_or_else(|_| std::env::var("HOME").unwrap_or_default())).join(".cc-deck").join("data").join("embedded-relay.log")).unwrap_or_default().chars().rev().take(300).collect::<String>().chars().rev().collect::<String>()
-                    }).into(),
+                    }),
                             );
                         }
                     }

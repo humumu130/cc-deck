@@ -282,7 +282,7 @@ try {
 
     // ---------- O8 段⑥收单回写闭环：saveResult 全过→settle→归因卡终态 done（M12-7） ----------
     console.log("O8 收单回写闭环");
-    const passRows = (sheet?.rows ?? []).map((r, i) => ({ i, verdict: "pass" as const, note: "" }));
+    const passRows = (sheet?.rows ?? []).map((_r, i) => ({ i, verdict: "pass" as const, note: "" }));
     const saveErr = saveResult(sheetId, { rows: passRows }, "m1-orchestration");
     assert(saveErr === null, "O8① 收单提交落 history（saveResult=LAN POST /api/acceptance 处理段同函数）");
     const settle = mgr2.settleAcceptanceResult(sheetId); // 重启后的实例跑归因回写（断线不丢能力的续段证明）

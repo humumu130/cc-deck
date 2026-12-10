@@ -18,7 +18,7 @@ import { HEAD_BASE } from "../head-unify";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme, useThemeStyles } from "../theme-context";
 import { FadeIn, useLayoutPulse } from "../motion";
-import { ENGINE_ACCENT, statusColor, withA, type ThemeColors } from "../theme";
+import { statusColor, withA, type ThemeColors } from "../theme";
 import { displaySrcName, fmtLastActive } from "../fmt";
 import {
   type BoardEntry,

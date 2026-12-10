@@ -26,17 +26,6 @@ function ok(cond: boolean, name: string) {
   if (cond) { pass++; console.log("  ok " + name); }
   else { fail++; console.log("  FAIL " + name); }
 }
-function blockFrom(needle: string, zone: string): string {
-  const i = zone.indexOf(needle);
-  if (i < 0) return "";
-  const j = zone.indexOf("{", i);
-  let depth = 0;
-  for (let k = j; k < zone.length; k++) {
-    if (zone[k] === "{") depth++;
-    else if (zone[k] === "}") { depth--; if (depth === 0) return zone.slice(i, k + 1); }
-  }
-  return "";
-}
 
 console.log("#282 渲染层定向更新——reconcileKeyed 行为级 + 四热区接线");
 

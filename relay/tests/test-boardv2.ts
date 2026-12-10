@@ -13,13 +13,13 @@
 // 形态=test-dispatch 族同款（自包含 tsx + pass/fail 计数 + 假 agent 工厂，不拉真 CLI）。
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";
 import { appendDispatch, readDispatchLog, readDispatchLogRaw, hasDispatchEvent } from "../src/org.js";
-import { DISPATCH_EVENTS, applyOrgChange } from "../src/org-schema.js";
+import { DISPATCH_EVENTS } from "../src/org-schema.js";
 import { projectBoard, clearBoardProjectionCache } from "../src/board-projection.js";
 import { buildWorkerBoardHooks } from "../src/agent-adapter.js";
 import { loadBoard, upsertBoardEntry } from "../src/projects.js";
@@ -80,11 +80,6 @@ const makeFakeFactory = (created: SpawnRec[]) =>
     return a;
   };
 
-function rawRows(org: string): Array<Record<string, unknown>> {
-  const p = join(org, "dispatch-log.ndjson");
-  if (!existsSync(p)) return [];
-  return readFileSync(p, "utf-8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
-}
 
 async function main() {
   const ORG = mkdtempSync(join(tmpdir(), "ccr-org-boardv2-"));

@@ -5,8 +5,6 @@
 //     在白名单修活后于 Tauri 下可达——病灶闭环：坏版 Tauri 无 ccDeck.probeLocal
 //     恒走裸 fetch→白名单三不中→404 死循环）
 import { readFileSync } from "node:fs";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -28,8 +26,6 @@ async function main(): Promise<void> {
     const hits = wss.split('"tauri.localhost"').length - 1;
     assert(hits >= 3, `三点全落（hostTrusted/hostOk×2 实测 ${hits} 处字面）`);
     assert(wss.includes("非任意 *.localhost 通配"), "裁决注释在档（显式不放开子域通配——*.localhost 公共后缀表外可被本地 DNS 劫持者注册形似名）");
-    const liAt = wss.indexOf('if (req.method === "GET" && url.pathname === "/local-info")');
-    const segA = wss.slice(liAt, liAt + 1200);
     const i = wss.indexOf('if (req.method === "GET" && url.pathname === "/local-info")');
     const seg = wss.slice(i, i + 1800);
     assert(seg.includes('"tauri.localhost"'), "/local-info hostTrusted 收口（病灶主锚——404 死循环点位）");

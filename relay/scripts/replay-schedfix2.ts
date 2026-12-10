@@ -41,7 +41,7 @@ type FakeAgent = AgentLike & { sent: SentRec[]; childPid?: number };
 type SpawnRec = { prompt: string | undefined; cb: AgentCallbacks; agent: FakeAgent; resume?: string; configHome?: string; permissionMode?: string };
 let autoTurn = true;
 const makeFakeFactory = (created: SpawnRec[]) =>
-  (cwd: string, model: string, cb: AgentCallbacks, prompt: string | undefined, opts?: { permissionMode?: string; resume?: string; configHome?: string }): AgentLike => {
+  (_cwd: string, model: string, cb: AgentCallbacks, prompt: string | undefined, opts?: { permissionMode?: string; resume?: string; configHome?: string }): AgentLike => {
     const a: FakeAgent = {
       id: randomUUID(),
       startedAt: Date.now(),

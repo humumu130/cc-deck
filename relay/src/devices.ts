@@ -8,7 +8,7 @@
 //   - SNAPSHOT.relay_devices 下发（设置页「客户端」模块渲染源；旧端无字段零影响）
 // 台账是「连接观测」不是「配对身份」（配对身份=token 体系，互不越界）：设备被顶号/
 // 换网络不影响身份语义，这里只回答「最近有哪些端连过这台 relay」。
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { atomicWriteJson } from "./fs-safe.js";
@@ -39,7 +39,7 @@ function readDevices(dataDir: string): RelayDevice[] {
 }
 
 /** UA 族分类（粗粒度自愿口径——无端上身份时的最大似然；dev_name 在场优先取用） */
-export function classifyDevice(ua: string, devName?: string): { kind: RelayDevice["kind"]; label: string } {
+export function classifyDevice(ua: string, _devName?: string): { kind: RelayDevice["kind"]; label: string } {
   const u = String(ua || "").toLowerCase();
   if (/okhttp|dart|flutter|expo|cc-deck-mobile/.test(u)) return { kind: "phone", label: "手机 App" };
   if (/tauri|ccdeck\//.test(u)) return { kind: "desktop", label: "桌面 App" };

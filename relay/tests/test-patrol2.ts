@@ -2,8 +2,7 @@
 // pending/cbc-update-prefetch 水位清理。直跑：cd relay && env -u CCR_ORG_DIR node --import tsx/esm tests/test-patrol2.ts
 // 范式：test-session-slim 同款直跑锚（静态结构+纯逻辑段，模块内私有方法不可直调——
 // 行为面经 PatrolOptions 注入验证不可行处用源码锚定+数据函数单测折衷，登记回执遗留）。
-import { readFileSync, existsSync, readdirSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 let pass = 0, fail = 0;

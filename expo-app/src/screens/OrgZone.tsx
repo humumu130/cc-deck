@@ -55,7 +55,6 @@ export const BOARD_LANES: readonly [string, string][] = [
   ["done", "完成"],
 ];
 // chips 排序：待确认 → 在办 → 已挂起（同 web 端 org zone 顺序契约）
-const ORG_ST_ORD: Record<string, number> = { pending: 0, active: 1, parked: 2 };
 // 目录归一（桌面 normDir 口径：\ → / 、尾斜杠剥除——项目轴/锚点匹配/未立项分桶共用一把尺）
 export function normDir(v: string | undefined | null): string {
   return String(v || "").replace(/[\\/]/g, "/").replace(/\/+$/, "");

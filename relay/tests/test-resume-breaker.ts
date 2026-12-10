@@ -132,7 +132,7 @@ const waitCond = async (cond: () => boolean, ms = 4000): Promise<boolean> => {
 
 // ---------- 场景 B：onInit 成功才复位（手动重试不清，成功才清） ----------
 {
-  const { mgr, attempts, behaviors } = makeManager();
+  const { mgr, behaviors } = makeManager();
   mgr.adopt(new Map([mk("m1", "leadfix-b1")]));
   mgr.autoReviveManaged();
   mgr.autoReviveManaged();

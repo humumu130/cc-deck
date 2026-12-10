@@ -2,7 +2,7 @@
 // 专项断言：①tmp+rename 原子写（无残留 tmp）②journal 追加（先于主写/滚动/失败不阻断）
 // ③坏 JSON 只读闸 + journal 回放自动重建 + 人工修复自动解除 ④org.json 原子写。
 // 直跑：cd relay && env -u CCR_ORG_DIR node --import tsx/esm tests/test-t0-fs-safe.ts
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { atomicWriteJson, appendJournal, lastGoodJournalSnapshot } from "../src/fs-safe.js";

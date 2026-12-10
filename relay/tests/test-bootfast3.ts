@@ -33,7 +33,7 @@ async function main(): Promise<void> {
 
   console.log("B. 行为：写面推进后 orgRescanPending 不触发（联动全清根除）");
   {
-    const { ensureStoreQuiet, resolveDirs, importAllForShadow } = await import("../src/storage/read-mode.js");
+    const { resolveDirs, importAllForShadow } = await import("../src/storage/read-mode.js");
     const { advanceOrgSourceCheckpoint } = await import("../src/storage/read-mode.js");
     const { createSqlitePort } = await import("../src/storage/sqlite.js");
     const { runMigrations } = await import("../src/storage/migrator.js");

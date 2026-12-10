@@ -8,7 +8,7 @@ import { EventBus } from "../src/event-bus.js";
 import { Bridge } from "../src/bridge.js";
 import { SessionManager } from "../src/session-manager.js";
 import { loadConfig } from "../src/config.js";
-import { ENGINE_SCAN_SPECS, RolloutScanner, engineProcesses, specOf, type EngineProcessInfo } from "../src/engine-rollouts.js";
+import { ENGINE_SCAN_SPECS, engineProcesses, specOf, type EngineProcessInfo } from "../src/engine-rollouts.js";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {

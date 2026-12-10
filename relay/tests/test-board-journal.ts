@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createGroup, upsertBoardEntry, moveBoardEntry, removeBoardEntry, setGroupStatus } from "../src/projects.js";
+import { upsertBoardEntry, moveBoardEntry, removeBoardEntry, setGroupStatus } from "../src/projects.js";
 
 let pass = 0, fail = 0;
 function assert(cond: unknown, name: string, detail = "") {

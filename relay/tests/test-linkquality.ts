@@ -17,7 +17,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendLinkEvent, linkSummary, linkPhoneSummary, linkLogPath, ingestLinkEvents, readLinkEvents, type LinkEventRow } from "../src/link-quality.js";
+import { appendLinkEvent, linkSummary, linkPhoneSummary, linkLogPath, ingestLinkEvents, readLinkEvents } from "../src/link-quality.js";
 import { WebSocket } from "ws";
 import { EventBus } from "../src/event-bus.js";
 import { SessionManager } from "../src/session-manager.js";

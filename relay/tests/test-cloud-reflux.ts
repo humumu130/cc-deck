@@ -6,8 +6,7 @@
 //   C. SessionManager.cloudRefluxHealth 面板集成：告警落账（kind=system、body 带
 //      对症建议）→ 恢复 resolve 同期账（resolved_at 填上、面板可见性=notificationsList）
 // 隔离：CCR_DATA_DIR 指临时目录（SessionManager 构造/journal 不碰生产数据）。
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 

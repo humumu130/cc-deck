@@ -5,7 +5,7 @@
 // S4 autoReviveManaged 陈年待办聚合「需确认」通知（fresh 拉/stale 不拉+通知）
 // 隔离：CCR_ORG_DIR/CCR_CONFIG_FILE/CCR_STORAGE_READ_MODE/CCR_PROJECTS_ROOT/
 // CCR_SESSIONS_ROOT/CCR_CODEX_SESSIONS_ROOT 六钉 + HOME 防外溢，绝不触生产 ~/.cc-deck。
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, utimesSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "../src/session-manager.js";
@@ -110,7 +110,7 @@ section("\nS2 adoptEngineProfiles 真链（伪造 codex rollout 三样本）");
   mk("rollout-old.jsonl", new Date(now - 6 * DAY).toISOString(), "old2222222222", "/Users/x/real/proj", 6 * DAY);
   mk("rollout-sbx.jsonl", new Date(now - 600_000).toISOString(), "sbx3333333333", "/tmp/.tmp-test/proj", 600_000);
 
-  const { DATA, cfg, bus, mgr } = mkManager("s2");
+  const { DATA, bus, mgr } = mkManager("s2");
   const bridge = new Bridge(bus, mgr, { gateTools: new Set(), hasClients: () => false, dataDir: DATA });
   bridge.runBootScan(); // bootfast2（#21）：扫描族迁出构造器→boot 锚改显式调（原构造器隐式跑——DEV-232 inject-revive 同款锚）
   void bridge;

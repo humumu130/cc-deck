@@ -22,7 +22,7 @@ import { runMigrations } from "../src/storage/migrator.js";
 import { migrations } from "../src/storage/schema.js";
 import { PR_STATES, applyOrgChange, BOARD_ENTRY_SCHEMA, DISPATCH_ENTRY_SCHEMA } from "../src/org-schema.js";
 import { upsertBoardEntry, loadBoard, type BoardEntry } from "../src/projects.js";
-import { appendDispatch, readDispatchLog } from "../src/org.js";
+import { readDispatchLog } from "../src/org.js";
 import { dispatchEntriesFromDb } from "../src/storage/read-mode.js";
 import { importDispatchLesson } from "../src/storage/import-dispatch-lesson.js";
 import type { RelayConfig } from "../src/config.js";

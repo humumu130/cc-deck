@@ -3,7 +3,6 @@ import { Animated, AppState, BackHandler, Dimensions, Easing, Linking, Modal, Pr
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { store, useRelay, type ServerEntry } from "./src/store";
-import type { TaskDoneReport } from "./src/store";
 import { isConfirmTodo, displaySrcName } from "./src/fmt";
 import { DETAIL_BOTTOM_BASE, DETAIL_BOTTOM_KB } from "./src/fab-band"; // p2batch5 件②（R1 补）：详情页浮钮落位常量——原批换 :169 引用时漏本 import（tsc 2 错根治）
 import type { DetailBackHandle } from "./src/screens/DetailScreen";
@@ -622,7 +621,7 @@ function PermBar({ onDismiss }: { onDismiss: () => void }) {
 const TAB_ORDER: TabKey[] = ["sessions", "team", "projects", "settings"];
 
 function Shell() {
-  const { c, mode } = useTheme();
+  const { mode } = useTheme();
   const st = useThemeStyles(makeStyles);
   const snap = useRelay();
   const [ready, setReady] = useState(false);
