@@ -641,8 +641,11 @@ async function openArtExternally(uri: string, mime: string): Promise<string | nu
 // 拉取（本文件 fetchArtView）与产物池 HTTP 直取（ArtPoolModal）共用同一把分级尺，
 // 防双口径漂移；此处 re-export 既有引用面不变
 export { decodeUtf8, artDataOf, type ArtViewData } from "../artpool";
-import { artDataOf } from "../artpool";
+// #399/#237 下载链纯决策（mime 映射/多选勾选/批次汇总/落点名）自 artpool 引入——
+// 与 artDataOf 同范式：零依赖纯函数，scripts/test-artdl.ts 直跑断言锁
+import { artDataOf, artMimeOf, dlGroupToggle, dlNameSafe, dlSummary, dlToggle } from "../artpool";
 import type { ArtViewData } from "../artpool";
+import { saveToDownloads } from "../notify";
 
 // #79 拉取缓存（晨间反馈：同一份输出物不应每次查看都重拉）：键 = sid|path|last_at，
 // 电脑上文件更新（last_at 变化）键即失效、自动重拉最新——「在线预览的新鲜」与
@@ -743,13 +746,9 @@ function artCachePut(k: string, v: ArtViewData): void {
 // 的缓存文件带键哈希前缀（防同名碰撞），分享前复制一份干净名——收到的文件名不带
 // 前缀。mime 按分级映射——晨间反馈二轮：分享=文件本身不是路径
 // #72 E 线：export 供 ArtPoolModal 产物池行分享复用（禁重写既有分享链）
+// #399/#237：mime 映射收编 artpool.artMimeOf 单口径（分享/下载同尺，防双处漂移）
 export async function shareArtView(v: ArtViewData): Promise<void> {
-  const mime =
-    v.kind === "sys" ? v.mime
-    : v.kind === "img" ? "image/*"
-    : v.kind === "html" ? "text/html"
-    : v.kind === "md" ? "text/markdown"
-    : "text/plain";
+  const mime = artMimeOf(v);
   let uri: string;
   if (v.kind === "img" || v.kind === "sys") {
     uri = v.uri;
@@ -769,6 +768,36 @@ export async function shareArtView(v: ArtViewData): Promise<void> {
   await Sharing.shareAsync(uri, { mimeType: mime, dialogTitle: `分享 ${v.name}` });
 }
 
+// #399/#237 按 ArtifactItem 拉取并分级（原 ArtSheet 闭包内实现抽出，0.6.3 同号重发
+// 线 816b1b76 语义重放，2026-12-10）：单件查看/分享/下载与批量下载共用同一条链
+// （缓存键、分级、持久层语义完全一致）
+async function fetchArtifactView(sid: string, path: string, cacheKey: string, name: string): Promise<ArtViewData> {
+  const r = await store.fetchArtifact(sid, path);
+  const chunks = r.b64s.map(fromB64);
+  let n = 0;
+  for (const cc of chunks) n += cc.length;
+  const u8 = new Uint8Array(n);
+  let o = 0;
+  for (const cc of chunks) { u8.set(cc, o); o += cc.length; }
+  const mime = r.mime || "application/octet-stream";
+  const uri = artCacheUri(cacheKey, name);
+  await writeArtUri(uri, u8);
+  // #72 E 线：分级路由统一走 artpool.artDataOf（与产物池 HTTP 直取单口径，防双尺漂移）
+  const data = artDataOf(u8, mime, name, uri);
+  artCachePut(cacheKey, data);
+  return data;
+}
+
+// #399/#237 下载到系统「下载/CC Deck/」（0.6.3 816b1b76 语义重放）：mime 单口径
+// artMimeOf（与 shareArtView 同尺），出口换原生 saveToDownloads（分享面板的
+// 「保存文件」入口在部分 ROM 时隐时现，不是确定出口）。img/sys 直取缓存 uri（原生
+// 侧按 displayName 落干净名，无需像分享那样先复制）；文本类现落盘再交原生。
+// 返回落点相对路径
+async function downloadArtView(v: ArtViewData): Promise<string> {
+  const uri = v.kind === "img" || v.kind === "sys" ? v.uri : await saveArtText(v.name, v.text);
+  return saveToDownloads(uri, artMimeOf(v), dlNameSafe(v.name));
+}
+
 // #79 输出物预览全屏层：图片/HTML/文本内嵌，复杂格式自动呼系统应用（头部按钮可重开）。
 // 晨间反馈补齐：头部「分享」= 文件本体进系统分享面板（存云盘/发微信/存本地一板全收，
 // 就是「下载到本地随用户处理」的系统出口）；HTML 另给「浏览器」按钮交系统浏览器渲染
@@ -779,9 +808,11 @@ export function ArtView({ v, onClose }: { v: ArtViewData | null; onClose: () => 
   const d = useThemeStyles(makeStyles);
   const [openErr, setOpenErr] = useState<string | null>(null);
   const [actErr, setActErr] = useState<string | null>(null);
+  const [dlTip, setDlTip] = useState<string | null>(null); // #399/#237 下载成功提示（绿色，同位错误行上方）
   useEffect(() => {
     setOpenErr(null);
     setActErr(null);
+    setDlTip(null);
     if (v?.kind === "sys") void openArtExternally(v.uri, v.mime).then(setOpenErr);
   }, [v]);
   // 分享文件本体（逻辑在模块级 shareArtView，与 ArtSheet 共用）
@@ -792,6 +823,17 @@ export function ArtView({ v, onClose }: { v: ArtViewData | null; onClose: () => 
       setActErr(null);
     } catch (e) {
       setActErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+  // #399/#237 下载到「下载/CC Deck/」（与 ArtSheet doDownload 同一条模块级链）
+  const downloadFile = async () => {
+    if (!v) return;
+    try {
+      setDlTip(`✓ 已保存到 ${await downloadArtView(v)}`);
+      setActErr(null);
+    } catch (e) {
+      setActErr(e instanceof Error ? e.message : String(e));
+      setDlTip(null);
     }
   };
   // HTML 交系统浏览器（App 内 WebView 渲不了的场景兜底，如外链资源/打印）
@@ -816,6 +858,9 @@ export function ArtView({ v, onClose }: { v: ArtViewData | null; onClose: () => 
               <Text style={d.avAct}>浏览器</Text>
             </Pressable>
           ) : null}
+          <Pressable hitSlop={6} onPress={() => { void downloadFile(); }} accessibilityLabel="下载到手机">
+            <Text style={d.avAct}>下载</Text>
+          </Pressable>
           <Pressable hitSlop={6} onPress={() => { void shareFile(); }} accessibilityLabel="分享文件">
             <Text style={d.avAct}>分享</Text>
           </Pressable>
@@ -823,6 +868,7 @@ export function ArtView({ v, onClose }: { v: ArtViewData | null; onClose: () => 
             <Text style={d.avClose}>✕</Text>
           </Pressable>
         </View>
+        {dlTip ? <Text style={d.avDlTip} numberOfLines={2}>{dlTip}</Text> : null}
         {openErr || actErr ? (
           <Text style={d.avErr} numberOfLines={2}>{actErr ?? openErr}</Text>
         ) : null}
@@ -898,10 +944,11 @@ function ArtSheet({ art, rel, sid, onClose }: { art: ArtifactItem | null; rel: s
   useEffect(() => () => { if (copiedTimer.current) clearTimeout(copiedTimer.current); }, []);
   const [busy, setBusy] = useState(false);
   const [ferr, setFerr] = useState<string | null>(null);
+  const [dlOk, setDlOk] = useState<string | null>(null); // #399/#237 单件下载成功提示（ferr 同位的绿色行）
   const [view, setView] = useState<ArtViewData | null>(null);
   const open = !!art;
   // 常驻后关闭时复位内嵌预览/错误/忙碌态（防下次打开残留）
-  useEffect(() => { if (!open) { setView(null); setFerr(null); setBusy(false); } }, [open]);
+  useEffect(() => { if (!open) { setView(null); setFerr(null); setDlOk(null); setBusy(false); } }, [open]);
   const name = (rel || art?.path || "").split(/[\\/]/).pop() || art?.path || "";
   const dead = art?.exists === false;
   const outside = art?.origin === "outside" || (!!art && !rel && art.origin !== "cwd");
@@ -913,24 +960,12 @@ function ArtSheet({ art, rel, sid, onClose }: { art: ArtifactItem | null; rel: s
   // 已缓存时主按钮变「查看」——用户不再疑惑"为什么又要拉取"（has 无 LRU 副作用；
   // 磁盘层同判：重启后盘缓存仍在，按钮照常显示已缓存）
   const cached = !!art && !dead && (artCache.has(cacheKey) || artDisk.has(cacheKey));
-  // 拉取构建（查看与分享共用）：E2E 分块拉取 → 全量落盘（持久缓存，前缀名）→
-  // mime 分级 → 入缓存。文本类盘文件=正文 utf8 bytes（读回按 UTF8 解码一致）
+  // 拉取构建（查看与分享/下载共用，#399/#237 抽出模块级 fetchArtifactView——0.6.3
+  // 816b1b76 同构重放）：E2E 分块拉取 → 全量落盘（持久缓存，前缀名）→ mime 分级
+  // → 入缓存。文本类盘文件=正文 utf8 bytes（读回按 UTF8 解码一致）
   const fetchArtView = async (): Promise<ArtViewData> => {
     if (!art) throw new Error("artifact unavailable");
-    const r = await store.fetchArtifact(sid, art.path);
-    const chunks = r.b64s.map(fromB64);
-    let n = 0;
-    for (const cc of chunks) n += cc.length;
-    const u8 = new Uint8Array(n);
-    let o = 0;
-    for (const cc of chunks) { u8.set(cc, o); o += cc.length; }
-    const mime = r.mime || "application/octet-stream";
-    const uri = artCacheUri(cacheKey, name);
-    await writeArtUri(uri, u8);
-    // #72 E 线：分级路由统一走 artpool.artDataOf（与产物池 HTTP 直取单口径，防双尺漂移）
-    const data = artDataOf(u8, mime, name, uri);
-    artCachePut(cacheKey, data);
-    return data;
+    return fetchArtifactView(sid, art.path, cacheKey, name);
   };
   const doFetch = async () => {
     // E3b 三态守卫：unknown（B4a 显式状态未知）不给拉取——行层已不开 sheet，此为
@@ -956,6 +991,22 @@ function ArtSheet({ art, rel, sid, onClose }: { art: ArtifactItem | null; rel: s
     setFerr(null);
     try {
       await shareArtView((await artCacheGetAsync(cacheKey)) ?? (await fetchArtView()));
+    } catch (e) {
+      setFerr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  // #399/#237 下载到「下载/CC Deck/」（0.6.3 816b1b76 语义重放）：同一拉取链
+  // （缓存命中秒存），出口换原生落盘。失败红行（ferr 同位），成功绿行报落点
+  const doDownload = async () => {
+    if (busy || dead || !art || artExistenceOf(art) === "unknown") return; // E3b 三态守卫同 doShare
+    setBusy(true);
+    setFerr(null);
+    setDlOk(null);
+    try {
+      const r = await downloadArtView((await artCacheGetAsync(cacheKey)) ?? (await fetchArtView()));
+      setDlOk(`✓ 已保存到 ${r}`);
     } catch (e) {
       setFerr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1002,6 +1053,7 @@ function ArtSheet({ art, rel, sid, onClose }: { art: ArtifactItem | null; rel: s
           </Pressable>
           {/* 脚注升为 CTA caption：它解释的是拉取动作（原沉底贴手势条处可读性最差） */}
           <Text style={d.artCap}>文件在电脑上 · 实时拉取预览（≤20MB，不落云存储）</Text>
+          {dlOk ? <Text style={d.artDlOk} numberOfLines={2}>{dlOk}</Text> : null}
           {ferr ? <Text style={d.artErr} numberOfLines={2}>{ferr}</Text> : null}
           {/* 三眼：路径参考盒——显示串经 brkPath 断行（中文词不拆腰）；复制走下方
               按钮的干净原串（selectable 移除：零宽空格会污染剪贴板） */}
@@ -1022,6 +1074,14 @@ function ArtSheet({ art, rel, sid, onClose }: { art: ArtifactItem | null; rel: s
               }}
             >
               <Text style={d.artSecT}>{copied ? "已复制 ✓" : "复制路径"}</Text>
+            </Pressable>
+            <Pressable
+              style={[d.artSec, (busy || dead) && { opacity: 0.5 }]}
+              disabled={busy || dead}
+              android_ripple={{ color: withA(c.dim, 0.15), borderless: false, radius: 10 }}
+              onPress={() => { void doDownload(); }}
+            >
+              <Text style={d.artSecT}>{busy ? "拉取中…" : "下载"}</Text>
             </Pressable>
             <Pressable
               style={[d.artSec, (busy || dead) && { opacity: 0.5 }]}
@@ -1883,6 +1943,42 @@ export default function DetailScreen({ sid, onBack, initialView, onOpenArtPool, 
   const [taskHold, setTaskHold] = useState(false);
   // #35 输出物详情 sheet：点行打开（artPop 为该条快照，rel 由挂载点按会话 cwd 现算）
   const [artPop, setArtPop] = useState<ArtifactItem | null>(null);
+  // #399/#237 批量下载多选（0.6.3 同号重发线 816b1b76 语义重放，2026-12-10）：
+  // dlSel=已勾 path 集（null=非多选模式）；dlProg=批次进度；dlDone=批次完成汇总
+  //（显示至下次操作/退出多选）
+  const [dlSel, setDlSel] = useState<Set<string> | null>(null);
+  const [dlProg, setDlProg] = useState<{ done: number; ok: number; total: number } | null>(null);
+  const [dlDone, setDlDone] = useState<string | null>(null);
+  // 离开输出物视图即退出多选/清批次状态（不跨 tab 悬挂，回来干净起步）
+  useEffect(() => { if (view !== "arts") { setDlSel(null); setDlProg(null); setDlDone(null); } }, [view]);
+  // 勾选翻转走 artpool 纯函数（dlToggle/dlGroupToggle，scripts/test-artdl.ts 断言锁）
+  const toggleDl = (path: string) => setDlSel((m) => dlToggle(m, path));
+  const toggleDlGroup = (paths: string[]) => setDlSel((m) => dlGroupToggle(m, paths));
+  // 逐件「缓存命中 ? 拉取」→ downloadArtView；单件失败不中断批次（汇总里报数）。
+  // 每件完成即刷进度（按钮文案随动），不叠加并发（relay E2E 分块拉取串行更稳）。
+  // selectable 判据=E3a existence exists（missing 拉不到、unknown 不猜）
+  const runBatchDownload = async (list: ArtifactItem[]) => {
+    if (!s || !list.length || dlProg) return;
+    setDlDone(null);
+    setDlProg({ done: 0, ok: 0, total: list.length });
+    let ok = 0;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      try {
+        const name = (artRelOf(s, t) || t.path).split(/[\\/]/).pop() || t.path;
+        const key = `${sid}|${t.path}|${t.last_at ?? t.first_at ?? 0}`;
+        const v = (await artCacheGetAsync(key)) ?? (await fetchArtifactView(sid, t.path, key, name));
+        await downloadArtView(v);
+        ok++;
+      } catch {
+        // 计入失败，继续下一件
+      }
+      setDlProg({ done: i + 1, ok, total: list.length });
+    }
+    setDlProg(null);
+    setDlSel(null);
+    setDlDone(dlSummary(ok, list.length));
+  };
   // #222 文件夹 ⋯ sheet（2026-10-02 用户拍板「手机端也要一样处理」：行尾统一 ⋯，
   // 菜单内容按文件夹语义定制）：快照 = 分组摘要 + 开合态。folOpen 是输出物视图
   // IIFE 局部函数，组件根级挂载点不可达——开合态在行尾 Pressable 处（作用域内）
@@ -2657,15 +2753,26 @@ export default function DetailScreen({ sid, onBack, initialView, onOpenArtPool, 
               const unknown = existence === "unknown";
               const outside = !rel && t.origin !== "cwd";
               const kc = KC[artKindOf(name)];
+              // #399/#237 多选模式：点行=勾选/取消（行首勾选圈替代类型 chip），批次进行中锁定
+              const selOn = !!dlSel?.has(t.path);
               return (
                 <Pressable
                   key={t.path + "|" + i}
                   style={[d.cronRow, opts?.sub ? { borderTopWidth: 0, marginTop: 0, paddingVertical: 4 } : i === 0 ? { borderTopWidth: 0, marginTop: 0 } : null]}
                   android_ripple={{ color: c.tintSoft, borderless: false }}
                   disabled={unknown}
-                  onPress={unknown ? undefined : () => setArtPop(t)}
-                  accessibilityLabel={unknown ? `输出物 ${name}，状态未知，不可打开` : `输出物 ${name}，点按查看路径详情`}
+                  onPress={unknown ? undefined : () => {
+                    if (dlProg) return;
+                    if (dlSel) { if (!dead) toggleDl(t.path); return; }
+                    setArtPop(t);
+                  }}
+                  accessibilityLabel={unknown ? `输出物 ${name}，状态未知，不可打开` : dlSel ? `输出物 ${name}，点按${selOn ? "取消" : ""}勾选` : `输出物 ${name}，点按查看路径详情`}
                 >
+                  {dlSel ? (
+                    <View style={[d.artChk, { borderColor: selOn ? c.brandA : c.line, backgroundColor: selOn ? c.brandA : "transparent" }]}>
+                      {selOn ? <Text style={d.artChkT}>✓</Text> : null}
+                    </View>
+                  ) : null}
                   <View style={[d.artChip, { borderColor: withA(kc, 0.45) }]}>
                     <Text style={[d.artChipT, { color: kc }]}>{artExtOf(name)}</Text>
                   </View>
@@ -2689,14 +2796,28 @@ export default function DetailScreen({ sid, onBack, initialView, onOpenArtPool, 
             };
             const artFolder = (g: { key: string; dir: string; leaf: string; files: ArtifactItem[]; at: number; size: number }, idx: number) => {
               const open = folOpen(g.key);
+              // #399/#237 多选模式：文件夹行=整组勾/取消（部分勾选时补齐）；⋯ 菜单停用。
+              // 整组范围=E3a exists（missing 拉不到、unknown 不猜，不进批次）
+              const gPaths = g.files.filter((t) => artExistenceOf(t) === "exists").map((t) => t.path);
+              const gAll = !!dlSel && gPaths.length > 0 && gPaths.every((p) => dlSel.has(p));
+              const gSome = !!dlSel && gPaths.some((p) => dlSel.has(p));
               return (
                 <View key={"fol|" + g.key}>
                   <Pressable
                     style={[d.cronRow, idx === 0 && { borderTopWidth: 0, marginTop: 0 }, d.artFolRow]}
                     android_ripple={{ color: c.tintSoft, borderless: false }}
-                    onPress={() => setArtFold((m) => ({ ...m, [sid + "|" + g.key]: !open }))}
-                    accessibilityLabel={`文件夹 ${g.leaf}，${g.files.length} 个文件，点按${open ? "折叠" : "展开"}`}
+                    onPress={() => {
+                      if (dlProg) return;
+                      if (dlSel) { toggleDlGroup(gPaths); return; }
+                      setArtFold((m) => ({ ...m, [sid + "|" + g.key]: !open }));
+                    }}
+                    accessibilityLabel={`文件夹 ${g.leaf}，${g.files.length} 个文件，点按${dlSel ? (gAll ? "取消整组" : "勾选整组") : open ? "折叠" : "展开"}`}
                   >
+                    {dlSel ? (
+                      <View style={[d.artChk, { borderColor: gAll ? c.brandA : c.line, backgroundColor: gAll ? c.brandA : "transparent" }]}>
+                        {gAll ? <Text style={d.artChkT}>✓</Text> : gSome ? <Text style={d.artChkT}>–</Text> : null}
+                      </View>
+                    ) : null}
                     <View style={[d.artChip, { borderColor: withA(c.brandB, 0.45) }]}>
                       <Svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke={c.brandB} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                         <Path d="M3.5 7.2c0-1.3 1-2.3 2.3-2.3h3l2 2.2h6.4c1.3 0 2.3 1 2.3 2.3v7.3c0 1.3-1 2.3-2.3 2.3H5.8c-1.3 0-2.3-1-2.3-2.3z" />
@@ -2718,6 +2839,7 @@ export default function DetailScreen({ sid, onBack, initialView, onOpenArtPool, 
                         Pressable 优先接管触点，点它不会触发行级折叠切换 */}
                     <Pressable
                       hitSlop={8}
+                      disabled={!!dlSel || !!dlProg}
                       onPress={() => setFolPop({ key: g.key, dir: g.dir, leaf: g.leaf, count: g.files.length, size: g.size, at: g.at, open })}
                       accessibilityLabel={`文件夹 ${g.leaf} 操作`}
                     >
@@ -2738,7 +2860,30 @@ export default function DetailScreen({ sid, onBack, initialView, onOpenArtPool, 
                   {/* 2026-09-21 用户：移除「新建 N · 修改 N / +N −N」统计（#222 聚合形态下
                       两组头降级为行内徽标，计数由文件夹行「×N · N 新建」承载） */}
                   <Text style={d.artSumN}>{arts.length} 个文件{folders.size ? ` · ${folders.size} 个文件夹` : ""}</Text>
+                  {/* #399/#237 批量下载入口（0.6.3 816b1b76 语义重放）：常态「多选下载」
+                      文字链；多选中=「全选 · 下载 N · 取消」操作排（批次进行中只显进度
+                      不可再点）。全选/下载范围=E3a exists（missing/unknown 不进批次） */}
+                  {dlProg ? (
+                    <Text style={d.artDlProg}>下载中 {dlProg.done}/{dlProg.total}…</Text>
+                  ) : dlSel ? (
+                    <View style={{ flexDirection: "row", gap: 12 }}>
+                      <Pressable hitSlop={6} onPress={() => { setDlDone(null); setDlSel(new Set(arts.filter((t) => artExistenceOf(t) === "exists").map((t) => t.path))); }}>
+                        <Text style={d.artDlLink}>全选</Text>
+                      </Pressable>
+                      <Pressable hitSlop={6} disabled={dlSel.size === 0} onPress={() => { void runBatchDownload(arts.filter((t) => dlSel.has(t.path) && artExistenceOf(t) === "exists")); }}>
+                        <Text style={[d.artDlLink, dlSel.size === 0 && { color: c.faint }]}>下载{dlSel.size ? ` ${dlSel.size} 项` : ""}</Text>
+                      </Pressable>
+                      <Pressable hitSlop={6} onPress={() => { setDlSel(null); setDlDone(null); }}>
+                        <Text style={d.artDlCancel}>取消</Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Pressable hitSlop={6} onPress={() => { setDlDone(null); setDlSel(new Set()); }}>
+                      <Text style={d.artDlLink}>多选下载</Text>
+                    </Pressable>
+                  )}
                 </View>
+                {dlDone ? <Text style={d.artDlDone} numberOfLines={2}>{dlDone}</Text> : null}
                 {s.artifacts_truncated ? <Text style={d.artTrunc}>已截断 · 保留最新 200 条</Text> : null}
                 {folders.size ? (
                   /* #222 聚合形态：文件夹与散文件混排，「新建/修改」两组头消失 */
