@@ -10,6 +10,11 @@
 //       丢包不 RST，检出只能靠 relay 心跳判死（cloud-client 24s×pongMissN，缺省
 //       N=2 → ≥48s，CCR_CLOUD_PONG_MISS_N 可调）。这是「断网恢复」的诚实下界口径：
 //       RST 型断联秒级，静默黑洞型受心跳窗约束——如实报数不粉饰。
+//       [P1③] 本套件跑加速时钟（relayEnv 钉 CCR_CLOUD_HB_MS=300）：判死走应用层
+//       3 连窗无回包（5s tick × 3 ≈ 12-15s），「连续 N 窗零回包才断」的等待结构与
+//       非 close 路径断言不变，只压窗宽（chaos heartbeat 加速口径同款）；生产节律
+//       （pong-miss 24s×N）行为锚收窄至 test:cloud-hbthrottle（pongMissLimit 单元＋
+//       接线）与 test:cloud 用例 24（哑链路判死重连）。
 //   S1A/S1B 注入位铁律（DEV-215）：空窗事件一律在「drop 检出断言通过后」注入——
 //       检出成立=ws 确定性非 OPEN，事件只入 bus 账本、lastSeq 冻结，恢复后必经
 //       补发路径（replayResumeOnOpen→resumePhone 同步 drain 首达）；早注（切断前）
@@ -196,6 +201,15 @@ const relayEnv = (): Record<string, string> => ({
   CLAUDE_CONFIG_DIR: join(ROOT, "claude-cfg"),
   CCR_CLOUD_URL: `ws://127.0.0.1:${PROXY_PORT}/cloud`, CCR_CLOUD_TOKEN: BRIDGE_TOKEN,
   CCR_NO_MDNS: "1", CCR_NO_TITLE_GEN: "1", CCR_NO_BRIDGE_MIRROR: "1", CCR_NO_LEADER: "1",
+  // [P1③ 慢键拆解（ci-speed-audit 2026-12-09）] S1B 黑洞检出加速时钟：cloud-client 应用层
+  // 端到端心跳（#146）3 轮无 ack 判死——缺省 hbMs=20s×3≈60s、协议层 pong 判死 24s×N=2≈48s
+  // 先到，S1B 三轮实测检出 ~42s/轮（本套件 CI 中位 215s 的主耗时源）。收紧到 300ms 后
+  // 判死节律＝5s tick × 3 miss ≈ 12-15s/轮（「连续 N 窗零回包才断」的等待结构不变，只压
+  // 窗宽——chaos heartbeat CCR_WS_HEARTBEAT_MS=400 同款加速口径；test-cloud 用例 24 对哑
+  // 链路判死即用本旋钮，产品注释明示「CCR_CLOUD_HB_MS 可收紧（测试用）」）。健康期桥照常
+  // 回 {t:"hb_ack"}（cloud-bridge/src/index.ts:275），零误杀；生产 24s×pongMissN 节律的行为
+  // 锚收窄至单元+接线面（test:cloud-hbthrottle pongMissLimit / test:cloud 24），PR 正文记边界。
+  CCR_CLOUD_HB_MS: "300",
 });
 const spawnRelay = (): Proc => {
   const child = spawn(process.execPath, [TSX_CLI, "src/index.ts"], {
@@ -390,14 +404,14 @@ async function main(): Promise<void> {
   }
 
   // ---------- S1B 断网恢复·黑洞（blackhole）×3 ----------
-  console.log("S1B 断网恢复·黑洞（代理收而不转 → 心跳判死 → 恢复）：");
+  console.log("S1B 断网恢复·黑洞（代理收而不转 → 心跳判死 → 恢复；CCR_CLOUD_HB_MS=300 加速时钟——判死结构 3 连窗不变，窗宽压至 5s tick）：");
   for (let i = 1; i <= 3; i++) {
     const drop0 = ledgerCount("drop"), gen0 = phoneWsGen, online0 = onlineCount();
     const tCut = Date.now();
     proxy!.blackhole();
-    const detected = await waitFor(() => ledgerCount("drop") > drop0, 80_000, 200);
+    const detected = await waitFor(() => ledgerCount("drop") > drop0, 30_000, 200);
     const detMs = Date.now() - tCut;
-    ok(detected, `R${i} 黑洞检出（心跳判死 terminate，实测 ${detMs}ms——24s×pongMissN 节律，非 close 路径）`);
+    ok(detected, `R${i} 黑洞检出（心跳判死 terminate，实测 ${detMs}ms——加速节律 5s tick×3 连窗无回包（CCR_CLOUD_HB_MS，生产节律 24s×pongMissN 的行为锚在 test:cloud-hbthrottle/test:cloud 24），非 close 路径）`);
     sample("S1B-blackhole 检出", detMs);
     // DEV-215（P3-1 转产）：注入位=黑洞检出（心跳判死 terminate）之后。黑洞期 ws 仍
     // OPEN（paused），sendSealed 本地缓冲成功即推 st.lastSeq，帧滞缓冲随 terminate 丢

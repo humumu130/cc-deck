@@ -51,7 +51,6 @@
     "test:boardv2": 4,
     "test:boot-from-db-logs": 0.5,
     "test:bootts": 1.5,
-    "test:bridge": 325.5,
     "test:brm": 1,
     "test:bus": 0.5,
     "test:c1-cli": 10,

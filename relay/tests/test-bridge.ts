@@ -57,6 +57,30 @@ const fakeLog = (): string[][] => {
   return out;
 };
 
+// [P1③ 慢键拆解（ci-speed-audit 2026-12-09）] 本套件原单键 CI 中位 346s（真定时器
+// 设计态：看门狗 3s 主循/守门窗口/15s 宽限全是产品节律，压缩=动断言语义需 owner 评审）
+// ——按语义分五段并行化：test:bridge-a/b/c/d/e（package.json 注册同名 npm 键传 --seg=）。
+// 拆分纪律（等价性三条）：
+//   ① 断言集恒等——段门只切执行流，每条 assert 原文不动；五段并集 = 拆前全量集
+//     （CI 实证口径：拆前 test:bridge 腿 504 条「ok -」清单 vs 拆后五腿并集 diff 为空）。
+//   ② 段边界只落在自含式切口——a 段整段持有 §0-28d2 的 cli-1 生命周期（其间的顶层
+//     const 经机械审计零跨段引用）；b 段起各段自种会话/夹具（29=cli-7、30-33=自hook
+//     cli-1、36/45=cli-10、46+=COMMAND_CREATE，均为段落内 ensureExternal/自建卡）。
+//   ③ 每段独立完整 preamble（server/ws/env 沙盒/灰度免疫），段间零进程共享——
+//     33 段 cloudOnline 门控旗自段内复位，跨段无残留。
+// 无参直跑（tsx tests/test-bridge.ts）＝全量本地回归口径，与拆前行为一致。
+// 段值非法即 exit 2：拼错段名静默空跑会打出「PASSED」假绿（吞红红线）。
+const SEGS = ["a", "b", "c", "d", "e"] as const;
+const SEG_ARG = (() => {
+  const m = process.argv.find((a) => a.startsWith("--seg="));
+  return m ? m.slice("--seg=".length) : "all";
+})();
+if (SEG_ARG !== "all" && !(SEGS as readonly string[]).includes(SEG_ARG)) {
+  console.error(`FAIL: --seg=${SEG_ARG} 非法（合法值：all | ${SEGS.join(" | ")}）`);
+  process.exit(2);
+}
+const seg = (s: (typeof SEGS)[number]): boolean => SEG_ARG === "all" || SEG_ARG === s;
+
 // [w-local3red-fixes ④] 环境指纹哨兵：先于本套件 env 设置打「继承态」指纹（local3red 诊断 §四-4）
 printEnvFingerprint("bridge");
 // [w-graykeys-immunity] 灰度五键双通道免疫自证：env 继承键名＋文件通道改道实况
@@ -189,7 +213,11 @@ async function waitAck(id: string): Promise<CommandAckPayload> {
   throw new Error("ack timeout");
 }
 const findEvt = (type: string, sid = extId("cli-1")) => events.find((e) => e.type === type && e.session_id === sid);
+// [P1③] 原段 a 内联 helper 提升共享（§38 段 c 也用——tsc 全量检查捕获，勿回落段内）
+const pendOf = (sid: string) => mgr.snapshot().find((s) => s.session_id === sid)?.pending_inputs ?? [];
 
+// ===== 段 a（test:bridge-a）：§0-§28d-2——hook 协议/远程审批/EXT 注入队列/子 Agent 状态 =====
+if (seg("a")) {
 // 0. health
 assert((await fetch(`${http}/health`)).ok, "server listening");
 
@@ -304,7 +332,6 @@ await waitLog(() => fakeLog().some((a) => a[1] === "忙时直发A"));
 const fl16 = fakeLog().filter((a) => a[1] === "忙时直发A");
 assert(fl16.length === 1 && fl16[0][0] === String(process.pid) && !fl16[0].includes("noenter"), "busy injection direct with enter");
 assert(!events.some((e) => e.type === "SESSION_LOG" && String((e.payload as { text: string }).text).includes("已注入终端")), "busy injection NOT logged（已注入终端噪音行已删，回显走 pending_inputs）");
-const pendOf = (sid: string) => mgr.snapshot().find((s) => s.session_id === sid)?.pending_inputs ?? [];
 assert(pendOf(extId("cli-1")).some((p) => p.text === "忙时直发A"), "busy inject echoed in pending_inputs");
 
 // 16b. W-INJECT P0 泄漏回归：Bridge.forget 统一回收——造脏状态（含零 delete 的纯增长键位）→ forget → 全清。
@@ -826,7 +853,10 @@ await wait(150);
   assert(hb?.bg === true && hb.ended_at === undefined, "28d-2 hydration keeps running background history");
   rmSync(T, { force: true });
 }
+} // ===== 段 a 止 =====
 
+// ===== 段 b（test:bridge-b）：§29-§33——滞留看门狗/AskUser 双端作答/云通道门控 =====
+if (seg("b")) {
 // 29. 排队消息滞留输入框看门狗：滞留补发回车、WAITING 严禁、送达后不再触发、连续 3 次后放弃
 {
   const { writeFileSync } = await import("node:fs");
@@ -1046,7 +1076,16 @@ await wait(150);
   await hook({ event: "PostToolUse", tool_name: "AskUserQuestion", tool_response: {} });
   await wait(200);
 }
+} // ===== 段 b 止 =====
 
+// ===== 段 c（test:bridge-c）：§34-§44——孤儿扫描/配对码/无 hook 状态机/pid 对账/晋升过滤/注入器 =====
+if (seg("c")) {
+// [P1③ 段首状态对齐] 全量口径下 §33 尾已把在线客户端收掉、§34 起各段自开专用 ws
+//（w34/w38/w40/w44 开-关自洽）——分段跑时 preamble 的 first 仍在场，§34 的 w34 会与
+// 之双收广播：孤儿重扫断言按单客户端数 SESSION_CREATED，双收=计数翻倍假红。段首
+// 收掉 first，对齐全量「零在线客户端进 §34」状态。
+try { wsCur?.close(); } catch { /* 已关 */ }
+await wait(200);
 // 34. 孤儿扫描：无 hook 的活跃 transcript 收养为只读会话；陈旧/无 cwd 跳过；删除墓碑防复活
 {
   const w34 = new WebSocket(`ws://127.0.0.1:${cfg.port}/ws?token=${cfg.token}`);
@@ -1580,7 +1619,10 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   );
   try { watch.close(); } catch {}
 }
+} // ===== 段 c 止 =====
 
+// ===== 段 d（test:bridge-d）：§45——防抢发守门（type guard）纯逻辑＋看门狗集成 =====
+if (seg("d")) {
 // ── 45 段：防抢发（type guard）——看门狗补发回车前快照 CLI 输入框：
 //     框内只有滞留消息→照常补发；有疑似人工输入→等停手再补；持续输入→本轮放弃；
 //     框内已无滞留消息→跳过；快照不可用→unknown（W-CROSSQUEUE：无法证明有人在打字
@@ -1912,7 +1954,15 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
     rmSync(PEEK, { force: true });
   }
 }
+} // ===== 段 d 止 =====
 
+// ===== 段 e（test:bridge-e）：§46-§189——pin/liveness/compact 归档/恢复防误触/发图发文件/验收推送/resume 互斥 =====
+if (seg("e")) {
+// [P1③ 段首状态对齐] 46b「外部会话 pin 放行」与 47 段 /api/notify 落待确认 todo 都
+// 引用 ext-cli-1——全量口径下该卡由 §2/§30 早早建立；分段跑时种一张（§30 同款
+// UserPromptSubmit 自种形态，两处消费面只依赖卡存在，不依赖历史状态）。
+await hook({ event: "UserPromptSubmit", prompt: "段落 e 前置会话", cli_pid: process.pid });
+await wait(150);
 // 46. #49 置顶会话：pin 命令往返 / 写穿 pinned-sessions.json / SNAPSHOT 带 pinned /
 //     重启休眠登记（saved，不拉起）/ 按需恢复（COMMAND_RESUME_SESSION）/ 失败与重试
 {
@@ -2959,8 +3009,9 @@ assert(!mgr.getExternal("ext-ff11bb22-cc33-dd44-ee55-ff6677889900"), "67 multi-t
   mgr.setWatchdogProcs(null);
   mgr.setAgentFactory(null);
 }
+} // ===== 段 e 止 =====
 
 wsCur!.close();
 await wait(300);
-console.log("\nBRIDGE TESTS PASSED");
+console.log(`\nBRIDGE TESTS PASSED (seg=${SEG_ARG})`);
 process.exit(0);

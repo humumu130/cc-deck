@@ -263,7 +263,7 @@ npm run test:bus        # EventBus seq / 环形缓冲 / 断线补发
 npm run test:sessions   # 双会话并发全生命周期
 npm run test:ws         # WS 鉴权 / 快照 / 补发 / 幂等
 npm run test:history    # 历史持久化与重启恢复
-npm run test:bridge     # hooks 桥接外部会话 / 远程审批 / 超时
+npm run test:bridge-a   # hooks 桥接外部会话 / 远程审批 / 超时（CI 拆五段键 a-e，全量＝npx tsx tests/test-bridge.ts 无参直跑）
 npm run test:cloud      # 云通道端到端
 npx tsx scripts/smoke-e2e.ts <token>  # 浏览器等价全流程
 

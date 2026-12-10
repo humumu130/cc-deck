@@ -156,10 +156,13 @@
    **test-bridge 覆写键＝`CCR_TEST_PORT`（#220 迁移登记，2026-12-02）**：
    `test-bridge.ts:73` 强赋值
    `process.env.CCR_PORT = process.env.CCR_TEST_PORT || "8798"`（仓内自钉 8798，
-   外部 `CCR_PORT` 不再穿透）；并行错开：`CCR_TEST_PORT=x npm run test:bridge`（须在
-   `relay/` 目录下执行——test:bridge script 挂 relay/package.json，仓根无此键）。
+   外部 `CCR_PORT` 不再穿透）；并行错开：`CCR_TEST_PORT=x npm run test:bridge-a`（须在
+   `relay/` 目录下执行——bridge 族 script 挂 relay/package.json，仓根无此键。P1③
+   2026-12-10 起 test:bridge 单键拆五段键 test:bridge-a/b/c/d/e——同一文件 `--seg=`
+   段门、同钉 8798，五段本地并行同样要 CCR_TEST_PORT 错开；无参直跑
+   `npx tsx tests/test-bridge.ts`＝全量回归口径不变）。
    原 `CCR_PORT` 覆写键已退役（强赋值吃掉外部值、仓内无调用方；test:75r 用
-   env -u 免疫不受影响）——旧习惯 `CCR_PORT=x npm run test:bridge` 静默失效
+   env -u 免疫不受影响）——旧习惯 `CCR_PORT=x npm run test:bridge-*` 静默失效
    （仍落 8798），后来者勿再踩。
 4. **cfg 字面量 `port:` ≠ 绑定**：`{ port: 8797, ... }` 只构造 `RelayConfig` 不监听；
    只有 `startServer()` / `startCloudServer()` / spawn 真 relay（`CCR_PORT` 注入子进程
@@ -191,7 +194,7 @@
 | 8795 | test-relfix-s4 | watch | 桥（startCloudServer）；2026-12-07 DEV-259 迁口批注册入 watch（DEV-234 B2 池清偿）——LAN relay 腿原 8796 与 test-xmsg-e2e 同口双绑定（#225 回执发现＋互审B 亲核、2026-12-02 port-ledger-increment 登记），本批迁 8846（下行），桥腿不动；test-p81-wiring cfg 8795 非绑定字面量（DEV-246 注记：mkCfg port=8795 仅为 resolveEnvScope sandbox 判定，零 listen/spawn，同约定 4——勿因撞数改值） |
 | 8796 | test-xmsg-e2e | watch | 桥腿真绑定（`test-xmsg-e2e.ts:50` `BRIDGE_PORT=8796`，startCloudServer——原注 :47 系行漂移，2026-12-07 DEV-259 迁口批复核修正）；2026-12-07 DEV-259 迁 relfix-s4 LAN relay 腿去 8846 后归本套件独占（原「同口两绑定者·是否迁口裁决留后续单」挂账销项）；test-pmwake-target cfg 8796 非绑定 mock 字面量（DEV-239 注记：零 startServer/spawn，port 仅经 resolveEnvScope 分 sandbox——勿因撞数改值）；cloud-bridge/scripts/test-cloud.ts:259 C3 腿 `startCloudServer(8796,…)` 手动件真绑定（:150 B 腿另绑 8799）——非套件无注册，登记备查（同 8819 bench 例，本批实勘新发现）；test-p9-killswitch 头注 8796 非绑定避让声明＋cfg 字面量（DEV-258 注记：零 listen/spawn，同约定 4）；test-notify2 cfg 8796 非绑定 mock 字面量（DEV-258 注记：同 pmwake-target 形态，零 startServer/spawn——勿因撞数改值） |
 | 8797 | test-cloud | matrix | 桥；17+ 套件 cfg 字面量 8797 不绑定——已批行尾标注「非绑定：mock 字面量」（2026-12-03 cfg-8797-sweep；值保留勿改 0，见约定 4 resolveEnvScope 注记） |
-| 8798 | test-005-cloud＋test-bridge | watch/matrix | 桥；**同口两绑定者**：test-bridge #220 起仓库内自钉 8798（`test-bridge.ts:73` CCR_PORT 强赋值；原「经 relay-env.json 落此口、非仓库内绑定」口径已过时）——与 test-005-cloud（watch 层常驻口）本机并行即 EADDRINUSE，错开走 `CCR_TEST_PORT`（约定 3） |
+| 8798 | test-005-cloud＋test-bridge-a/b/c/d/e | watch/matrix | 桥；**同口多绑定者**：bridge 族（P1③ 2026-12-10 拆五段键，同一 `test-bridge.ts:73` CCR_PORT 强赋值钉 8798——CI 五腿各在独立 runner 无互撞，本地并行须 CCR_TEST_PORT 错开；原 test:bridge 单键已随拆退役）——与 test-005-cloud（watch 层常驻口）本机并行即 EADDRINUSE，错开走 `CCR_TEST_PORT`（约定 3） |
 | 8799 | test-ws | matrix | `CCR_PORT` 口；原 8799 五家互撞（account/approve-card/clidead/fb14/snapshot-parity），DEV-130 已迁出五家（snapshot-parity 的 8799 relay 腿同批迁 8842——DEV-130 审查 P3-1 记数笔误，DEV-136 改） |
 | 8801/8802 | test-settings-ws | matrix | spawn 真 relay 三块之 A/B（startServer 进程退出即释放）；DEV-136 实勘补登 |
 | 8803 | test-settings-ws | matrix | C 块 spawn 真 relay（startServer 进程退出即释放）。原与 test-readonlykill（tmux 腿）同口两绑定者（DEV-136 实勘补登）——DEV-148 迁 readonlykill 去随机段（约定 1），复归一口一套件；boardlife cfg 字面量 8803 不绑定（约定 4，代码注记在案） |
