@@ -45,6 +45,15 @@
   - **修法（测试侧，随批 PR fix/dutybackoff-working-merge-window）**：B4 第 2 轮喂活前等 leader 离开 WORKING（20ms 轮询×250 次 5s 封顶；resumeAgent 的 WORKING 直写与 feed1 同拍，poll 起点必见 WORKING＝确定性等至终态；超时放行不遮真红）。**绿证**＝同强制 400ms 延迟条件下仅修后 41 ok/0 FAIL（B4 result=sleep reason=no_progress_backoff）；修后自然回归 3/3 绿（44s/轮）。
   - **同型候选留观（不动）**：R2a（`n1 === n0 + 1` 同以 feedPM 落账为前提、300ms 定窗同竞速面——fuse 更长未实红）与 R3 循环（60ms 间隔连喂，静默吞轮只弱化 reason 序列、断言容忍）——未实红不立案，日后实红按 FK-4 范式（喂前等离 WORKING）定性即可。
 
+## 续记 2026-12-11 二批（dutybackoff FK-4 修法升级——waitDutyIdle 五落点，R2a/R3 留观面收口）
+
+- **FK-4 新立（test-dutybackoff B4/B4b WORKING 早退读 stale 轮——CI 负载定时器滞后调制，非产品缺陷）**：
+  - **现象**：PR #435 CI run 48535357553 attempt 1（job 149113281312，2026-12-10T11:26Z＝#435 收割窗）test:dutybackoff 单键红一次、attempt 2 rerun 即绿；形貌＝`FAIL: B4 同 top 第 2 轮退避（result=continue reason=undefined）`＋`FAIL: B4b 审计记级数（）`（全套仅此两条；同跑 B5 `reason=?` 空过）。
+  - **定向深扫语料**：cc-deck-chaos 容器（LF 干净 archive）单键顺序 20 轮**全绿**（wall ~44.2s/轮）——自然语料零红，发生率上限 <1/20；与负载调制机理自洽（红需 setTimeout 滞后 ≳95ms，静容器不出现；同 FK-1/FK-3 的「CI 负载面」家族）。
+  - **机械定性（红证法）**：B 组 factory 回合收口链＝onInit(setTimeout 0)→onTurnEnd(+5ms)；实红日志时序实证 CI 负载下 onInit 的 setTimeout(0) 滞后 ~95-100ms（resume-backlog drops 行 11:26:46.4127 vs 100ms 固定等待耗尽 11:26:46.417）＝测试 100ms 等待被吃穿，第 2/3 次 feedPM 落在 onTurnEnd(+5ms) 收口窗内 → 撞 session-manager.ts:7932 PM WORKING 合并语义（019 §3.3「PM WORKING 时不追加值守回合」）**静默早退零轮追加** → B4 读到第 1 轮 continue 轮（`reason=undefined` 系 continue 轮天然无 reason 字段、B4b detail 空）＝CI 实红逐字同形。强制复现：B factory onTurnEnd 延迟 5→400ms，未修测试 **38 ok / 3 FAIL**（B4/B4b 逐字同形＋R2a 连坐 rounds +2）。
+  - **产品零缺陷**：WORKING 合并语义按设计工作（托管回合终态 :4800 必触发 turn_end 重算，轮不丢）；缺陷在测试侧——固定等待假设事件循环调度时机。
+  - **修法（测试侧，随批 PR fix/dutybackoff-fk4-idle-poll）**：`waitDutyIdle` 轮询助手（值守目标 status 离开 WORKING 再喂，15s 超时闸），B3 前/B4 前/B5 前/R2a 前/R3 每轮 5 处喂前落点；**绿证**＝同 400ms 延迟 factory 下 **41 ok / 0 FAIL**（B4 真跑 sleep·no_progress_backoff、B5 真读 reason=empty、R2a 恢复恰 +1）；无延迟语料 2/2 绿、wall 44-45s 与基线持平（轮询快路径零开销）。
+
 ## 续记 2026-12-10 二批（portwin/Orca 夜班·FK-3 同型候选清偿）
 
 - **留观三候选机械定性收口：全部不落窗，安全**：
@@ -52,3 +61,4 @@
   - **口径纠偏（续记不改判首记）**：首记将三处归「客户端定位 env」系口径偏差——实为约定 4 ③ 类 cfg 字面量，无探针/连接行为；首记「~1/2000/对口理论撞面」为「若为探针口」的反事实口径，实况撞面为零。三处行尾「非绑定」标注随批落地（cfg-8797-sweep 同款），test-port-allocation ③ 同批注记核毕、行漂引用修正（permerr :78→:83／gatefix :27→:31）。
   - **同型真险清零结论（全仓复扫，r2 三模式口径：宽式＋下划线式）**：187xx-192xx 段当前**无任何「固定探针目标口落绑定窗」活险**——唯一曾落窗者 18995 已迁 8898（PR #416）；watchagent:317 `?? "18790"` 回退字面量零连接语义（⑩ usage 腿 org.ts:1418 参数闸先于 body 构造与尾部 curl，且 :171 已置 CCR_PORT 回退支为死码）。
   - **副产·台账漂移登记（非同型险，随批入 test-port-allocation ②增记）**：test-wakeup B2 [19100,19899]／B3 [19900,20699] 两窗（12-06/12-07 入库晚于 r2 清点——下划线式基址 `19_100`/`19_900` 恰为 r2 复审 P3 点名的结构性失明形态）＋dev198-s3r1-proc／dev218-r2-realform 全带抽口者（12-09/12-06）——FK-3 型探针落窗险均不成立（wakeup fetch 用自家 cfg 变量口自洽，无固定探针口），聚合轴撞面增量留下次清点批收口。数值巧合新增归类三项：18798（dev198:73 注释内历史撞口引文，Set 去重修法同注释在案）／18930（bench baseline「kept=18930」compacted 会话计数）／19236（dev218 证据档 bridge 日志引文）。
+
