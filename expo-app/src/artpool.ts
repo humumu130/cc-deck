@@ -141,6 +141,53 @@ export function artPoolGroupsOf(items: ArtPoolItem[]): { dir: string; items: Art
   return out;
 }
 
+// ---------- 下载（#399/#237 自 0.6.3 同号重发线 816b1b76 语义重放，2026-12-10） ----------
+// 原生落点 saveToDownloads（notify.ts 桥 → relay-notify MediaStore.Downloads）不在纯
+// TS 测试面；此处收下载链的纯决策：mime 映射 / 多选勾选 / 批次汇总 / 落点名净化。
+// scripts/test-artdl.ts 直跑断言（本文件同范式：测的就是跑的）。
+
+// ArtViewData → 动作 mime：分享（shareArtView）与下载（downloadArtView）同一把尺
+// （0.6.3 原实现两处同构映射，重放时收编单口径防漂移——artDataOf 同理）
+export function artMimeOf(v: ArtViewData): string {
+  return v.kind === "sys" ? v.mime
+    : v.kind === "img" ? "image/*"
+    : v.kind === "html" ? "text/html"
+    : v.kind === "md" ? "text/markdown"
+    : "text/plain";
+}
+
+// 多选单件翻转：null（非多选模式）直通；否则纯函数返回新 Set（UI 层 setState 直用）
+export function dlToggle(sel: Set<string> | null, path: string): Set<string> | null {
+  if (!sel) return sel;
+  const n = new Set(sel);
+  if (n.has(path)) n.delete(path);
+  else n.add(path);
+  return n;
+}
+
+// 多选整组翻转：组内全勾=取消整组，否则（零选/半选）=补齐全组（半选 – 态点按补齐）
+export function dlGroupToggle(sel: Set<string> | null, paths: string[]): Set<string> | null {
+  if (!sel) return sel;
+  const n = new Set(sel);
+  const all = paths.every((p) => n.has(p));
+  for (const p of paths) {
+    if (all) n.delete(p);
+    else n.add(p);
+  }
+  return n;
+}
+
+// 批次完成汇总：全成绿字、部分成报数（失败项点开单件可重试——原 816b1b76 文案原样）
+export function dlSummary(ok: number, total: number): string {
+  return ok === total ? `✓ 已下载 ${ok} 个文件到 下载/CC Deck/` : `下载完成 ${ok}/${total}，失败项可点开单独重试`;
+}
+
+// 下载落点名净化（JS 侧）：Windows 非法字符换 _ + 尾截 80 + 空回落——原生侧
+// RelayNotifyModule.kt 另有一道同尺 sanitize（尾截 120），双保险互不依赖
+export function dlNameSafe(name: string): string {
+  return name.replace(/[\\/:*?"<>|]/g, "_").slice(-80) || "artifact";
+}
+
 // ---------- 尺寸/时间显示（自 DetailScreen.tsx 迁入，池行与会话账行同语言） ----------
 
 // 输出物尺寸：B/KB/MB 三档（#79 既有口径原样；<10KB 留一位小数）

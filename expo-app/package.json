@@ -41,7 +41,8 @@
     "test:mobnotifylag": "node --import tsx scripts/test-mobnotifylag.ts",
     "test:selfheal": "node --import tsx scripts/test-selfheal.mts",
     "test:wave1": "node --import tsx scripts/test-wave1.ts",
-    "test:dockidle": "node --import tsx scripts/test-dockidle.ts"
+    "test:dockidle": "node --import tsx scripts/test-dockidle.ts",
+    "test:artdl": "node --import tsx scripts/test-artdl.ts"
   },
   "private": true
 }

@@ -257,6 +257,16 @@ export const makeStyles = (c: ThemeColors) => StyleSheet.create({
   artPriDeadT: { color: c.error },
   artCap: { color: c.faint, fontSize: 10, lineHeight: 13, textAlign: "center", marginTop: 6 },
   artErr: { color: c.error, fontSize: 11, lineHeight: 14, textAlign: "center", marginTop: 6 },
+  // #399/#237 下载（0.6.3 816b1b76 语义重放）：sheet 内成功绿行（与 artErr 同位）；
+  // 批量下载列表头入口/操作排（品牌蓝文字链与全 App 同语言）+ 批次进度/汇总；
+  // 多选勾选圈（替代类型 chip 位：18px 圆圈，勾中品牌蓝实底白勾；文件夹半选 –）
+  artDlOk: { color: c.done, fontSize: 11, lineHeight: 14, textAlign: "center", marginTop: 6 },
+  artDlLink: { color: c.brandA, fontSize: 12.5, fontWeight: "600" },
+  artDlCancel: { color: c.faint, fontSize: 12.5, fontWeight: "600" },
+  artDlProg: { color: c.working, fontSize: 12.5, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  artDlDone: { color: c.done, fontSize: 12, lineHeight: 15, paddingVertical: 3 },
+  artChk: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  artChkT: { color: "#fff", fontSize: 12, fontWeight: "700", lineHeight: 14 },
   // 路径盒（容器）：panel2 内陷 + 细描边；内文 11px mono（显示串已经 brkPath 断词）
   artPath: { borderWidth: 1, borderColor: c.line, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: c.panel2, marginTop: 12 },
   artPathT: { color: c.text, fontSize: 11, fontFamily: "monospace", lineHeight: 16 },
@@ -272,6 +282,8 @@ export const makeStyles = (c: ThemeColors) => StyleSheet.create({
   avClose: { color: c.dim, fontSize: 18, paddingHorizontal: 6 },
   avAct: { color: c.dim, fontSize: 11.5, fontWeight: "600", paddingHorizontal: 4 },
   avErr: { color: c.error, fontSize: 11, lineHeight: 15, paddingHorizontal: 14, paddingVertical: 5, backgroundColor: withA(c.error, 0.06) },
+  // #399/#237 预览层下载成功提示（绿底行，与 avErr 同位）
+  avDlTip: { color: c.done, fontSize: 11, lineHeight: 15, paddingHorizontal: 14, paddingVertical: 5, backgroundColor: withA(c.done, 0.08) },
   avTxt: { fontFamily: "monospace", fontSize: 11.5, lineHeight: 17.5, color: c.text },
   avCard: { backgroundColor: c.panel, borderColor: c.line, borderWidth: 1, borderRadius: 14, padding: 18, alignItems: "center", gap: 10, alignSelf: "stretch" },
   avHint: { color: c.faint, fontSize: 11, lineHeight: 16, textAlign: "center", marginTop: 14 },
