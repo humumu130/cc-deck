@@ -161,7 +161,7 @@ echo "[5/5] 回读校验（清单字段 + exe 可达 + 版本序号）…"
 CF_MAN=$(curl -sS --max-time 30 "https://cc.humumu.online/download/$MANIFEST_KEY")
 /usr/bin/python3 -c "
 import json,sys
-m = json.loads('''$( echo "$CF_MAN" )''')
+m = json.loads('''$CF_MAN''')
 assert m['version'] == '$VER', 'version 不符（配对闸 F1 同款——推错版本的清单在此拦死）: ' + m['version']
 p = m['platforms']['windows-x86_64']
 assert p['url'] == 'https://cc.humumu.online/download/$EXE_KEY', 'url 不符: ' + p['url']
@@ -176,7 +176,7 @@ else:
 ECS_MAN=$($SSH "$ECS_HOST" "cat $ECS_DIR/$MANIFEST_KEY")
 /usr/bin/python3 -c "
 import json
-m = json.loads('''$( echo "$ECS_MAN" )''')
+m = json.loads('''$ECS_MAN''')
 assert m['version'] == '$VER'
 assert m['platforms']['windows-x86_64']['url'] == 'https://cc.humumu.online/download/$EXE_KEY'
 if 'darwin-aarch64' in m['platforms']:
