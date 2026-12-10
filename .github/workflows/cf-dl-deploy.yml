@@ -150,6 +150,13 @@ jobs:
               *)           catd=android ;;
             esac
             [ "$base" = "DEPLOY-CHECKLIST.md" ] && continue # 部署核对表是给出包人的，非下载物
+            # CF Pages 单文件 25MiB 硬限（2026-12-11 演练实录：snap 原始 universal APK 31.5MB
+            # 顶死整次部署）——超限件跳过＋警告留痕，不砖下载口；arm64/v7a 精简件照常镜像
+            size=$(stat -c%s "$f")
+            if [ "$size" -gt 26214400 ]; then
+              echo "::warning::跳过超限文件 $f（$((size / 1048576))MB > CF Pages 单文件 25MiB 上限）"
+              continue
+            fi
             if [ "$catd" = android ] && [[ "$base" == app-*-release.apk ]] \
               && ls site/android/CC-Deck-*.apk >/dev/null 2>&1; then
               continue
