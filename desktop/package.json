@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "electron": "44.12.2",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.1"
   },
   "build": {
     "appId": "online.humumu.ccdeck.desktop",
@@ -72,6 +72,6 @@
     }
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.12"
   }
 }
