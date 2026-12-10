@@ -168,6 +168,16 @@ export function resetDispatchQueueRetryForTests(): void {
   dqRetry = null;
 }
 
+/** [CHAOS-G3 四轮] 队列持久化降级态（退避梯在飞＝最近一次写穿失败）：满盘窗内排水
+ * 成功会把「已派发」事实只留在内存——dispatched/running 台账行与队列文件双双写不进
+ *（ORG 同盘满），重启后单从队列蒸发且账面仍是 queued（dqfull 四轮实证：settle 排水
+ * 满盘窗派发 qBase→影子只携余单→跨重启丢单）。消费面=drainQueuedBucketsOnSettle 的
+ * 降级守卫：梯在飞＝跳过本边，等盘恢复（梯清）后下一收口边再排——排队单本身有
+ * 内存权威＋#427 影子兜底，不因等待受损。 */
+export function dispatchQueuePersistDegraded(): boolean {
+  return dqRetry !== null;
+}
+
 /** 入队（FIFO 尾插）。上限护栏 200：防病态堆积（触顶全忙长期不解时给人看的问题，
  * 不是无限蓄水池）；超限拒收由调用方转 failed 收口。 */
 export const DISPATCH_QUEUE_MAX = 200;

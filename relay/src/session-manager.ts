@@ -93,7 +93,7 @@ import type { DispatchEntry } from "./org.js"; /* #92 W-NOTIFY2 D：chain 时间
 import { listRouting, rateRouting, recordRoutingResult, routingFor, tagRouting } from "./routing.js";
 // P0 编制上限配套（2026-10-15）：派单排队底座（触顶全忙排队不扩编；重启不丢）——
 // 内存队列权威（this.dispatchQueueItems），本侧只用 load（boot 回灌）/save（写穿持久化）
-import { loadDispatchQueue, reconcileDispatchQueueShadow, saveDispatchQueue, type QueuedDispatch } from "./dispatch-queue.js";
+import { dispatchQueuePersistDegraded, loadDispatchQueue, reconcileDispatchQueueShadow, saveDispatchQueue, type QueuedDispatch } from "./dispatch-queue.js";
 import { loadPlanQueue, loadPlanQueueDetailed, savePlanQueue, enqueueItem, transitionItem, releaseOrder, unmetDeps, nextRunAt, PLAN_FLAP_DEFAULT_MS } from "./plan-queue.js"; // v8-M3-S1 上游规划队列（文件事实源在域件——无环范式同 dispatch-queue）；r-fix 增 loadPlanQueueDetailed（坏 JSON 告警）＋unmetDeps（循环内依赖复查）；S2 增 nextRunAt（cron 下一窗投影）；r-fix2 增 PLAN_FLAP_DEFAULT_MS（flap 缺省单常量——与 executor 重 arm 下钳同源，勿两处魔数）
 // M12-6 值守喂活闭环（019 D1/D2 relay 接线半边）：leader-duty 纯函数（D18 三零边界
 // ——该文件零 import 纯函数，落盘与注入面在本侧，不回写它）
@@ -928,6 +928,11 @@ export class SessionManager {
   // → closeOpenDispatches → drain 理论环，旗标断环）
   private dispatchQueueItems: QueuedDispatch[] = [];
   private drainReentrant = false;
+  // [CHAOS-G3 四轮] 排水世代计数（单调递增，drainDispatchQueue 真身每次执行 +1——重入
+  // no-op 不计）：onTurnEnd 尾「回合收口边无条件排水」的去重锚——收口链里
+  // closeOpenDispatches 尾微任务已排过水（世代已推进）的边不再重复试，防同边双排水
+  // （触顶回队=每试一次落一行 queued 台账行，重复试=纯刷屏噪声）。
+  private drainEpoch = 0;
   // P0 headcount 裁剪节拍（boot 首轮 + 每 6h；startHeadcountTrim 起，CCR_ORG_TRIM_HOURS=0 关定时）
   private trimTimer: ReturnType<typeof setInterval> | null = null;
   // W-DRAINFIX（1111 用户实锤断档死锁）：排水周期兜底节拍（boot 首拍 + 每 CCR_DISPATCH_SWEEP_MIN
@@ -4795,6 +4800,23 @@ export class SessionManager {
             if (managed.state.session_id === this.dutyTargetId()) { this.workerDonePending = 0; this.feedPM("turn_end"); }
             else if (ok) { this.workerDonePending += 1; this.feedPM("worker_done"); }
           }
+          // [CHAOS-G3 四轮] 回合收口边无条件排水（CHAOS-G3 竞速面的确定性收口）：收口边
+          // 排水挂点原只在 closeOpenDispatches 尾（有在途单的收口才排）——「回执注入复活
+          // Leader」与收口排水同边竞速（注入在 closeOpenDispatches 内同步 resumeAgent 先占
+          // 帽口，其后微任务单发排水恒错过），且复活回合自身收口时无在途单 →
+          // closeOpenDispatches 空队早退 → 零排水事件（净释放边无出口，只剩 5min sweep
+          // 兜底——三轮 chaos 基线 G3 记档）。治法=把「回合收口」升格为无条件排水边：
+          // 本钩子在终态翻面（DONE/ERROR）后挂排水微任务（同既有「microtask 先于 timer，
+          // 状态已翻面可判帽」口径）——复活回合收口即接续排队单，不再依赖 sweep 周期。
+          // 世代去重：closeOpenDispatches 尾排水本拍已跑过（drainEpoch 已推进）的边不重复
+          // 试（触顶回队每试一次落一行 queued 台账行，重复试=纯刷屏）；空队 no-op 零成本。
+          const drainEpochAtTurnEnd = this.drainEpoch;
+          queueMicrotask(() => {
+            try {
+              if (this.drainEpoch !== drainEpochAtTurnEnd) return;
+              this.drainQueuedBucketsOnSettle();
+            } catch { /* 排水尽力而为不炸收口主路径 */ }
+          });
         },
         onSessionEnd: (reason) => {
           if (!mine()) return;
@@ -13255,6 +13277,7 @@ ${lines.join("\n")}
   private drainDispatchQueue(gid: string): void {
     if (this.drainReentrant) return;
     this.drainReentrant = true;
+    this.drainEpoch++; // [CHAOS-G3] 世代推进（重入 no-op 不计）——onTurnEnd 尾排水去重锚
     try {
       for (;;) {
         // W-BOARDTRUTH-R1（P1 兜底闸）：重放前查终态——队列里挂着台账已终态（failed/
@@ -13287,22 +13310,50 @@ ${lines.join("\n")}
           // 锚目录删/板卡 gate 等）原 drain 静默丢弃=队列项删+台账 queued 行永悬+
           // trigger_key 永锁（TRIGGER_IN_FLIGHT 含 queued）同键重派永拒。failed 终态
           // 行一写三解：台账收敛+trigger 锁释放+视图对齐。
+          // [CHAOS-G3 四轮返修] 拒收凭据落账失败（满盘窗：appendDispatch 吞 warn 返
+          // false）＝「内存已出队＋账面无痕」——影子随余单落盘，被拒单跨重启蒸发
+          //（dqfull 四轮实证）。凭据不在场不得弃单：回插队首保内存权威，下一健康边
+          //（收口/sweep）重试，盘面随下次 save 修复。
           if (!r.ok) {
             const fin = next.input as { anchor?: string; actor?: string; gid?: string; title?: string; prompt?: string };
             const qtier: DispatchTier = (fin.gid ? findGroup(fin.gid)?.tier : undefined) ?? "随手办";
-            appendDispatch({ ts: Date.now(), id: next.dispatch_id, tier: qtier, target: "cap-queue", status: "failed", receipt: truncate(`排队重放拒收: ${r.error}`, 200), session_id: "", ...(fin.anchor ? { project_anchor: fin.anchor } : {}), actor: fin.actor ?? "leader" });
+            const finWrite = appendDispatch({ ts: Date.now(), id: next.dispatch_id, tier: qtier, target: "cap-queue", status: "failed", receipt: truncate(`排队重放拒收: ${r.error}`, 200), session_id: "", ...(fin.anchor ? { project_anchor: fin.anchor } : {}), actor: fin.actor ?? "leader" });
+            if (finWrite === false) { this.dispatchQueueItems = [next, ...this.dispatchQueueItems.filter((x) => x.dispatch_id !== next.dispatch_id)]; break; }
           }
         } catch (e) {
           // dispatchWorker 契约是不抛（错误走返回值）；真抛（bug 面）照 failed 收口防悬账
+          // [CHAOS-G3 四轮返修] 同拒收边：收口行写失败回插队首（凭据不在场不得弃单）。
           const msg = e instanceof Error ? e.message : String(e);
           const input = next.input as { anchor?: string; actor?: string; gid?: string };
           const qtier: DispatchTier = (input.gid ? findGroup(input.gid)?.tier : undefined) ?? "随手办";
-          appendDispatch({ ts: Date.now(), id: next.dispatch_id, tier: qtier, target: "cap-queue", status: "failed", receipt: truncate(`排队重放异常: ${msg}`, 200), session_id: "", ...(input.anchor ? { project_anchor: input.anchor } : {}), actor: input.actor ?? "leader" });
+          const exWrite = appendDispatch({ ts: Date.now(), id: next.dispatch_id, tier: qtier, target: "cap-queue", status: "failed", receipt: truncate(`排队重放异常: ${msg}`, 200), session_id: "", ...(input.anchor ? { project_anchor: input.anchor } : {}), actor: input.actor ?? "leader" });
+          if (exWrite === false) { this.dispatchQueueItems = [next, ...this.dispatchQueueItems.filter((x) => x.dispatch_id !== next.dispatch_id)]; break; }
         }
       }
       saveDispatchQueue(this.dispatchQueueItems);
     } finally {
       this.drainReentrant = false;
+    }
+  }
+
+  /** [CHAOS-G3 四轮] 回合收口边无条件排水：按队列在场 gid 键控逐组＋无 gid 桶兜排
+   *（sweep A 腿同款迭代口径——drain("") 对带 gid 单全盲，不能拿它当全局排水用）。
+   * 空队 no-op 零成本（回合收口是高频边：免 readDispatchLog/saveDispatchQueue 的
+   * 读写放大——队列空时本方法只是一次 length 判）。
+   * 降级守卫（四轮 dqfull 实证返修）：队列持久化降级（写穿退避梯在飞＝ORG 满盘窗）
+   * 时本边不排——满盘窗排水成功＝「已派发」只留内存（台账行/队列文件双写不进），
+   * 重启后单蒸发；跳过本边等梯清（盘恢复）后下一收口边再排，排队单有内存权威＋
+   * #427 影子兜底不因等待受损。既有六事件边排水维持原语义（释放边的即时接续价值
+   * 高于该窗的账面风险——与 sweep 不同拍面）。 */
+  private drainQueuedBucketsOnSettle(): void {
+    if (!this.dispatchQueueItems.length) return;
+    if (dispatchQueuePersistDegraded()) return;
+    const gids = new Set(this.dispatchQueueItems.map((x) => (x.input as { gid?: string }).gid).filter((x): x is string => !!x));
+    for (const g of gids) {
+      try { this.drainDispatchQueue(g); } catch { /* 单组失败不阻断其余，留队下一轮 */ }
+    }
+    if (this.dispatchQueueItems.some((x) => !(x.input as { gid?: string }).gid)) {
+      try { this.drainDispatchQueue(""); } catch { /* 无 gid 桶兜排（双桶回落面同源） */ }
     }
   }
 

@@ -1,4 +1,5 @@
-// chaos-gcap.ts —— 注入类⑧：组帽（group cap）排队面（2026-12-10，Orca chaos 线三轮）。
+// chaos-gcap.ts —— 注入类⑧：组帽（group cap）排队面（2026-12-10，Orca chaos 线三轮；
+// 2026-12-10 四轮随 CHAOS-G3 修批增 LD.G3 段：回执复活×收口边排水竞速红绿证）。
 //
 // 二轮 dqfull 烧的是**全局并发帽**分支（CCR_WORKER_CONCURRENCY_CAP，无 gid 散单），
 // 二轮基线遗留明示「编制帽排队分支（enqueueCapDispatch）组帽面留三轮对象化（需建组
@@ -34,15 +35,18 @@
 //   LD Leader 驻留席边界（低全局帽 relay2=3，无组纯全局帽面；CCR_PM_DUTY=0＋
 //     CCR_PM_KEEPALIVE=0 隔离回占链）：
 //     boot 后仅 Leader 一席在忙（空 prompt parked 形态=WORKING+agent 计帽）；散单派到
-//     queued 的 spawned=cap−1（有效 worker 帽算术红证）；kill Leader cli（kill 前把
-//     orgDir fake 形态翻 normal——直杀不翻形态会被「未回显消息重放链」复活回占，实测
-//     6s 观察窗 running 不回落）→ SESSION_ERROR 翻态＋复活回合 normal 收口落 DONE＝
-//     workers_running 稳定 2（干净释放）；**释放后排队单不醒**（Leader 无在途单→
-//     closeOpenDispatches 空队早退→零排水事件——红证）；释放席被新单直吃（非 FIFO
-//     排队者）；新单正常交付收口边触发 drain——排队单才接续（事件边救场；kill 边排水
-//     为单发早火、当口帽未真释放即错过且 sweep 关时无人补拍——净事件边=回合收口，
-//     记档基线）；消息唤醒 Leader 换代（新 pid，形态翻回 stall）回占帽（resume 不受
-//     帽闸，running 4>cap）→ 新单再排队（驻留席恒占回归）。
+//     queued 的 spawned=cap−1（有效 worker 帽算术红证）；kill Leader cli（keepalive 关
+//     ＝无自动拉回——四轮诊断实证 kill 后仅 SESSION_ERROR、无复活回合；三轮叙述的
+//     「复活回合」是 keepalive=ON 生产形态）→ SESSION_ERROR＝kill 边 failed 回合收口
+//     （席位释放 settle 边）；
+//     [G3 修后] settle 边无条件排水：释放席即归 FIFO 排队者（LD.8 qL 接续＋LD.9 新到者
+//     排队——三轮「排队单不醒/释放席被新单直吃〔非 FIFO〕」两红证面随修法根除，三轮
+//     形态见基线档存档）；LD.G3 回执复活竞速面：kill w1→failed 回执注入复活 Leader
+//     （closeOpenDispatches 内同步，先占帽口）→ 收口尾 drain 恒错过——复活回合收口
+//     ＝settle 边（修=onTurnEnd 尾无条件排水＋drainEpoch 世代去重）——绿证=无组动作/
+//     无 sweep（relay2 CCR_NO_DISPATCH_SWEEP=1）12s 窗 nl queued→running；修前红=同窗
+//     nl 永悬（由排水钩断言救场存档）；消息唤醒 Leader 换代（新 pid，形态翻回 stall）
+//     回占帽（resume 不受帽闸，running 4>cap）→ 新单再排队（驻留席恒占回归）。
 //
 // 红线落地：同 chaos-diskfull/dqfull——只写 CHAOS_FULL_DIR（容器 --tmpfs size= 限额挂载），
 // 绝不写真写满宿主盘；未提供限额目录＝整套红跳过（诚实红）；kill 对象一律来自本套件
@@ -64,7 +68,7 @@ const REPORT_DIR = process.env.CHAOS_REPORT_DIR ?? join(tmpdir(), "chaos-reports
 
 // ---------- 小件（dqfull 同源范式） ----------
 
-interface LedgerRow { id?: string; status?: string; receipt?: string; session_id?: string; ts?: number }
+interface LedgerRow { id?: string; status?: string; receipt?: string; session_id?: string; ts?: number; project_anchor?: string }
 
 /** 台账某 id 的末行（append-only 末行赢——drain 消费/收口判定同口径）。 */
 function ledgerLast(dir: string, id: string | undefined): LedgerRow | null {
@@ -77,6 +81,22 @@ function ledgerLast(dir: string, id: string | undefined): LedgerRow | null {
       try { const r = JSON.parse(t) as LedgerRow; if (r.id === id) out = r; } catch { /* 坏行跳过 */ }
     }
   } catch { return null; }
+  return out;
+}
+
+/** 台账按锚找最新在跑/在派承接 sid（LD.G3 kill 目标解析：散单 worker 席位）。 */
+function runningSidByAnchor(dir: string, anchor: string): string {
+  let out = "";
+  try {
+    for (const line of readFileSync(join(dir, "dispatch-log.ndjson"), "utf-8").split("\n")) {
+      const t = line.trim();
+      if (!t) continue;
+      try {
+        const r = JSON.parse(t) as LedgerRow;
+        if (r.project_anchor === anchor && (r.status === "running" || r.status === "dispatched") && r.session_id) out = String(r.session_id);
+      } catch { /* 坏行跳过 */ }
+    }
+  } catch { return ""; }
   return out;
 }
 
@@ -417,7 +437,15 @@ async function main(): Promise<number> {
     port: port2, token: TOKEN2,
     dataDir: join(base2, "data"), orgDir: org2, artifactsDir: join(base2, "artifacts"), anchorDir: join(base2, "anchor"),
   };
-  const relay2 = await startRelay(spec2, { extraEnv: { CHAOS_LOG: join(base2, "fake-cli.log"), CCR_WORKER_CONCURRENCY_CAP: "3", CCR_PM_DUTY: "0", CCR_PM_KEEPALIVE: "0" }, label: "gcap-relay2" });
+  const relay2 = await startRelay(spec2, { extraEnv: {
+    CHAOS_LOG: join(base2, "fake-cli.log"),
+    CCR_WORKER_CONCURRENCY_CAP: "3",
+    CCR_PM_DUTY: "0", // 同 GC 段：值守喂活链关（帽算术隔离）
+    CCR_PM_KEEPALIVE: "0", // 同 GC 段：PM 常驻保活关（释放窗确定性）
+    // [CHAOS-G3 四轮] sweep 全停——LD.G3 红绿证的口径钉死：修后「回合收口边无条件排水」
+    // 不得依赖 5min sweep 兜底（修前红形态=sweep 关时排队单无事件出口，三轮 G3 记档原话）。
+    CCR_NO_DISPATCH_SWEEP: "1",
+  }, label: "gcap-relay2" });
   const ready2 = await waitRelayReady(spec2, 25_000);
   rec.assert(ready2, "LD.1 relay2 就绪（低全局帽 3，无组——纯全局帽面）", `pid=${relay2.pid}`);
   if (!ready2) { relay2.kill9(); return rec.finish("chaos-gcap", REPORT_DIR); }
@@ -438,45 +466,85 @@ async function main(): Promise<number> {
   const leaderPid = await waitFor(() => latestPidFrame(spec2.dataDir, leaderSid) > 0, 10_000) ? latestPidFrame(spec2.dataDir, leaderSid) : 0;
   rec.assert(leaderPid > 0 && pidAlive(leaderPid), "LD.5 Leader agent 真子进程在活（驻留席的进程面）", `cli_pid=${leaderPid}`);
   if (leaderPid <= 0) { relay2.kill9(); return rec.finish("chaos-gcap", REPORT_DIR); }
-  // ---- 干净释放编排：kill 前先把 Leader 的 fake 形态翻 normal——被杀会话经「未回显
-  // 消息重放链」复活（实测：kill 后 respawn 重放 unacked＝stall 形态回占帽位），复活
-  // 回合重读 .chaos-fake.json → normal → 回合收口 → DONE 待命＝席位干净让出（kill 直杀
-  // 不翻形态=复活即回占，6s 观察窗 running 不回落——驻留席三重回占机制之一，记基线）。
+  // ---- 形态编排：kill 前把 Leader 的 fake 形态翻 normal。keepalive 关（CCR_PM_KEEPALIVE
+  // =0）＝kill 后无自动拉回（四轮诊断实证：kill 后仅 SESSION_ERROR、无新 cli_pid）——本
+  // 翻转的实际服务面是 LD.G3.1 的注入复活回合（[派单失败回执] resumeAgent 拉起的回合跑在
+  // org2 → normal → 回合收口落 SESSION_DONE＝G3 settle 边；不翻=stall 回合挂起、settle
+  // 边永不到来）。三轮叙述的「kill 后重放链复活」是 keepalive=ON 生产形态（驻留席三重
+  // 回占机制之一，基线存档）。
   marker(org2, "normal");
+  const tKill = Date.now();
   process.kill(leaderPid, "SIGKILL");
   await wait(300);
   rec.assert(!pidAlive(leaderPid), "LD.6 注入生效红证：Leader cli 死透（kill 对象=本套件自起子进程）", `pid=${leaderPid}`);
   const lerr = await con2.waitSessionEvent(leaderSid, ["SESSION_ERROR"], 12_000);
-  await wait(4000); // 复活窗（重放链 respawn ~3s 量级）走完＋normal 回合收口落定
-  const stFree = await waitForState(port2, TOKEN2, (s) => (s.workers_running ?? 0) === 2, 10_000);
-  rec.assert(!!lerr && !!stFree, "LD.7 席位释放红证（SESSION_ERROR 翻态＋复活回合 normal 收口落 DONE——workers_running 稳定 2，驻留席让出）",
-    lerr ? `running=${stFree?.workers_running ?? "未回 2"}` : "12s 无 SESSION_ERROR");
+  // 释放 settle 锚＝kill 边 failed 回合收口（SESSION_ERROR 即 onTurnEnd(false) 的终态帧）。
+  // [四轮口径修正] 本场景 CCR_PM_KEEPALIVE=0——Leader 流死后无自动拉回（三轮叙述的
+  // 「复活回合」是 keepalive=ON 的生产形态；诊断实证：kill 后 Leader 事件仅 SESSION_ERROR
+  // ×1、无新 cli_pid）→ settle 即 kill 边回合收口。G3 修后此收口边即排水边（LD.8 接续
+  // 发生在本边）——「running 稳定 2」不再作谓词（settle 后 qL 接续回 3）。
+  rec.assert(!!lerr, "LD.7 席位释放红证（kill 边 failed 回合收口 SESSION_ERROR——驻留席让出；keepalive 关=无复活回合，settle 即本边。G3 修后本收口边即排水边，见 LD.8）",
+    lerr ? "settle=kill 边收口" : "12s 无 SESSION_ERROR");
 
-  // 释放后（收口边到来前）：排队单不醒——Leader 无在途单，closeOpenDispatches 空队早退
-  rec.assert(ledgerLast(org2, qL?.dispatch_id)?.status === "queued" && queueIds(org2).includes(String(qL?.dispatch_id ?? "#")),
-    "LD.8 排队单未醒红证（Leader 无在途单→closeOpenDispatches 空队早退→零排水事件——释放席不会自动流向排队单）",
-    `末行=${ledgerLast(org2, qL?.dispatch_id)?.status ?? "无"} 在队=${queueIds(org2).includes(String(qL?.dispatch_id ?? "#"))}`);
+  // [CHAOS-G3 修·kill 边绿证] 释放 settle 边无条件排水：修前「释放后排队单不醒」（Leader
+  // 无在途单→closeOpenDispatches 空队早退→零排水事件——三轮 LD.8 红证存档，sweep 关时
+  // 无事件出口）；修后回合收口边无条件排水：kill 边 failed 收口即接续排队单（「kill 边
+  // 排水单发早火、当口帽未真释放即错过」面同治——收口微任务在终态翻面后跑，帽已真让）。
+  // 无组动作、无 sweep（CCR_NO_DISPATCH_SWEEP=1）。
+  const qLrescued = await waitFor(() => ledgerLast(org2, qL?.dispatch_id)?.status === "running", 12_000);
+  rec.assert(qLrescued, "LD.8 释放席流向排队单绿证（CHAOS-G3 修：kill 边 failed 回合收口即排水——qL queued→running〔12s 窗，无钩子/无 sweep〕；修前红形态=排队单不醒〔三轮基线 LD.8 存档〕，释放席只会被新到者直吃）",
+    `末行=${ledgerLast(org2, qL?.dispatch_id)?.status ?? "无"}`);
 
-  // 释放席竞争：新单（normal 锚——占席后正常交付收口）直派过帽；ACK 时刻排队单仍在队
-  //（新到者先于 FIFO 排队者拿到席位——排水只在他单收口边发生）
-  marker(join(base2, "anchor", `a${g2.nextAnchor}`), "normal");
-  const nl = await dispatchSolo(con2, join(base2, "anchor", `a${g2.nextAnchor}`), "ld-new 释放席竞争新单");
-  const nlRow = ledgerLast(org2, nl?.dispatch_id);
-  rec.assert(!!nl && !nl.queued && !!nl.session_id && nlRow?.status === "running", "LD.9 释放席被新单直吃（无 gid 派单过全局帽——第 3 席归新到者，非 FIFO 排队者）",
-    `sid=${nl?.session_id?.slice(0, 8)} 末行=${nlRow?.status ?? "无"}`);
+  // FIFO 公平（G3 修后语义反转）：释放席已在 settle 边归 FIFO 排队者——新到者不再能直吃
+  //（三轮形态「释放席被新单直吃〔非 FIFO 排队者〕」随修法根除）；帽又满 → 新单排队。
+  const nl = await dispatchSolo(con2, join(base2, "anchor", `a${g2.nextAnchor}`), "ld-new FIFO 竞争新单");
+  rec.assert(nl?.queued === true && nl?.queue_reason === "seats-busy",
+    "LD.9 新到者排队绿证（释放席已归 FIFO 排队者——新单 queued:seats-busy；三轮「释放席被新单直吃」形态根除：settle 边排水先于新到者拿到席位）",
+    JSON.stringify(nl ?? {}).slice(0, 90));
 
-  // 事件边救场：w3 正常交付收口边的 drain 与「失败回执注入复活 Leader」同边竞速（注入
-  // 在 closeOpenDispatches 内、drain 在其后微任务——复活者先占帽口，单发排水错过），
-  // 等复活回合收口落定（Leader 回 DONE）后用组动作排水钩（cap-set→drainDispatchQueue
-  // 双桶回退捞无 gid 桶）接续——生产对应面=5min 周期 sweep（W-DRAINFIX 双触发）。
-  await wait(2500); // 回执复活回合（normal 形态 ~1s）收口落定
+  // ---------------- LD.G3 回执复活×收口边排水竞速（CHAOS-G3 红绿证，四轮） ----------------
+  // 竞速面（三轮 G3 记档）：kill w1（在途单 actor=leader，stall 席）→ failed 收口边
+  // [派单失败回执] 注入 Leader——注入在 closeOpenDispatches 内同步 resumeAgent 复活
+  //（WORKING 先占帽口），收口尾 drain 微任务恒错过（帽又满）；复活回合自身收口时 Leader
+  // 无在途单 → closeOpenDispatches 空队早退 → 零排水事件——净释放边无出口（sweep 关时
+  // 永久，生产等 5min 周期兜底）。四轮修法=「回合收口边无条件排水」（onTurnEnd 尾微任务
+  // ＋drainEpoch 世代去重——closeOpenDispatches 本拍已排水的边不重复试）：复活回合收口
+  // 成为排水边 → 排队单确定性接续。绿证不借 sweep（CCR_NO_DISPATCH_SWEEP=1）。
+  const w1sid = runningSidByAnchor(org2, join(base2, "anchor", "a1"));
+  const w1pid = w1sid ? latestPidFrame(spec2.dataDir, w1sid) : 0;
+  rec.assert(!!w1sid && w1pid > 0 && pidAlive(w1pid), "LD.G3.0 kill 目标在案（a1 席 stall worker 真子进程——本套件自起，events cli_pid 锚）", `sid=${w1sid.slice(0, 8)} pid=${w1pid}`);
+  if (w1pid > 0) process.kill(w1pid, "SIGKILL");
+  const tG3 = Date.now();
+  let g3UmTs = 0;
+  const g3Um = await waitFor(() => readEvents(spec2.dataDir).some((e) => {
+    if (e.session_id !== leaderSid || e.type !== "SESSION_LOG") return false;
+    const p = e.payload as { kind?: string; text?: string } | undefined;
+    if (p?.kind !== "user_message" || !String(p.text ?? "").startsWith("[派单失败回执]")) return false;
+    if (Number(e.ts ?? 0) > tG3 - 2000) { g3UmTs = Number(e.ts ?? 0); return true; }
+    return false;
+  }), 15_000);
+  rec.assert(g3Um, "LD.G3.1 注入面红证（kill w1→在途单 failed 收口→[派单失败回执] 注入 Leader 落 user_message——G3 竞速驱动在案，非空转断言）",
+    g3Um ? `um_ts=${g3UmTs}` : "15s 缺");
+  const g3Settle = g3Um ? await waitFor(() => readEvents(spec2.dataDir).some((e) =>
+    e.session_id === leaderSid && e.type === "SESSION_DONE" && Number(e.ts ?? 0) > g3UmTs), 15_000) : false;
+  rec.assert(g3Settle, "LD.G3.2 竞速错过面锚定（回执复活回合收口：Leader 落 SESSION_DONE——修前此边 closeOpenDispatches 空队早退零排水，即 G3 记档「单发排水恒错过」的 settle 边）",
+    g3Settle ? `settle_ts>um_ts=${g3UmTs}` : "15s 无 SESSION_DONE");
+  const g3Rescued = await waitFor(() => ledgerLast(org2, nl?.dispatch_id)?.status === "running", 12_000);
+  rec.assert(g3Rescued, "LD.G3.3 收口边无条件排水绿证（CHAOS-G3 修：回执复活回合收口即接续排队单 nl——无组动作/无 sweep，12s 窗 queued→running；修前红形态=本断言红〔收口边单发排水被复活者先占错过＋sweep 关无人补拍〕，由下段排水钩救场——三轮基线存档）",
+    `末行=${ledgerLast(org2, nl?.dispatch_id)?.status ?? "无"}`);
+
+  // 排水钩兜底：三轮基线形态（修前）排队单由本钩救场（cap-set→drainDispatchQueue 双桶
+  // 回退捞无 gid 桶单）；G3 修后 nl 已在回执复活回合收口边接续（LD.G3.3）——本段退为
+  // 兜底绿面（create/cap-set 编排面仍真验，队列已空排水 no-op）。
+  await wait(1500); // 复活回合收口余量（G3 修后接续已发生在收口边）
   const cr2 = await orgAction(con2, { action: "create", name: "gcap-ld 排水钩组", anchor_dir: join(base2, "anchor", "a9"), tier: "轻立项" });
   const gid2 = gidOf(org2);
   const hookr = await orgAction(con2, { action: "cap-set", gid: gid2, cap: 1 });
-  const qLrun = await waitFor(() => ledgerLast(org2, qL?.dispatch_id)?.status === "running", 15_000);
-  rec.assert(cr2?.ok === true && hookr?.ok === true && qLrun, "LD.10 排水钩救场绿证（组动作 drain 双桶回退——排队单 qL 终于吃到席位：FIFO 迟到但接续；回执复活竞速错过的事件边由可控排水口补上，生产对应=5min sweep）",
-    `建组=${cr2?.ok} cap-set=${hookr?.ok} 末行=${ledgerLast(org2, qL?.dispatch_id)?.status ?? "无"} diag=${diagDispatchLogs(relay2.logs)}`);
-  rec.assert(!queueIds(org2).includes(String(qL?.dispatch_id ?? "#")), "LD.11 qL 出队（消费即除名）", `ids=[${queueIds(org2).join(",").slice(0, 40)}]`);
+  const nlrun = await waitFor(() => ledgerLast(org2, nl?.dispatch_id)?.status === "running", 15_000);
+  rec.assert(cr2?.ok === true && hookr?.ok === true && nlrun, "LD.10 排水钩兜底绿证（组动作 drain 通道在案——修前红形态由此救场〔三轮基线〕；修后 LD.G3.3 已在收口边接续，本断言退为 create/cap-set 编排面回归）",
+    `建组=${cr2?.ok} cap-set=${hookr?.ok} 末行=${ledgerLast(org2, nl?.dispatch_id)?.status ?? "无"} diag=${diagDispatchLogs(relay2.logs)}`);
+  rec.assert(!queueIds(org2).includes(String(qL?.dispatch_id ?? "#")) && !queueIds(org2).includes(String(nl?.dispatch_id ?? "#")),
+    "LD.11 qL/nl 出队（消费即除名——两代排队单都吃到席位）", `ids=[${queueIds(org2).join(",").slice(0, 40)}]`);
 
   // 换代回占：Leader 形态翻回 stall＋消息唤醒 → 新 cli 换代、回合挂起回占（resume 不
   // 受帽闸）→ 帽又满（workers 4 > cap 3）
