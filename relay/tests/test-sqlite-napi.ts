@@ -35,7 +35,7 @@ async function main(): Promise<void> {
     const db = new ctor(":memory:");
     const ver = String((db.prepare("select sqlite_version() as v").get() as { v: string }).v);
     const [maj, min] = ver.split(".").map(Number);
-    assert((maj ?? 0) > 3 || ((maj ?? 0) === 3 && (min ?? 0) >= 54), `A1 内嵌 SQLite 引擎 ${ver} ≥ 3.54（报告：v13.1.1 起随包 3.54.1；v11.10.0 为 3.46 线）`);
+    assert((maj ?? 0) > 3 || ((maj ?? 0) === 3 && (min ?? 0) >= 54), `A1 内嵌 SQLite 引擎 ${ver} ≥ 3.54（报告：v13.1.1 起随包 3.54.1；v11.10.0 实测 3.49.2）`);
     assert(typeof (db as unknown as { explain?: unknown }).explain === "function", "A2 db.explain() 在位（v13 新增 API 面，v11 缺席；@types 9.6.0 未收录——窄化访问，产品面零使用）");
     assert(db.prepare("select 1").toString().length > 0, "A3 preparedStatement.toString() 在位（v13 新增 API 面，v11 缺席）");
     db.close();

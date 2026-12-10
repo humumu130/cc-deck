@@ -226,7 +226,8 @@ face_ver_check "③" "$RS_DIR/web-console/index.html"
 rm -rf "$RS_DIR/web-console/preview" "$RS_DIR/web-console/site" "$RS_DIR/web-console/.wrangler"
 rsync -a --delete "${RSYNC_EX[@]}" "$SRC/" "$RS_DIR/web-console/"
 rsync -a --delete --exclude '.DS_Store' mobile/ "$RS_DIR/mobile/"
-# relay.mjs 运行闭包（better-sqlite3 三件，见 build-plugin.mjs 2b 节）：与 bundle 同源
+# relay.mjs 运行闭包（E1 v13：better-sqlite3 单包 lib+package.json+prebuilds/<平台>，
+# 见 build-plugin.mjs 2b 节）：与 bundle 同源
 # 全量镜像，relay-service 是自足部署位。原生件仅当前平台（darwin）——跨平台部署走 CI。
 # 顺序纪律：闭包先于 relay.mjs——活进程半程读盘时不能出现「新 bundle+旧原生件」
 # （external ABI 不匹配 dlopen 即崩）
