@@ -15,7 +15,7 @@
 |---|---|---|
 | typescript | relay / cloud-bridge / cloudflare = `^7.0.2`；expo-app = `~6.0.3` | **显式决策：维持双版本**。expo-app 跟随 Expo SDK 官方配对（SDK 57 = TS 6 线），其余域 7 线。排障见「同一工具不同域不同版本」先查本表，勿盲改齐。 |
 | tsx | 四域统一 `^4.23.15` | 全域对齐（原 4.23.12×3 + 4.23.15 漂移）。 |
-| wrangler | cloudflare / expo-app 统一 `^4.128.0` | 对齐止步 4.128.0；4.172.x 安全刷新属批次 B（expo 补丁批），不在对齐批顺手带。 |
+| wrangler | cloudflare / expo-app 统一 `^4.172.1` | 2026-12-10 批次 B 安全刷新 4.128.0→4.172.1（audit 修复线；清 miniflare/sharp/undici 树），连带 workerd 1.20261207.1 / miniflare 5.20261207.1。 |
 | @types/node | relay / cloud-bridge `^26.2.0` | 已对齐，跟 node 26 运行时。 |
 | ws | 各域 `^8.21.3` | 版本本已一致，批次 D 只收规格；8.23.1 安全升级属批次 A（relay 生产面）。 |
 | @cloudflare/workers-types | cloudflare `^5.20261207.1` | wrangler 4.128.0 peer 地板 `^5.20260831.1` 强制抬升（类型包，dev 面）。 |
