@@ -75,7 +75,7 @@ export function abiSentinelAtBoot(): BuildRuntimeMatch {
     alarmed = true;
     console.error(`[abi-sentinel] ⚠️⚠️  构建烙印与运行时 node 档位错配（11-24 恒降级事故形态）：`);
     console.error(`[abi-sentinel] ⚠️  构建 node ${m.buildNode} ABI ${m.buildAbi} ${m.buildPlatform} vs 运行 node ${m.runtimeNode} ABI ${m.runtimeAbi} ${m.runtimePlatform}（错配面 ${m.mismatchKeys.join("/")}）`);
-    console.error(`[abi-sentinel] ⚠️  后果预判：better-sqlite3 闭包 dlopen 失败 → 读面降级 json 档（存储态见 /health storage 段）。修复=换回构建档位 node 或用对应档位重出包。`);
+    console.error(`[abi-sentinel] ⚠️  后果预判：E1（better-sqlite3 v13 N-API）后 abi 档位错配不再直接 dlopen 失败（prebuilt 跨 node 大版本通用），platform 错配仍是失败面；错配本身=构建/运行环境漂移信号（历史 11-24 恒降级事故即该族漂移演化终态，读面降级 json 档形态见 /health storage 段）。修复=对齐构建档位 node 或重出包。`);
   } else if (m.match === "ok") {
     console.log(`[abi-sentinel] 烙印核对 ok（node ${m.buildNode} ABI ${m.buildAbi} ${m.buildPlatform}）`);
   }

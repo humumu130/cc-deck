@@ -24,7 +24,7 @@ jobs:
         with: { node-version: 22 }
       - name: 装依赖
         working-directory: relay
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-audit --no-fund --ignore-scripts # E1: v13 prebuilds 随包零脚本需求；npm 10 对包内 binding.gyp 仍隐式 node-gyp rebuild（无工具链 runner 必炸，npm 11 已废），ignore-scripts 纯解包（chaos Dockerfile 同口径）
       - name: 跑基准（Linux 档）
         working-directory: relay
         run: |

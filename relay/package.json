@@ -93,6 +93,7 @@
     "test:orgckpt-p2": "tsx tests/test-orgckpt-p2.ts",
     "test:sqlitefix": "tsx tests/test-sqlitefix.ts",
     "test:sqlitefix-poison": "tsx tests/test-sqlitefix-poison.ts",
+    "test:sqlite-napi": "tsx tests/test-sqlite-napi.ts",
     "test:c4": "tsx tests/test-c4.ts",
     "test:sweepguard": "tsx tests/test-sweepguard.ts",
     "test:leader": "tsx tests/test-leader.ts",
@@ -368,10 +369,11 @@
     "test:chaos-heartbeat": "tsx tests/chaos/chaos-heartbeat.ts",
     "test:chaos-gcap": "tsx tests/chaos/chaos-gcap.ts",
     "test:chaos-all": "bash tests/chaos/chaos-run.sh",
-    "test:m-observ": "../scripts/cc-bare.sh tsx tests/test-m-observ.ts"  },
+    "test:m-observ": "../scripts/cc-bare.sh tsx tests/test-m-observ.ts"
+  },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.337",
-    "better-sqlite3": "^11.10.0",
+    "better-sqlite3": "^13.2.0",
     "bonjour-service": "^1.4.4",
     "qrcode-terminal": "^0.12.0",
     "tweetnacl": "^1.0.3",

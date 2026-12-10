@@ -21,13 +21,13 @@ export function bundleOptions(outfile, relayVersion) {
     format: "esm",
     target: "node18", // #17（2026-09-10）：内嵌 relay 真实下限=18（源码用 top-level await + 全局 fetch，node14 转译救不了）；老 Node 由壳侧 err 引导升级（见 main.rs EMBEDDED_RELAY_ERR）
     outfile,
-    // better-sqlite3 是原生模块（.node 二进制）不可内联：bundle 进 ESM 后其运行时依赖
-    // bindings 包的 __filename 在 ESM 语境未定义 → 任何环境首次 boot 即 ReferenceError
-    // （2026-10-07 部署单沙盒首 boot 实锤，此前测试全走 tsx 源码未踩中）。运行时从
-    // bundle 同目录 node_modules 解析——插件/桌面两形态发布都须随包携带
-    // node_modules 内 better-sqlite3 完整运行时 require 闭包：bindings、
-    // file-uri-to-path（缺 file-uri-to-path 同样 boot 必崩，2026-10-07 沙盒
-    // 二度实锤；含 build/Release 原生二进制）
+    // better-sqlite3 是原生模块（.node 二进制）不可内联：bundle 进 ESM 后其运行时
+    // 依赖 __dirname 相对寻址，在 ESM 语境未定义 → 任何环境首次 boot 即炸
+    // （2026-10-07 部署单沙盒首 boot 实锤，v11 时代崩点=bindings 包；E1 v13 改
+    // lib/binding.js 自解）。运行时从 bundle 同目录 node_modules 解析——插件/桌面
+    // 两形态发布都须随包携带 node_modules 内 better-sqlite3 运行时闭包：
+    // lib + package.json + prebuilds/<构建机平台>.node（E1 v13 N-API 形态，
+    // bindings/file-uri-to-path 已出闭包——gatherClosure 见 build-plugin.mjs 2b）
     external: ["bufferutil", "utf-8-validate", "better-sqlite3"],
     // tauritrust R1（A 审 P1 连带）：define 单处合并——原两处 define 重复键（tauritrust
     // 加的 CCR_RELAY_VERSION 在前、CC_DECK_PLUGIN 在后）JS 对象后者覆盖前者=烙印 define

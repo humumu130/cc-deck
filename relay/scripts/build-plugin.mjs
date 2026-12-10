@@ -124,28 +124,32 @@ copy(join(relayRoot, "scripts", "doctor.mjs"), join(out, "scripts", "doctor.mjs"
 copy(join(out, "scripts", "relay.mjs"), join(root, "desktop-tauri", "src-tauri", "resources", "relay.mjs"));
 
 // 2b. native 闭包汇集（better-sqlite3 external 的发布面）：bundle 同目录须有
-// node_modules/{better-sqlite3,bindings,file-uri-to-path}（见 external 注释）。
-// better-sqlite3 只带运行时最小集（lib + build/Release/*.node + package.json，
-// 不带 deps/src 编译料，26M→约 2M）；bindings/file-uri-to-path 纯 JS 整包。
-// 两发布形态同源汇集：插件 scripts/node_modules + 桌面 resources/node_modules
+// node_modules/better-sqlite3（见 external 注释）。E1（2026-12-10，v13 N-API）：
+// 只带运行时最小集（lib + package.json + prebuilds/<构建机平台>.node，约 2.1M；
+// 全平台 8 件 17M 不进包——按目标裁剪控体积）。v11 时代的 bindings/
+// file-uri-to-path 出闭包（v13 加载器 lib/binding.js 直解 prebuilds/，不再经
+// bindings 包）；node-addon-api 仅编译期依赖（binding.gyp include dirs），
+// 运行时零引用，同样不进闭包。两发布形态同源汇集：插件 scripts/node_modules +
+// 桌面 resources/node_modules
 //
-// ⚠ 平台来源（#158，2026-10-08）：build/Release/better_sqlite3.node 拷自本机
-// relay/node_modules——即**当前构建机的平台二进制**（dev 机 = darwin-arm64）。
-// 汇集产物【不跨平台】：mac 发布（dmg）恰好正确；Windows 发布必须由 CI
-// （.github/workflows/desktop.yml 的 prebuild-install 步）在 Windows runner 上
-// 现场重拉 win32-x64 覆盖——0.7.0-test.3 就是闭包携 Mach-O 进 Windows 包，
-// 内嵌 relay dlopen 即炸（8787 永不监听）。下方日志按魔数实测明示，防后人
-// 误以为汇集产物跨平台；本地直出 Windows 包 = 必炸，勿省 CI 步。
+// ⚠ 平台来源（#158，2026-10-08；E1 后语义更新）：prebuilds/<platform>-<arch>.node
+// 拷自本机 relay/node_modules——v13 npm 包本体即携带全平台 prebuilt（安装＝纯
+// 解包，无 install 脚本无网络步），闭包按构建机平台裁剪，【不跨平台】：mac 发布
+// （dmg）恰好正确；Windows 发布由 CI（desktop.yml W-RELAYFRESHCI 重建步）在
+// Windows runner 上现场重建闭包（win32-x64），下游 PE 形态闸兜底。v13 N-API
+// 二进制跨 node 大版本通用（engines node>=22），#158 的 ABI 档位失配事故面
+// 结构性根除；但平台（OS/arch）错配仍是 dlopen 失败面，下方魔数告示与 CI
+// 形态闸保留。0.7.0-test.3 闭包携 Mach-O 进 Windows 包 dlopen 即炸的历史
+// 形态仍可能重演于平台错配——勿省 CI 步。
 const nmSrc = join(relayRoot, "node_modules");
+const prebuildName = `${process.platform}-${process.arch}.node`;
 const gatherClosure = (nmOut) => {
   rmSync(nmOut, { recursive: true, force: true });
   const bs = join(nmOut, "better-sqlite3");
-  mkdirSync(join(bs, "build", "Release"), { recursive: true });
+  mkdirSync(join(bs, "prebuilds"), { recursive: true });
   copy(join(nmSrc, "better-sqlite3", "lib"), join(bs, "lib"));
-  copy(join(nmSrc, "better-sqlite3", "build", "Release", "better_sqlite3.node"), join(bs, "build", "Release", "better_sqlite3.node"));
+  copy(join(nmSrc, "better-sqlite3", "prebuilds", prebuildName), join(bs, "prebuilds", prebuildName));
   copy(join(nmSrc, "better-sqlite3", "package.json"), join(bs, "package.json"));
-  copy(join(nmSrc, "bindings"), join(nmOut, "bindings"));
-  copy(join(nmSrc, "file-uri-to-path"), join(nmOut, "file-uri-to-path"));
 };
 gatherClosure(join(out, "scripts", "node_modules"));
 gatherClosure(join(root, "desktop-tauri", "src-tauri", "resources", "node_modules"));
@@ -160,29 +164,29 @@ const nativeMagic = (file) => {
   if (hex.startsWith("7f45")) return "ELF (linux)";
   return `unknown (${hex})`;
 };
-const nativeKind = nativeMagic(join(out, "scripts", "node_modules", "better-sqlite3", "build", "Release", "better_sqlite3.node"));
-console.warn(`[native] 闭包 better_sqlite3.node = ${nativeKind}——只保证 ${process.platform}-${process.arch} 可载；Windows 发布须由 CI desktop.yml 的 prebuild-install 步覆盖为 win32-x64（#158）`);
+const nativeKind = nativeMagic(join(out, "scripts", "node_modules", "better-sqlite3", "prebuilds", prebuildName));
+console.warn(`[native] 闭包 prebuilds/${prebuildName} = ${nativeKind}——v13 N-API 跨 node 档通用，但只保证 ${process.platform}-${process.arch} 可载（跨平台不通用）；Windows 发布由 CI desktop.yml 重建步在 win runner 现场汇集＋PE 形态闸兜底（#158）`);
 
-// DL-P1-2（DEV-22 批 B·2026-11-28）：本地出包链 sqlite ABI 闸——CI 侧三重闸在
-// .github/workflows/desktop.yml（DEV-25 #158），但本地链（本脚本=deploy-web.sh/
-// release-test.sh 唯一打包口）此前零 ABI 检查：构建机 node 档位漂移即重演 11-24
-// 生产事故（app Resources 闭包 ABI 115 vs 内嵌 relay 运行时 node 127 →
-// ERR_DLOPEN_FAILED → sqlite 恒降级 json 档，DL-P1-2 定谳）。三重（与 CI 同法）：
-//   ① 当前构建 node ABI 档位核对——App 内嵌 relay 的运行时解析序=app-data/node
-//     v22.14.0（ABI 127）→ 系统节点，缺省期望 127（node 22 族）；CC_DECK_EXPECT_ABI
-//     可覆盖（如刻意用他档构建验证降级路径）。档位不符=fail-fast，防 nvm 切档后
-//     无感出坏包。
-//   ② 闭包二进制在当前 node 真实 dlopen+建表读写往返（:memory: 零残留）——防
-//     npm 缓存陈旧 ABI 制品/坏编译件进包（dlopen 过=本档真可用，非仅魔数对）。
+// DL-P1-2（DEV-22 批 B·2026-11-28；E1 2026-12-10 语义翻新）：本地出包链 sqlite 闸
+// ——CI 侧闸在 .github/workflows/desktop.yml，本地链（本脚本=deploy-web.sh/
+// release-test.sh 唯一打包口）。三重（与 CI 同法）：
+//   ① 当前构建 node 满足 better-sqlite3 v13 engines（node>=22）——原「ABI 档位
+//     等值」（含 CC_DECK_EXPECT_ABI 覆盖口）随 v13 N-API 作废：二进制跨 node
+//     大版本通用，dev 机 node 26 与 CI node 22 出的闭包同 binary 可用，档位差异
+//     降级为环境漂移信号（build-info 烙印面仍记录）；低于 22 的 node 连 v13
+//     安装支持面都不在，fail-fast。
+//   ② 闭包二进制在当前 node 真实 dlopen+建表读写往返（:memory: 零残留）——语义
+//     不变，仍是「本平台 prebuild 真可用」的最强实证（防坏件/错平台件进包）。
+//     11-24 生产事故（闭包 ABI 115 vs 运行时 node 127 → ERR_DLOPEN_FAILED →
+//     sqlite 恒降级 json 档）在 v13 下的对应形态=平台错配，仍由本闸拦截。
 //   ③ 两发布形态闭包逐字节一致（插件 scripts/node_modules vs 桌面 resources/
 //     node_modules）——防 gather 漂移（两份分别 rmSync 重建，理论上必一致，实证之）。
-const EXPECT_ABI = Number(process.env.CC_DECK_EXPECT_ABI || 127);
-const abiNow = Number(process.versions.modules);
-if (abiNow !== EXPECT_ABI) {
-  console.error(`ERR: [abi-gate] 当前构建 node ABI ${abiNow} != 期望 ${EXPECT_ABI}（node 22 族=App 内嵌 relay 运行时档）——切换 node（nvm use 22）或确认后 CC_DECK_EXPECT_ABI=${abiNow} 覆盖。档位漂移出包=11-24 ERR_DLOPEN_FAILED 事故重演（DL-P1-2）`);
+const nodeMajor = Number(process.versions.node.split(".")[0]);
+if (!(nodeMajor >= 22)) {
+  console.error(`ERR: [abi-gate] 当前构建 node ${process.versions.node} 不满足 better-sqlite3 v13 engines（node>=22）——切换 node（如 nvm use 22/26）后再打包（E1 语义：ABI 档位不再设闸，engines 为新地板）`);
   process.exit(1);
 }
-console.log(`[abi-gate] ① 构建节点 ABI=${abiNow}（node ${process.versions.node}）✓`);
+console.log(`[abi-gate] ① 构建节点 node ${process.versions.node} 满足 v13 engines>=22 ✓（ABI ${process.versions.modules} 仅烙印记录，N-API 下不设闸）`);
 try {
   const { createRequire } = await import("node:module");
   const req = createRequire(import.meta.url);
@@ -195,17 +199,17 @@ try {
   if (back?.x !== "ok") throw new Error(`读写往返值不符：${JSON.stringify(back)}`);
   console.log("[abi-gate] ② 闭包 dlopen+建表读写往返 ✓");
 } catch (e) {
-  console.error(`ERR: [abi-gate] 闭包 better-sqlite3 在当前 node 不可用（${e?.code || e?.message}）——relay/node_modules 二进制与本 node 档位失配（DL-P1-2：npm ci 重装对齐后再打包）`);
+  console.error(`ERR: [abi-gate] 闭包 better-sqlite3 在当前 node 不可用（${e?.code || e?.message}）——prebuilds/${prebuildName} 坏件或平台失配（DL-P1-2/E1：npm ci 重装后再打包）`);
   process.exit(1);
 }
-const bsBin = (p) => readFileSync(join(p, "node_modules", "better-sqlite3", "build", "Release", "better_sqlite3.node"));
+const bsBin = (p) => readFileSync(join(p, "node_modules", "better-sqlite3", "prebuilds", prebuildName));
 const cloPlug = bsBin(join(out, "scripts"));
 const cloDesk = bsBin(join(root, "desktop-tauri", "src-tauri", "resources"));
 if (!cloPlug.equals(cloDesk)) {
-  console.error("ERR: [abi-gate] 两发布形态闭包二进制不一致（gather 漂移——插件 scripts/ 与桌面 resources/ 的 better_sqlite3.node 逐字节比对失败）");
+  console.error(`ERR: [abi-gate] 两发布形态闭包二进制不一致（gather 漂移——插件 scripts/ 与桌面 resources/ 的 prebuilds/${prebuildName} 逐字节比对失败）`);
   process.exit(1);
 }
-console.log(`[abi-gate] ③ 双闭包逐字节一致（${cloPlug.length} bytes）✓`);
+console.log(`[abi-gate] ③ 双闭包逐字节一致（prebuilds/${prebuildName}，${cloPlug.length} bytes）✓`);
 
 console.log(`\n插件已打包到: ${out}`);
 console.log("本地验证: claude plugin marketplace add <此目录绝对路径> && claude plugin install cc-deck@cc-deck-plugins");

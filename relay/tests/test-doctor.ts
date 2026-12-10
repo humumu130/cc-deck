@@ -172,7 +172,7 @@ const OK_HEALTH: DoctorSources["health"] = {
   ok(k1.includes("24h 内 1") && k1.includes("7d 内 1"), "活跃窗口口径");
   ok(k1.includes("id=wb-6b8…") && !k1.includes("wb-6b87748b5843ee6b"), "设备 id 截短打码");
   ok(k1.includes("云桥配对 peer 1 个"), "云桥配对态");
-  ok(k1.includes("✓ 依赖 ABI 对"), "ABI 装载探针 ok");
+  ok(k1.includes("✓ 依赖装载对"), "装载探针 ok（E1 v13：dlopen+读写往返）");
   const k2 = summarizeLinks({ health: OK_HEALTH, cloudProbe: { enabled: false, url: "", ok: false, status: null, latencyMs: null, error: null }, now: NOW });
   ok(k2.includes("云桥：未启用"), "显式禁用语义");
   const k3 = summarizeLinks({
@@ -184,7 +184,7 @@ const OK_HEALTH: DoctorSources["health"] = {
   ok(k3.includes("✗ relay 端口"), "端口全败");
   ok(k3.includes("✗ 云桥不通") && k3.includes("timed out"), "云桥不通 + 错误摘要");
   ok(k3.includes("⚠️ 7 天内无任何设备触达"), "设备陈旧提示");
-  ok(k3.includes("✗ 依赖 ABI 不对"), "ABI 装载失败呈现");
+  ok(k3.includes("✗ 依赖装载不对"), "装载失败呈现（prebuild 缺失/平台错配）");
   ok(k3.includes("云桥配对：cloud-peers.json 缺席"), "peers 缺席呈现");
   const k4 = summarizeLinks({ abiLoadOk: null, now: NOW });
   ok(k4.includes("repo 缺席，跳过"), "ABI 探针缺席降级（插件分发形态）");

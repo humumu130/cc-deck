@@ -78,6 +78,7 @@
     "test:settings",
     "test:settings-ws",
     "test:sqlite-resilience",
+    "test:sqlite-napi",
     "test:teampolish",
     "test:teamdissolve",
     "test:aggbug",
