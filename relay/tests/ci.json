@@ -45,6 +45,7 @@
     "test:sessionmutex",
     "test:dispatch",
     "test:evictledger",
+    "test:logswindow",
     "test:dispatchbomb",
     "test:dispatchfix",
     "test:dqshadow",

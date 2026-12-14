@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, renameSyn
 import { dirname, join } from "node:path";
 import type { Envelope, EventType, LogEntry, SessionEngine, SessionState } from "./types.js";
 import { contextLimitOfEffective, REPLAY_CONTEXT_MAX } from "./context-limit.js";
+import { LOGS_WINDOW_COUNT as MAX_LOGS_PER_SESSION } from "./logs-window.js"; // P1-1 批：值随迁单源（原本文件私有 const；session-manager 侧同源消费）
 
 const MAX_SESSIONS_KEPT = 30;
 // W-INJECT 问题④：300→1500。300 条对活跃会话只覆盖 1~3 小时（流式帧供给下实测 4 个
@@ -10,7 +11,6 @@ const MAX_SESSIONS_KEPT = 30;
 // 回滚」（2026-10-11 深夜生产实锤：2c5a9c26 等 4 会话 log_count 恰=300、末条 LOG 落后
 // 末条 UPD 2~7 小时）。1500 ≈ 数天常规量；文件量级 8.5MB→~25MB，远低于压缩触发阈
 //（CCR_EVENTS_COMPACT_MB 默认 64MB），boot 解析无感
-const MAX_LOGS_PER_SESSION = 1500;
 const MAX_STATE_EVENTS_PER_SESSION = 50;
 
 // ---------- 加载 ----------
@@ -404,7 +404,10 @@ export function reduceHistory(events: Envelope[]): Map<string, ReplayedSession> 
         // #291 帧分类判活（回放恢复）：工具帧恢复最近工具活动时刻——重启后
         // last_tool_use_at 不归零（老卡 undefined→首个工具帧起算，降级窗内不误伤）
         if (p.kind === "tool_use" || p.kind === "tool_result") s.last_tool_use_at = e.ts;
-        if (rs.logs.length > 1500) rs.logs.splice(0, rs.logs.length - 1500); // W-INJECT④：对齐 MAX_LOGS_PER_SESSION
+        // W-INJECT④：对齐 MAX_LOGS_PER_SESSION（重放窗计数帽——P1-1 字节帽刻意不在
+        // 重放路径记账：boot wall 的 parse 面零新增成本，重窗在首个 live 触账时惰性
+        // 重算归帽）
+        if (rs.logs.length > MAX_LOGS_PER_SESSION) rs.logs.splice(0, rs.logs.length - MAX_LOGS_PER_SESSION);
         break;
       }
       default:

@@ -37,6 +37,7 @@ import { acquireWorktreeLock, claimWorktreeLock, readWorktreeLock, writeWorktree
 import { cliHostAlive, procStartTime } from "../relay/src/injector.js";
 import { sessionTwinWhy } from "../relay/src/lifecycle/revive.js";
 import { deriveStreamFrame, mapBridgeActivity } from "../relay/src/bridge.js";
+import { pushLogBounded, archiveTrimLogs, LOGS_WINDOW_COUNT, entryBytes } from "../relay/src/logs-window.js"; // P1-1/P1-2 高水线批（perf-baseline §5.1 修项）
 
 // ---------- env 清洗（测试隔离，先例：test-data-guard / bench-read-mode 五清的广义化） ----------
 const scrubbed: string[] = [];
@@ -434,6 +435,49 @@ function suiteTranscript(): void {
 }
 
 // =====================================================================
+// S8 logs-window——会话窗预算 funnel（P1-1/P1-2 高水线批，perf-baseline §5.1 修项）
+// ======================================================================
+function suiteLogsWindow(): void {
+  if (!want("logs-window")) return;
+  console.log("\n[ S8 logs-window ] 窗预算 funnel 计账成本＋A/B 对照（修前=裸 push＋计数帽内联 splice）");
+  const small = (i: number): LogEntry => ({ ts: Date.now() - (5000 - i) * 500, kind: i % 2 ? "assistant_text" : "user_message", id: `m-${i}`, text: "核对派单闸顺序与锁窗语义，确认互斥与冷却无漂移后收尾归档。" });
+  const heavy = (i: number): LogEntry => ({ ts: Date.now() - (5000 - i) * 500, kind: "tool_result", id: `h-${i}`, text: `工具结果 ${i}`, detail: "D".repeat(4000) });
+  // ① A/B 同跑：典型窗（小条目）修后 funnel vs 修前裸形态（push＋计数帽 splice）——
+  //    稳态=帽上每 push 一次裁一次的形态（append+trim 全链）
+  {
+    const N = 5000;
+    const bounded = { logs: [] as LogEntry[], logsBytes: 0 };
+    const st1 = benchBatch(() => { for (let i = 0; i < N; i++) pushLogBounded(bounded, small(i)); }, N);
+    row("logs-window", "pushLogBounded 小条目·帽上稳态 (per-op)", "µs", st1, N, `窗恒 ${LOGS_WINDOW_COUNT} 条；修前同形态见下行 A/B`);
+    const legacy = { logs: [] as LogEntry[] };
+    const st2 = benchBatch(() => {
+      for (let i = 0; i < N; i++) {
+        legacy.logs.push(small(i));
+        if (legacy.logs.length > LOGS_WINDOW_COUNT) legacy.logs.splice(0, legacy.logs.length - LOGS_WINDOW_COUNT);
+      }
+    }, N);
+    row("logs-window", "修前裸 push＋计数帽 splice·同形态 (per-op)", "µs", st2, N, "A/B 对照腿（修前行为重建）");
+  }
+  // ② 重窗字节帽成本：4KB detail 条目灌到字节帽上稳态（计账+两维裁全链）
+  {
+    const N = 3000;
+    const bounded = { logs: [] as LogEntry[], logsBytes: 0 };
+    const st = benchBatch(() => { for (let i = 0; i < N; i++) pushLogBounded(bounded, heavy(i)); }, N);
+    const mb = bounded.logs.reduce((a, e) => a + entryBytes(e), 0) / 1048576;
+    row("logs-window", "pushLogBounded 4KB 条目·字节帽上稳态 (per-op)", "µs", st, N, `窗稳态 ${bounded.logs.length} 条/${mb.toFixed(1)}MB（P1-1 帽内）`);
+  }
+  // ③ 归档裁留（P1-2 主刀，冷路径一次性）：1500 条满窗裁留 50——预铺窗池轮转，
+  //    每窗只裁一次（幂等二裁是零工作空读），供料不进计时面
+  {
+    const POOL = 100; // ＞冷样本+3 轮×30 采样的总调用数，保证每窗只裁一次
+    const pool = Array.from({ length: POOL }, () => ({ logs: Array.from({ length: 1500 }, (_, i) => small(i)), logsBytes: undefined as number | undefined }));
+    let k = 0;
+    const st = benchOp(() => { archiveTrimLogs(pool[k % POOL]); k++; }, 30, 3);
+    row("logs-window", "archiveTrimLogs 满窗裁留 50（冷路径） (per-op)", "µs", st, 30, "每 sweep 每归档卡一次；含惰性建账（WeakMap 首算）");
+  }
+}
+
+// =====================================================================
 // main
 // ======================================================================
 async function main(): Promise<void> {
@@ -498,6 +542,7 @@ async function main(): Promise<void> {
   suiteTwinGuard();
   suiteBridgePure();
   suiteTranscript();
+  suiteLogsWindow();
 
   const wall = ((performance.now() - t0) / 1000).toFixed(1);
   // ---------- 归档 ----------
