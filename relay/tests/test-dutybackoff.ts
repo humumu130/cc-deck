@@ -243,8 +243,12 @@ const waitDutyIdle = async (m: unknown, timeoutMs = 15_000): Promise<void> => {
     }
     // R1b 源码锚：挂点在 managed onLog 体内（真挂点）+create-cwd 死代码已撤
     const smSrc = readFileSync(join(process.cwd(), "src", "session-manager.ts"), "utf-8");
-    const onLogBody = smSrc.slice(smSrc.indexOf("managed.logs.splice(0, managed.logs.length - 1500)"), smSrc.indexOf("managed.logs.splice(0, managed.logs.length - 1500)") + 1600); // W-ENGSEC 批三起挂点距窗头 1239 字符——窗扩至 1600
-    ok(onLogBody.includes("maybeConsumeDutyReceipt(managed.state.session_id"), "R1b managed onLog 体内挂 maybeConsumeDutyReceipt（源码锚；R3 起入参 dutyManagedText full 优先——托管 PM 长输出尾行协议行不再截丢）");
+    // 窗头锚＝managed onLog 的 #73 同 id 查找行（P1-1 高水线批起原「窗帽 splice」字面量
+    // 已归口 logs-window funnel，indexOf 会 -1 取到伪窗——锚在语义稳定行上不再随窗帽
+    // 实现细节漂移；挂点距窗头 ~1250 字符，窗宽 1600 沿用）
+    const anchor = smSrc.indexOf("managed.logs.findIndex((e) => e.id === logMeta.id)");
+    const onLogBody = smSrc.slice(anchor, anchor + 1600);
+    ok(anchor >= 0 && onLogBody.includes("maybeConsumeDutyReceipt(managed.state.session_id"), "R1b managed onLog 体内挂 maybeConsumeDutyReceipt（源码锚；R3 起入参 dutyManagedText full 优先——托管 PM 长输出尾行协议行不再截丢）");
     const fb = smSrc.slice(smSrc.indexOf("if (fallbackNote)"), smSrc.indexOf("if (fallbackNote)") + 900);
     ok(!fb.includes("this.maybeConsumeDutyReceipt("), "R1c create-cwd fallbackNote 死挂点已撤（system 行永不含协议行——调用语句零在场）");
   }

@@ -6,6 +6,7 @@ import { notificationsListOf } from "./decision-ledger-projection.js";
 import { pendingUserActionsOf, type PendingUserAction } from "./pending-user-actions.js"; // [W-AWAITUSER] 三源聚合单口（源登记注释锚在该件文件头）
 import { readTitleOverrides } from "./title-derive.js";
 import { buildSnapshotLogs as buildSnapshotLogsBudget } from "./snapshot-budget.js";
+import { archiveTrimLogs, pushLogBounded, removeLogAt, replaceLogBounded } from "./logs-window.js"; // P1-1/P1-2 会话窗预算（perf-baseline-2026-12-09 §5.1 高水线批）
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { appendJournal, atomicWriteJson } from "./fs-safe.js"; // #292-cutover-P1（B-F3）：notifications/deliverables 原子写；[W-SEAT-SEMANTICS] appendJournal=trim 轮次账
 import { withStorageTx } from "./storage/org-write-tx.js";
@@ -514,6 +515,9 @@ interface ManagedSession {
   agent: AgentLike | null;      // null = Relay 重启遗留的历史会话，不可操作
   state: SessionState;
   logs: LogEntry[];             // 供 SNAPSHOT 下发的时间线
+  // P1-1 窗字节账（logs-window.ts 记账）：undefined=未记账（重放/旧路径建窗），首次
+  // 触账惰性重算。字段只被 logs-window 的 funnel 读写，别处不得手改
+  logsBytes?: number;
   lastUpdateEmit: number;
   // #7 看门狗锚点：最近一次流进展（onLog/onStatusChange/onUsage 等任意回调）时刻；
   // sendMessage 不推进锚点——流死了发再多消息也只是灌进死队列（中午案例的教训）
@@ -2236,8 +2240,7 @@ export class SessionManager {
     const s = this.sessions.get(sessionId);
     if (!s) return;
     const entry: LogEntry = { ts: Date.now(), kind, text };
-    s.logs.push(entry);
-    if (s.logs.length > 1500) s.logs.splice(0, s.logs.length - 1500); // W-INJECT④ 同款预算
+    pushLogBounded(s, entry); // W-INJECT④ 计数帽＋P1-1 字节帽（logs-window funnel）
     this.bus.emit(sessionId, "SESSION_LOG", entry);
   }
 
@@ -3618,8 +3621,8 @@ export class SessionManager {
       const line = "⛔ 已被 CC Deck 安全策略拦截：" + v.reason + "（规则 " + v.rule + " · 档位 " + mode + "）" + stopWord;
       if (face === "managed") {
         const entry: LogEntry = { ts: Date.now(), kind: "system", text: line };
-        const managed = target as unknown as { logs: LogEntry[] };
-        managed.logs.push(entry);
+        const managed = target as unknown as { logs: LogEntry[]; logsBytes?: number };
+        pushLogBounded(managed, entry); // P1-1 funnel（原裸 push 无裁剪——单条 system 行，漏账面一并归口）
         this.bus.emit(sid, "SESSION_LOG", entry);
       } else {
         this.pushExternalLog(sid, "system", line); // system kind 不再触发本评估（无递归）
@@ -3666,11 +3669,10 @@ export class SessionManager {
       // 由 id 收敛修，「洗时刻」由本口径修，两者合齐才是「重推顶替旧条」完整语义
       const prev = s.logs[i];
       stored = { ...entry, ts: prev.ts, occurred_at: prev.occurred_at };
-      s.logs[i] = stored;
+      replaceLogBounded(s, i, stored); // P1-1 funnel：顶替账随差值（流式增长超字节帽才裁）
     } else {
       stored = entry;
-      s.logs.push(entry);
-      if (s.logs.length > 1500) s.logs.splice(0, s.logs.length - 1500); // W-INJECT④：500→1500 对齐重放/文件窗
+      pushLogBounded(s, entry); // W-INJECT④ 计数帽（500→1500 对齐重放/文件窗）＋P1-1 字节帽
     }
     // #291 帧分类判活：external 咽喉口同口径——工具帧刷新、心跳帧（system 回显/
     // user_message 注入）不刷。与 managed onLog 写点成对，别处裸 push logs 不存在
@@ -3774,8 +3776,18 @@ export class SessionManager {
     if (!s) return;
     const i = s.logs.findIndex((e) => e.id === entryId);
     if (i < 0) return;
-    s.logs.splice(i, 1);
+    removeLogAt(s, i); // P1-1 funnel：删条出账（窗字节账保持精确）
     this.bus.emit(id, "SESSION_LOG_PATCH", { remove_id: entryId });
+  }
+
+  /** P1-2 idle 归档即释放（bridge.sweepIdleArchive 口，perf-baseline §5.1）：归档卡
+   * logs 窗裁留末 ARCHIVED_LOGS_KEEP 条（=WAN 快照每会话帽同值——归档卡在 WAN 端
+   * 看到的条数不变）；深史在 events.ndjson，重启重放照常回填，60s sweep 再裁=回填
+   * 自愈。会话翻活（hook 回归）后窗随新条自然重建。返回释放条数（0=已裁留/无此卡）。 */
+  archiveIdleLogs(id: string): number {
+    const s = this.sessions.get(id);
+    if (!s) return 0;
+    return archiveTrimLogs(s);
   }
 
   setRemoteMode(id: string, enabled: boolean): void {
@@ -4114,7 +4126,7 @@ export class SessionManager {
     // 目录回落说明进时间线：手机端能看到会话为何落在用户主目录，relay 日志同步留痕
     if (fallbackNote) {
       const entry: LogEntry = { ts: Date.now(), kind: "system", text: fallbackNote };
-      managed.logs.push(entry);
+      pushLogBounded(managed, entry); // P1-1 funnel（建卡首行——漏账面一并归口）
       // R1（A 审 P1-1）更正：此处原挂 maybeConsumeDutyReceipt 系死代码（create-cwd
       // fallbackNote 是 system 行，永不含 DUTY_RECEIPT 协议行）——「双挂口」宣称失实，
       // 真挂点=managed onLog（:3763 区，Leader 模式 PM 产出唯一落点）。
@@ -4556,11 +4568,8 @@ export class SessionManager {
           if (kind === "tool_use" || kind === "tool_result") managed.state.last_tool_use_at = metaOccurredAt ?? entry.ts; // #291 审查 A-P2①：同 external 咽喉口径
           // 同 id 流式块原地替换，避免时间线被增量刷屏
           const i = logMeta.id ? managed.logs.findIndex((e) => e.id === logMeta.id) : -1;
-          if (i >= 0) managed.logs[i] = entry;
-          else {
-            managed.logs.push(entry);
-            if (managed.logs.length > 1500) managed.logs.splice(0, managed.logs.length - 1500); // W-INJECT④
-          }
+          if (i >= 0) replaceLogBounded(managed, i, entry); // P1-1 funnel：顶替账随差值
+          else pushLogBounded(managed, entry); // W-INJECT④ 计数帽＋P1-1 字节帽
           // R1（A 审 P1-1）刀3 托管面真接线：managed onLog=Leader 模式 PM 产出的唯一
           // 落点（原只挂 pushExternalLog=external 席位，leader 模式 DUTY_RECEIPT 无人
           // 消费——38h 重复投喂根因原样保留）。流式同 id 帧每帧过单点（内部 feed_id
@@ -4632,8 +4641,7 @@ export class SessionManager {
             // 审查修正（边界 P3-2）：第二批记录优先后常见成因=「该会话记录的家目录已
             // 不在/被删」（记录钉死绝对路径，UI 开关切不回去）——两种成因都给指引
             const entry = { kind: "system" as const, text: "会话记录不在当前配置的家目录——若改过 CCR_EMPLOYEE_CONFIG_DIR 请切回原值再试；也可能是该会话记录的独立家目录已被删除（原记录无损保留，可另派新单）", ts: Date.now() };
-            managed.logs.push(entry);
-            if (managed.logs.length > 1500) managed.logs.splice(0, managed.logs.length - 1500); // W-INJECT④
+            pushLogBounded(managed, entry); // W-INJECT④ 计数帽＋P1-1 字节帽
             this.bus.emit(managed.state.session_id, "SESSION_LOG", entry);
           }
           // W-SMIMPL ②：回执契约双档（receiptWithResultLine 拆 {receipt,hasResultLine}）
@@ -4744,8 +4752,7 @@ export class SessionManager {
               const hhmmss = new Date(until).toLocaleTimeString("zh-CN", { hour12: false });
               managed.state.action_summary = `限流退避中（第 ${streak} 次，下次尝试 ${hhmmss}）`;
               const entry = { kind: "system" as const, text: `API 限流（429/速率限制）——退避 ${Math.round(delay / 1000)}s（下次尝试 ${hhmmss}），到点自动恢复，无需手动处理`, ts: Date.now() };
-              managed.logs.push(entry);
-              if (managed.logs.length > 1500) managed.logs.splice(0, managed.logs.length - 1500);
+              pushLogBounded(managed, entry); // W-INJECT④ 计数帽＋P1-1 字节帽
               this.bus.emit(managed.state.session_id, "SESSION_LOG", entry);
               this.emitUpdated(managed, true); // R1（A-P1）：卡面摘要即时下发——transition(ERROR) 纯直写零发帧，原只 SESSION_LOG/ERROR，在线端 action_summary 滞旧到定时器到点
               this.emitChainAudit("rate-limit-backoff", `${managed.state.session_id.slice(0, 12)} 限流退避 streak=${streak} ${Math.round(delay / 1000)}s（until ${hhmmss}）`);
@@ -4770,8 +4777,7 @@ export class SessionManager {
               // 缺席（外部/未落定）不挂——无探针目标
               if (managed.state.engine) ensureAuthWatch(managed.state.engine);
               const entry = { kind: "system" as const, text: `引擎登录态失效——${authHint}`, ts: Date.now() };
-              managed.logs.push(entry);
-              if (managed.logs.length > 1500) managed.logs.splice(0, managed.logs.length - 1500);
+              pushLogBounded(managed, entry); // W-INJECT④ 计数帽＋P1-1 字节帽
               this.bus.emit(managed.state.session_id, "SESSION_LOG", entry);
             }
             this.bus.emit(managed.state.session_id, "SESSION_ERROR", { message: reason, ...(authHint ? { auth_hint: authHint } : {}) });

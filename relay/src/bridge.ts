@@ -708,11 +708,16 @@ export class Bridge {
   // 回到那个终端继续用时，hook 事件/转录增长路径自动翻活（清 historical）。
   // W-INJECT：置位时同步打 idle_archived 来源标记——存活自愈（reviveAliveExternals）
   // 靠它区分「刻意沉底」（不翻案）与「重启收养误标」（活 pid 翻案）
+  // P1-2（perf-baseline-2026-12-09 §5.1）：归档即释放——idle 达标卡同时裁留 logs 窗
+  // 末 50 条（mgr.archiveIdleLogs；WAN 快照每会话帽同值=端上面零变化）。已归档卡
+  // （historical 已置）不再 continue：重放回填的窗（≤1500 条）靠本口 60s 内回收，
+  // 不等容量驱逐——RSS 回落周期从「驱逐压力」缩到「12h 归档＋60s sweep」。
   private sweepIdleArchive(): void {
     const idleMs = Number(process.env.CCR_IDLE_ARCHIVE_MS) > 0 ? Number(process.env.CCR_IDLE_ARCHIVE_MS) : 12 * 3600_000;
     const now = Date.now();
+    let released = 0;
     for (const s of this.mgr.snapshot()) {
-      if (!s.external || s.historical || s.status !== "DONE") continue;
+      if (!s.external || s.status !== "DONE") continue;
       const last = Math.max(s.updated_at ?? 0, this.lastHookAt.get(s.session_id) ?? 0);
       if (!last || now - last < idleMs) continue;
       const st = this.mgr.getExternal(s.session_id);
@@ -720,7 +725,9 @@ export class Bridge {
         st.historical = true;
         st.idle_archived = true;
       }
+      released += this.mgr.archiveIdleLogs(s.session_id);
     }
+    if (released > 0) console.log(`[idle-archive] 释放归档会话日志窗 ${released} 条（P1-2 归档即释放）`);
   }
 
   // W-INJECT 存活自愈：historical 外部卡若 CLI 进程实际活着 → 翻案清只读。
